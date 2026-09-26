@@ -517,8 +517,14 @@ pub fn item_search(found: &ItemSearch, league: &str, rates: &Rates) {
         println!("\n{}", ninja_line(ninja, rates));
         let cheapest = found.offers.iter().filter_map(|o| o.divines).next();
 
-        if ninja.exchange.is_some() && cheapest.is_none_or(|c| ninja.divines < c) {
-            println!("Cheaper than any listing here: buy it on the Currency Exchange.");
+        if ninja.exchange.is_some() {
+            match cheapest {
+                None => println!("No priced listings here: buy it on the Currency Exchange."),
+                Some(cheapest) if ninja.divines < cheapest => {
+                    println!("Cheaper than any listing here: buy it on the Currency Exchange.");
+                }
+                Some(_) => {}
+            }
         }
     }
 
