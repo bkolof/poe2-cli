@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, ConfigSetting, Description, GemInfo, GuideVariant, Keep, Listing, ModInfo,
+    BuildInfo, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep, Listing, ModInfo,
     PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotUniques, SlotUpgrades,
     TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep,
     ValueRequest, Valued, WhatIf, WhatIfRequest,
@@ -133,6 +133,11 @@ impl Pob {
 
     pub fn slot_upgrades(&self, slot: &str) -> Result<SlotUpgrades> {
         self.call("slotUpgrades", slot)
+    }
+
+    /// Every source of a mod matching a text for the item in a slot.
+    pub fn craft(&self, slot: &str, query: &str) -> Result<Craft> {
+        self.call("craft", (slot, query))
     }
 
     pub fn uniques_for_slot(&self, slot: &str) -> Result<SlotUniques> {

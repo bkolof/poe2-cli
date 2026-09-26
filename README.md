@@ -109,11 +109,13 @@ poe2 whatif BUILD --item item.txt         # item text copied with Ctrl+C; `-` re
 poe2 whatif BUILD --allocate "Imbibed Power" --unallocate "For the Jugular"
 poe2 whatif BUILD --item "Ring 1=ring.txt" --item "Amulet=amulet.txt"    # several changes together
 poe2 whatif BUILD --rune "Weapon 1=Soul Core of Topotante" --gem "Falling Thunder: +Brutality I"
+poe2 whatif BUILD --add-mod "Gloves=+80 to maximum Life" --remove-mod "Gloves=chance to Blind"
 poe2 diff BUILD OTHER --value            # passives, gems and gear that differ, valued by PoB
 poe2 diff 'Name#1234/Char'                # what changed since the character's last snapshot
 poe2 diff BUILD guide.html --variant "Early Maps"   # a Mobalytics guide saved from a browser
 poe2 tree BUILD --by balanced|dps|ehp     # best passives within reach, per point
 poe2 upgrades BUILD --slot Boots          # best mods to add to a slot's item
+poe2 craft BUILD --slot Gloves --mod "Arcane Surge"   # buy it or craft it: sources, value, market
 poe2 uniques-for BUILD --slot Boots --budget 2   # uniques that help, priced by poe.ninja
 poe2 runes BUILD [--slot "Weapon 1"]    # best runes and soul cores per socket, priced
 poe2 trade login                          # store your POESESSID (read from stdin)

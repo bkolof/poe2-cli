@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use poe2::diff::Diff;
 use poe2::mobalytics::Guide;
-use poe2::pob::model::{RunesRequest, SlotItem, TradeQueryRequest, WhatIfRequest};
+use poe2::pob::model::{RunesRequest, SlotItem, SlotMod, TradeQueryRequest, WhatIfRequest};
 use poe2::pob::{self, Pob};
 use poe2::trade::price;
 
@@ -972,6 +972,129 @@ fn chooses_the_main_skill_and_config() {
     assert_eq!(
         pob.info().unwrap().main_skill.as_deref(),
         Some("Herald of Ice")
+    );
+}
+
+#[test]
+fn finds_every_source_of_a_mod() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // The gloves are Fists of Stone, whose mods show as HandWraps versions
+    // that roll on no base: counted as the mods they came from, the gloves
+    // have no free affix.
+    let gloves = pob.craft("gloves", "Arcane Surge").unwrap();
+    assert!(gloves.fists_of_stone);
+    assert_eq!((gloves.free_prefixes, gloves.free_suffixes), (0, 0));
+    assert_eq!(gloves.category.as_deref(), Some("armour.gloves"));
+    let upgrades = pob.slot_upgrades("gloves").unwrap();
+    assert_eq!((upgrades.free_prefixes, upgrades.free_suffixes), (0, 0));
+    assert!(
+        upgrades
+            .upgrades
+            .iter()
+            .any(|u| u.source.as_deref() == Some("desecrated, Kurgal"))
+    );
+
+    // The desecrated Kurgal suffix rolls on gloves that aren't strength,
+    // dexterity or strength/dexterity armour.
+    let kurgal = gloves
+        .sources
+        .iter()
+        .find(|s| s.id == "AbyssModGlovesKurgalSuffixArcaneSurgeOnCriticalHit")
+        .unwrap();
+    assert_eq!(kurgal.kind, "desecrated");
+    assert_eq!(kurgal.source.as_deref(), Some("Kurgal"));
+    assert_eq!(kurgal.name.as_deref(), Some("of Kurgal"));
+    assert_eq!(kurgal.level, Some(65));
+    assert_eq!(
+        kurgal.rule.as_deref(),
+        Some("gloves bases, except str_armour, dex_armour, str_dex_armour")
+    );
+    assert!(kurgal.bases.iter().any(|b| b == "Rope Cuffs"));
+    assert!(kurgal.bases.iter().any(|b| b == "Linen Wraps"));
+    assert!(!kurgal.bases.iter().any(|b| b == "Stocky Mitts"));
+    assert_eq!(
+        kurgal.trade_stat.as_deref(),
+        Some("desecrated.stat_446027070")
+    );
+    assert!(!kurgal.can_take);
+    assert_eq!(kurgal.why_not, ["it has no free suffix"]);
+
+    // PoB reads it as Arcane Surge while the build has crit recently, which
+    // only raises mana regeneration here.
+    let value = kurgal.value.as_ref().unwrap();
+    let stats: Vec<&str> = value.changes.iter().map(|c| c.stat.as_str()).collect();
+    assert_eq!(stats, ["ManaRegenRecovery"]);
+    assert!(value.reads[0].starts_with("Condition:ArcaneSurge (flag) while"));
+    assert!(value.notes.is_empty());
+
+    // Tiers rank by level within their group, and essences name the tier
+    // they give.
+    let boots = pob.craft("Boots", "to maximum Life").unwrap();
+    let life: Vec<_> = boots
+        .sources
+        .iter()
+        .filter(|s| s.kind == "tier" && s.group.as_deref() == Some("IncreasedLife"))
+        .collect();
+    assert_eq!(life[0].tier, Some(1));
+    assert_eq!(life[0].tiers, Some(life.len() as u32));
+    assert!(life.windows(2).all(|w| w[0].level >= w[1].level));
+    assert!(
+        boots
+            .sources
+            .iter()
+            .any(|s| s.kind == "essence" && s.source.as_deref() == Some("Essence of the Body"))
+    );
+
+    // The same mod added with whatif, and a line taken out.
+    let mods = pob
+        .what_if(&WhatIfRequest {
+            mods: vec![
+                SlotMod::add("Gloves=12% chance to Gain Arcane Surge when you deal a Critical Hit")
+                    .unwrap(),
+                SlotMod::remove("Gloves=chance to blind").unwrap(),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(mods.actions.len(), 2);
+    assert!(mods.actions[0].starts_with("adding \"12% chance to Gain Arcane Surge"));
+    let changed: Vec<&str> = mods.results[0]
+        .changes
+        .iter()
+        .map(|c| c.stat.as_str())
+        .collect();
+    assert_eq!(changed, ["ManaRegenRecovery"]);
+    assert!(
+        pob.what_if(&WhatIfRequest {
+            mods: vec![SlotMod::remove("Gloves=no such line").unwrap()],
+            ..Default::default()
+        })
+        .unwrap_err()
+        .to_string()
+        .contains("no mod line")
+    );
+
+    // Without crit recently in the config, PoB counts none of it, and says so.
+    pob.set_config(&["conditionCritRecently=false".parse().unwrap()])
+        .unwrap();
+    let gloves = pob.craft("Gloves", "Arcane Surge").unwrap();
+    let value = gloves
+        .sources
+        .iter()
+        .find_map(|s| (s.kind == "desecrated").then_some(s.value.as_ref()?))
+        .unwrap();
+    assert!(value.changes.is_empty());
+    assert!(
+        value
+            .notes
+            .iter()
+            .any(|n| n.contains("--config \"conditionCritRecently=true\"")),
+        "{:?}",
+        value.notes
     );
 }
 

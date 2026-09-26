@@ -580,8 +580,13 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
         } else {
             ", needs a free slot"
         };
+        let source = upgrade
+            .source
+            .as_ref()
+            .map(|s| format!(", {s}"))
+            .unwrap_or_default();
         println!(
-            "{:>6.1}  {}  {} ({}, level {}{fits})",
+            "{:>6.1}  {}  {} ({}, level {}{source}{fits})",
             score(&upgrade.impact, by),
             impact_columns(&upgrade.impact),
             upgrade.text,

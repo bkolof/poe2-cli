@@ -65,6 +65,8 @@ names a character but not the account, ask for it.
 | What changed on my character? | `poe2 diff 'Name#1234/Char' [--value]` |
 | Which passives next? | `poe2 tree BUILD [--by balanced\|dps\|ehp] [--distance 4] [--limit 15]` |
 | What should I craft or buy for a slot? | `poe2 upgrades BUILD --slot Boots [--by ...]` |
+| Buy it or craft it: where a mod comes from, can my item take it, what it costs | `poe2 craft BUILD --slot Gloves --mod "Arcane Surge" [--require STAT] [--no-market]` |
+| What if my item had this mod, or lost that one? | `poe2 whatif BUILD --add-mod "Gloves=TEXT" --remove-mod "Gloves=TEXT"` |
 | Which uniques are worth buying? | `poe2 uniques-for BUILD --slot Boots [--budget 2]` |
 | Which runes and soul cores for my sockets? | `poe2 runes BUILD [--slot "Weapon 1"] [--by ...] [--limit 5]` |
 | Find the best items to buy | `poe2 trade search BUILD --slot Boots --budget 5 [--require "movement speed=25"] [--open]` |
@@ -343,6 +345,10 @@ poe2 whatif BUILD \
   are resolved as PoB does, so pass the tier: "Brutality I", not
   "Brutality" (PoB then says the name is ambiguous). A note says when an
   added support does not support the skill.
+- Mod lines: `--add-mod "SLOT=TEXT"` adds a line to the item in the slot, as
+  PoB's item editor does (write the rolled value: "12% chance to ...", not a
+  range); `--remove-mod "SLOT=TEXT"` takes out the one line that contains
+  TEXT (the error lists the lines when none or several do).
 - Passives with `--allocate` and `--unallocate`, as for a single change.
 - A jewel socket that is not allocated needs `--allocate <node id>` too.
 
@@ -505,8 +511,10 @@ mods that differ. `+` is what OTHER has and BUILD lacks, `-` the reverse.
   one): check the final choice with one `whatif --rune` per slot.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes (recognised from
-  its mod text). Mods marked "needs a free slot" mean replacing a mod, so check
-  with `whatif` against the item as it would be.
+  its mod text). It includes the mods only an essence or desecration gives,
+  marked with the essence or "desecrated" and the Abyssal lord. Mods marked
+  "needs a free slot" mean replacing a mod, so check with `whatif` against the
+  item as it would be.
 - `skills` calculates each skill as if it were the main skill, including the
   weapons' default attacks, marked `(default attack)`. PoB rates some
   skills (cooldowns, combos) by damage per use rather than per second; those
@@ -527,14 +535,58 @@ mods that differ. `+` is what OTHER has and BUILD lacks, `-` the reverse.
 - With `--json`, extract what you need with `jq` rather than reading it all:
   `poe2 stats BUILD --json | jq '.stats | {Life, EnergyShield, TotalEHP}'`.
 
+### Buy it or craft it
+
+For "should I buy gloves with this mod or craft it onto mine?", run
+`poe2 craft BUILD --slot Gloves --mod "Arcane Surge"`. `--mod` is text in the
+mod's lines. From PoB's data it lists every source of a matching mod for the
+slot's item kind:
+
+- regular tiers, best first, with the item level each needs;
+- the essences that give it;
+- desecrated mods, with their Abyssal lord (Amanamu, Kurgal, Ulaman), level
+  and which bases can roll them (the rule from the weight keys, and the
+  count of bases);
+- corruption, and the runes and soul cores that grant it.
+
+For each it says whether the equipped item can take it: a free affix of the
+right kind, the item level, a base that rolls it, not corrupted, no mod of
+the same group. For Fists of Stone gloves (Martial Artist), PoB checks the
+Fists of Stone base, not the base the gloves really are; it says so.
+
+It shows PoB's value of adding the mod at a middle roll, and how PoB reads it
+(mod names and the config conditions they need). "Not modelled" notes say
+when PoB does not read part of the text, when a config condition is off (with
+the `--config` to turn it on), or when nothing changes. PoB's value counts
+only what it reads: if a guide wants a mod for something else (the Kurgal
+Arcane Surge suffix for power charges, say), PoB does not count that, so say
+the mod is "modelled as X only" rather than presenting a loss.
+
+The market side (skip it with `--no-market`) runs two trade searches, which
+need no login: the cheapest finished item with the mod, and the cheapest base
+to craft on (a free affix of the mod's kind, enough item level, and a base
+that can roll it). Add the other mods the item must have with `--require`
+(repeatable, as in `trade search`), e.g. the flat damage prefixes a guide
+wants; both searches then need them. It prices on poe.ninja the essences and
+runes PoB names, and, for desecrated mods, the whole Abyssal Bones list.
+
+- There are no odds or expected costs: PoB's mod weights only say whether a
+  base can roll a mod. Point the user to Craft of Exile (PoE2 beta) for odds.
+- Which bone, omen or Well of Souls step a craft needs is not in poe2. When
+  you describe those steps, say they come from general knowledge, not from
+  poe2, and price omens with `poe2 prices --type omens`.
+- Compare the finished item's price with the base plus the currency, and say
+  what the craft risks when it fails.
+
 ## Caveats
 
 - `whatif` names the passives it resolved (with node ids and points); check
   they are the ones the user meant. Passives on paths that grant "+5 to any
   Attribute" count as worth nothing until allocated, so paths through them look
   slightly worse than they are.
-- The free affixes in `upgrades` are recognised from mod text, so treat them as
-  a good guess, especially with essence, desecrated or hybrid mods.
+- The free affixes in `upgrades` and `craft` are recognised from mod text, so
+  treat them as a good guess, especially with essence, desecrated or hybrid
+  mods.
 
 - Numbers use the PoB configuration saved with the build (enemy type, buffs,
   charges, flask uptime). poe.ninja builds use poe.ninja's defaults.

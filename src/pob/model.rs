@@ -133,6 +133,44 @@ impl FromStr for SlotRunes {
     }
 }
 
+/// `--add-mod "SLOT=TEXT"` or `--remove-mod "SLOT=TEXT"`: a mod line added to
+/// the item in a slot, or the one line with TEXT in it taken out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SlotMod {
+    pub slot: String,
+    pub add: Option<String>,
+    pub remove: Option<String>,
+}
+
+impl SlotMod {
+    pub fn add(text: &str) -> anyhow::Result<Self> {
+        let (slot, line) = Self::split(text)?;
+        Ok(Self {
+            slot,
+            add: Some(line),
+            remove: None,
+        })
+    }
+
+    pub fn remove(text: &str) -> anyhow::Result<Self> {
+        let (slot, line) = Self::split(text)?;
+        Ok(Self {
+            slot,
+            add: None,
+            remove: Some(line),
+        })
+    }
+
+    fn split(text: &str) -> anyhow::Result<(String, String)> {
+        match text.split_once('=') {
+            Some((slot, line)) if !slot.trim().is_empty() && !line.trim().is_empty() => {
+                Ok((slot.trim().into(), line.trim().into()))
+            }
+            _ => bail!("'{text}' is not `slot=mod text`"),
+        }
+    }
+}
+
 /// `--gem "SKILL: CHANGE"`: a change to the socket group with a skill. One
 /// of `add`, `remove` or `enabled` is set, or else a level and/or quality
 /// for `gem` (the skill's own gem when absent).
@@ -400,6 +438,7 @@ pub struct WhatIfRequest {
     /// Items per slot, compared together with the runes and gem changes.
     pub items: Vec<SlotItem>,
     pub runes: Vec<SlotRunes>,
+    pub mods: Vec<SlotMod>,
     pub gems: Vec<GemChange>,
 }
 
@@ -515,10 +554,89 @@ pub struct ModUpgrade {
     pub text: String,
     pub affix: String,
     pub level: u32,
+    /// Where a mod no regular roll gives comes from: an essence by name, or
+    /// "desecrated" with the Abyssal lord.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// Whether the item has a free affix of this kind.
     pub fits: bool,
     #[serde(flatten)]
     pub impact: Impact,
+}
+
+/// Where a mod comes from for the item in a slot, and whether the item can
+/// take it.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Craft {
+    pub slot: String,
+    pub item: String,
+    pub base: String,
+    pub rarity: String,
+    pub item_level: u32,
+    /// "corrupted", "mirrored" or "sanctified": the item cannot be modified.
+    pub locked: Option<String>,
+    /// Gloves the Martial Artist turned into Fists of Stone: what they can
+    /// roll depends on the base they were, which PoB does not know.
+    pub fists_of_stone: bool,
+    pub free_prefixes: u32,
+    pub free_suffixes: u32,
+    /// The trade site's category for the slot's item, e.g. "armour.gloves".
+    pub category: Option<String>,
+    #[serde(default)]
+    pub sources: Vec<ModSource>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModSource {
+    /// "tier", "essence", "desecrated", "corruption" or "rune".
+    pub kind: String,
+    /// The essence, the Abyssal lord of a desecrated mod, or the rune.
+    pub source: Option<String>,
+    pub id: String,
+    pub affix: Option<String>,
+    /// The affix's name, e.g. "of Kurgal".
+    pub name: Option<String>,
+    pub group: Option<String>,
+    /// The item level it needs; for an essence, the essence's level.
+    pub level: Option<u32>,
+    /// 1 is the best tier of its group that the base can roll.
+    pub tier: Option<u32>,
+    pub tiers: Option<u32>,
+    pub lines: Vec<String>,
+    /// Which bases can roll it, from its weight keys, e.g. "gloves bases,
+    /// except str_armour".
+    pub rule: Option<String>,
+    /// The bases of the item's kind that can roll it, for desecrated and
+    /// corrupted mods, out of `base_count`.
+    #[serde(default)]
+    pub bases: Vec<String>,
+    pub base_count: Option<u32>,
+    /// The trade site stat to search for it.
+    pub trade_stat: Option<String>,
+    pub can_take: bool,
+    /// Why the equipped item cannot take it.
+    #[serde(default)]
+    pub why_not: Vec<String>,
+    /// What adding it at a middle roll is worth in PoB: for the best tier the
+    /// item level allows, each essence and each desecrated mod.
+    pub value: Option<ModValue>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ModValue {
+    #[serde(flatten)]
+    pub impact: Impact,
+    #[serde(default)]
+    pub changes: Vec<StatChange>,
+    /// How PoB reads the mod: its mod names, with the conditions they need.
+    #[serde(default)]
+    pub reads: Vec<String>,
+    /// What of the mod PoB does not count: unread text, conditions the config
+    /// leaves off, or no stat change at all.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

@@ -806,6 +806,43 @@ local function socketAugments(slotName, runeNames)
 	return string.format("socketing %s in %s", table.concat(copy.runes, ", "), name)
 end
 
+-- Add a mod line to the item in a slot, or take one out, as PoB's item editor
+-- does, and equip the result. A line to remove is found by a part of its text.
+local function changeMod(change)
+	local name, slot = findSlot(change.slot)
+	local item = build.itemsTab.items[slot.selItemId] or error("nothing is equipped in " .. name, 0)
+	local copy = new("Item"):Item(item:BuildRaw())
+
+	if change.add then
+		table.insert(copy.explicitModLines, { line = change.add, custom = true })
+		copy:BuildAndParseRaw()
+		equip(name, copy)
+		return string.format("adding \"%s\" to %s in %s", change.add, item.name, name)
+	end
+
+	local found, lines = {}, {}
+
+	for _, list in ipairs({ copy.explicitModLines, copy.implicitModLines, copy.enchantModLines }) do
+		for index, modLine in ipairs(list) do
+			table.insert(lines, modLine.line)
+
+			if modLine.line:lower():find(change.remove:lower(), 1, true) then
+				table.insert(found, { list = list, index = index, line = modLine.line })
+			end
+		end
+	end
+
+	if #found ~= 1 then
+		error(string.format("%s mod line of %s has '%s'; its lines: %s", #found == 0 and "no" or "more than one",
+			item.name, change.remove, table.concat(lines, "; ")), 0)
+	end
+
+	table.remove(found[1].list, found[1].index)
+	copy:BuildAndParseRaw()
+	equip(name, copy)
+	return string.format("removing \"%s\" from %s in %s", found[1].line, item.name, name)
+end
+
 -- The socket group with a skill, by the skill's name whole or by a unique
 -- prefix, as for --skill. The main skill's group wins when several have it.
 local function findSkillGroup(query)
@@ -927,8 +964,8 @@ local function changeGems(change)
 end
 
 -- Several changes at once, made for real and compared with the unchanged
--- build: items per slot, then the augments in them, then gem changes, with
--- passives through the calculator as usual.
+-- build: items per slot, then the augments and mod lines in them, then gem
+-- changes, with passives through the calculator as usual.
 local function whatIfTogether(request, override)
 	-- A fresh calculation, as after the changes, for PoB's item warnings.
 	recalculate()
@@ -960,6 +997,10 @@ local function whatIfTogether(request, override)
 
 		for _, change in ipairs(request.runes or {}) do
 			table.insert(actions, socketAugments(change.slot, change.runes))
+		end
+
+		for _, change in ipairs(request.mods or {}) do
+			table.insert(actions, changeMod(change))
 		end
 
 		for _, change in ipairs(request.gems or {}) do
@@ -1064,7 +1105,7 @@ function poe2.whatIf(request)
 
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 
-	if #(request.items or {}) > 0 or #(request.runes or {}) > 0 or #(request.gems or {}) > 0 then
+	if #(request.items or {}) > 0 or #(request.runes or {}) > 0 or #(request.mods or {}) > 0 or #(request.gems or {}) > 0 then
 		local together = whatIfTogether(request, override)
 		together.points = points
 		together.passives = passives
@@ -1212,39 +1253,43 @@ local function modTemplate(line)
 	return (line:gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("[%d%.]+", "#"))
 end
 
--- The impact of adding each mod the item in a slot could roll, one at a time,
--- at the middle of its value range. Uses the best tier the item level allows.
--- Imported items only carry mod text, so mods the item already has are
--- recognised by their text with the numbers ignored.
-function poe2.slotUpgrades(slotName)
-	local name, slot = findSlot(slotName)
-	local item = build.itemsTab.items[slot.selItemId]
+-- Defined with the price checks, whose mod matching it uses.
+local untransformFistsOfStone
 
-	if not item then
-		error("nothing is equipped in " .. name, 0)
-	end
-
-	if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
-		error(item.name .. " in " .. name .. " is " .. item.rarity:lower() .. "; upgrades works on magic and rare items", 0)
-	end
-
+-- The mods an item can roll and the affixes it has left. Imported items only
+-- carry mod text, so mods the item already has are recognised by their text
+-- with the numbers ignored. Fists of Stone gloves show their mods as HandWraps
+-- versions, which roll on no base: those are traced back to the mods they
+-- came from, and counted as themselves where they cannot be.
+local function affixUse(item)
 	-- The mod pool and affix limits PoB uses for this kind of item.
 	local modPools = { Jewel = data.itemMods.Jewel, Flask = data.itemMods.Flask, Charm = data.itemMods.Charm }
 	local modPool = modPools[item.type] or data.itemMods.Item
 	local limit = item.rarity == "MAGIC" and 1 or (item.type == "Jewel" and 2 or 3)
+	local fistsOfStone = item.baseName:match("Fists of Stone$") ~= nil
+	local existing, untraced = {}, {}
 
-	local itemLevel = item.itemLevel or 100
-	local existing = {}
+	if fistsOfStone then
+		local original, lines = untransformFistsOfStone(item)
 
-	for _, modLine in ipairs(item.explicitModLines) do
-		existing[modTemplate(modLine.line)] = true
+		for _, line in ipairs(original) do
+			existing[modTemplate(line)] = true
+		end
+
+		for _, line in ipairs(lines) do
+			untraced[modTemplate(line)] = true
+		end
+	else
+		for _, modLine in ipairs(item.explicitModLines) do
+			existing[modTemplate(modLine.line)] = true
+		end
 	end
 
 	-- A mod is on the item when all its lines are; matching one line of a
 	-- hybrid mod is not enough.
-	local function onItem(mod)
+	local function onItem(mod, lines)
 		for _, line in ipairs(mod) do
-			if not existing[modTemplate(line)] then
+			if not lines[modTemplate(line)] then
 				return false
 			end
 		end
@@ -1252,8 +1297,8 @@ function poe2.slotUpgrades(slotName)
 		return true
 	end
 
-	-- The groups the item has (a hybrid mod counts once), then the best tier of
-	-- each group it could gain. An item cannot have two mods of one group.
+	-- The groups the item has (a hybrid mod counts once). An item cannot have
+	-- two mods of one group.
 	local rollable = {}
 	local used = { Prefix = {}, Suffix = {} }
 
@@ -1263,23 +1308,11 @@ function poe2.slotUpgrades(slotName)
 		if affix and item:GetModSpawnWeight(mod) > 0 then
 			rollable[modId] = mod
 
-			if onItem(mod) then
+			if onItem(mod, existing) then
 				used[mod.type][mod.group] = true
 			end
-		end
-	end
-
-	local bestTier = {}
-
-	for modId, mod in pairs(rollable) do
-		local absent = not used.Prefix[mod.group] and not used.Suffix[mod.group]
-
-		if absent and (mod.level or 0) <= itemLevel then
-			local best = bestTier[mod.group]
-
-			if not best or mod.level > best.level then
-				bestTier[mod.group] = { id = modId, mod = mod, level = mod.level }
-			end
+		elseif affix and fistsOfStone and modId:match("^HandWraps") and onItem(mod, untraced) then
+			used[mod.type][mod.group] = true
 		end
 	end
 
@@ -1295,13 +1328,100 @@ function poe2.slotUpgrades(slotName)
 		free[affix] = math.max(0, limit - count)
 	end
 
+	return { rollable = rollable, used = used, free = free, fistsOfStone = fistsOfStone }
+end
+
+-- The Abyssal lord of a desecrated mod, from its tags.
+local function desecratedLord(mod)
+	for _, tag in ipairs(mod.modTags or {}) do
+		local lord = tag:match("^(%a+)_mod$")
+
+		if lord and lord ~= "unveiled" then
+			return lord:sub(1, 1):upper() .. lord:sub(2)
+		end
+	end
+end
+
+-- Whether a desecrated mod is one that desecration reveals, as PoB's crafting
+-- list for desecrated mods decides.
+local function isDesecratedMod(mod)
+	for _, tag in ipairs(mod.modTags or {}) do
+		if tag == "ulaman_mod" or tag == "amanamu_mod" or tag == "kurgal_mod" or tag == "unveiled_mod" then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- The item type essences name their mods by; quarterstaves are "Warstaff".
+local function essenceItemType(item)
+	return (item.type == "Staff" and item.base.subType) or item.type
+end
+
+-- The impact of adding each mod the item in a slot could roll, one at a time,
+-- at the middle of its value range. Uses the best tier the item level allows,
+-- and also the mods only essences and desecration give.
+function poe2.slotUpgrades(slotName)
+	local name, slot = findSlot(slotName)
+	local item = build.itemsTab.items[slot.selItemId]
+
+	if not item then
+		error("nothing is equipped in " .. name, 0)
+	end
+
+	if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
+		error(item.name .. " in " .. name .. " is " .. item.rarity:lower() .. "; upgrades works on magic and rare items", 0)
+	end
+
+	local itemLevel = item.itemLevel or 100
+	local use = affixUse(item)
+	local used = use.used
+
+	-- The best of each group the item could gain, per source.
+	local best = {}
+
+	local function consider(key, candidate)
+		local absent = not used.Prefix[candidate.mod.group] and not used.Suffix[candidate.mod.group]
+
+		if absent and (not best[key] or candidate.level > best[key].level) then
+			best[key] = candidate
+		end
+	end
+
+	for _, mod in pairs(use.rollable) do
+		if (mod.level or 0) <= itemLevel then
+			consider(mod.group, { mod = mod, level = mod.level })
+		end
+	end
+
+	for _, essence in pairs(data.essences) do
+		local modId = essence.mods[essenceItemType(item)]
+		local mod = modId and not use.rollable[modId] and (item.affixes[modId] or data.itemMods.Exclusive[modId])
+
+		if mod then
+			consider("essence:" .. mod.group, { mod = mod, level = essence.tierLevel, source = essence.name })
+		end
+	end
+
+	for _, mod in pairs(data.itemMods.Desecrated) do
+		if isDesecratedMod(mod) and item:GetModSpawnWeight(mod) > 0 and (mod.level or 0) <= itemLevel then
+			local lord = desecratedLord(mod)
+			consider("desecrated:" .. mod.group, { mod = mod, level = mod.level,
+				source = "desecrated" .. (lord and (", " .. lord) or "") })
+		end
+	end
+
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local raw = item:BuildRaw()
 	local upgrades = {}
 
-	for _, tier in pairs(bestTier) do
+	for _, tier in pairs(best) do
 		local testItem = new("Item"):Item(raw)
 		local lines = {}
+		-- PoB's crafting lists call a mod without a type, such as an essence's
+		-- own, a suffix.
+		local affix = tier.mod.type or "Suffix"
 
 		for _, line in ipairs(tier.mod) do
 			local rolled = itemLib.applyRange(line, 0.5)
@@ -1312,9 +1432,10 @@ function poe2.slotUpgrades(slotName)
 		testItem:BuildAndParseRaw()
 		local result = impact(baseOutput, calcFunc({ repSlotName = name, repItem = testItem }), 1)
 		result.mod = table.concat(lines, " / ")
-		result.affix = tier.mod.type
-		result.level = tier.level
-		result.fits = free[tier.mod.type] > 0
+		result.affix = affix
+		result.level = tier.level or 1
+		result.source = tier.source
+		result.fits = use.free[affix] > 0
 		table.insert(upgrades, result)
 	end
 
@@ -1323,8 +1444,8 @@ function poe2.slotUpgrades(slotName)
 		item = item.name,
 		itemLevel = itemLevel,
 		corrupted = item.corrupted or false,
-		freePrefixes = free.Prefix,
-		freeSuffixes = free.Suffix,
+		freePrefixes = use.free.Prefix,
+		freeSuffixes = use.free.Suffix,
 		upgrades = upgrades,
 	}
 end
@@ -2300,6 +2421,373 @@ function poe2.tradeQuery(request)
 	return { slot = name, query = generated.json, weights = weightList }
 end
 
+-- Crafting --------------------------------------------------------------------
+
+-- The config option that sets a condition a mod depends on, as PoB's config
+-- tab names them.
+local function conditionOption(var)
+	for _, option in ipairs(configOptions) do
+		if option.var == "condition" .. var then
+			return option
+		end
+	end
+end
+
+-- How PoB reads a mod line, and what of it PoB does not count: text it
+-- cannot parse, and conditions the config leaves off.
+local function modReading(line)
+	local modList, extra = modLib.parseMod(line)
+	local reads, notes = {}, {}
+
+	if extra then
+		table.insert(notes, string.format("PoB does not read \"%s\" in \"%s\"", extra:match("^%s*(.-)%s*$"), line))
+	end
+
+	if not modList or #modList == 0 then
+		table.insert(notes, string.format("PoB does not read \"%s\" at all", line))
+	end
+
+	for _, mod in ipairs(modList or {}) do
+		local text = mod.name .. " (" .. mod.type:lower() .. (type(mod.value) == "number" and (" " .. formatKept(mod.value)) or "") .. ")"
+
+		for _, tag in ipairs(mod) do
+			if tag.type == "Condition" and tag.var then
+				local option = conditionOption(tag.var)
+
+				if option then
+					local value = build.configTab.input[option.var]
+					local on = value ~= nil and value ~= false and value ~= 0
+					local label = stripColors(option.label):gsub("[:?]%s*$", "")
+					text = text .. string.format(" while \"%s\" is %s in the config", label, on and "on" or "off")
+
+					if not on then
+						table.insert(notes, string.format("counts only with \"%s\" on in PoB's config: add --config \"%s=true\"", label, option.var))
+					end
+				else
+					text = text .. " while " .. (tag.neg and "not " or "") .. tag.var
+				end
+			end
+		end
+
+		table.insert(reads, text)
+	end
+
+	return reads, notes
+end
+
+-- The order in which a mod's weight keys decide, as words: the first key a
+-- base has sets its weight.
+local function weightRule(mod)
+	local on, off = {}, {}
+
+	for i, key in ipairs(mod.weightKey or {}) do
+		if key == "default" then
+			break
+		end
+
+		table.insert((mod.weightVal[i] or 0) > 0 and on or off, key)
+	end
+
+	if #on == 0 then
+		return nil
+	end
+
+	return table.concat(on, ", ") .. (#off > 0 and (" bases, except " .. table.concat(off, ", ")) or " bases")
+end
+
+-- The bases of the item's kind that can roll a mod. Staves and quarterstaves
+-- share a type; armour's subtype is its defences.
+local function basesFor(item, mod)
+	local names, count = {}, 0
+
+	for baseName, base in pairs(data.itemBases) do
+		local kind = base.type == item.base.type and (item.base.type ~= "Staff" or base.subType == item.base.subType)
+
+		if kind and not base.hidden then
+			count = count + 1
+
+			if item.GetModSpawnWeight({ base = base }, mod) > 0 then
+				table.insert(names, baseName)
+			end
+		end
+	end
+
+	table.sort(names)
+	return names, count
+end
+
+-- The trade site stat for a mod, on the line that matched the text.
+local function modTradeStat(mod, kind, query)
+	local fallback
+
+	for hash, lines in pairs(mod.tradeHashes or {}) do
+		local id = kind .. ".stat_" .. hash
+
+		if tradeStatText(id) then
+			for _, line in ipairs(lines) do
+				if contains(line, query) then
+					return id
+				end
+			end
+
+			fallback = fallback or id
+		end
+	end
+
+	return fallback
+end
+
+-- Every source of a mod whose text has the query, for the item in a slot:
+-- regular tiers, essences, desecration, corruption and runes, all from PoB's
+-- data. Each says whether the equipped item can take it and which bases of
+-- its kind can roll it. For the ones the item gains as an affix, it also says
+-- what adding it at a middle roll is worth in PoB and how PoB reads it.
+function poe2.craft(slotName, query)
+	local name, slot = findSlot(slotName)
+	local item = build.itemsTab.items[slot.selItemId] or error("nothing is equipped in " .. name, 0)
+	local itemLevel = item.itemLevel or 100
+	local use = affixUse(item)
+	local unique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
+	local locked = item.corrupted and "corrupted" or item.mirrored and "mirrored" or item.sanctified and "sanctified"
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local raw = item:BuildRaw()
+	local sources = {}
+
+	local function matches(lines)
+		for _, line in ipairs(lines) do
+			if contains(line, query) then
+				return true
+			end
+		end
+
+		return false
+	end
+
+	local function lines(mod)
+		local list = {}
+
+		for _, line in ipairs(mod) do
+			table.insert(list, line)
+		end
+
+		return list
+	end
+
+	-- Why the item cannot gain a mod as an affix.
+	local function affixProblems(mod, affix, checkLevel)
+		local why = {}
+
+		if unique then
+			table.insert(why, "it is unique")
+		end
+
+		if locked then
+			table.insert(why, "it is " .. locked)
+		end
+
+		if mod.weightKey and #mod.weightKey > 0 and item:GetModSpawnWeight(mod) == 0 then
+			table.insert(why, "its base cannot roll it")
+		end
+
+		if checkLevel and (mod.level or 0) > itemLevel then
+			table.insert(why, string.format("it needs item level %d, the item is %d", mod.level, itemLevel))
+		end
+
+		if use.used.Prefix[mod.group] or use.used.Suffix[mod.group] then
+			table.insert(why, "it has a mod of this group already")
+		elseif use.free[affix] == 0 then
+			table.insert(why, "it has no free " .. affix:lower())
+		end
+
+		return why
+	end
+
+	-- What adding the mod at a middle roll is worth, and how PoB reads it.
+	local function value(mod, desecrated)
+		local testItem = new("Item"):Item(raw)
+		local reads, notes = {}, {}
+
+		for _, line in ipairs(mod) do
+			local rolled = itemLib.applyRange(line, 0.5)
+			table.insert(testItem.explicitModLines, { line = rolled, custom = true, desecrated = desecrated })
+			local lineReads, lineNotes = modReading(rolled)
+
+			for _, text in ipairs(lineReads) do
+				table.insert(reads, text)
+			end
+
+			for _, text in ipairs(lineNotes) do
+				table.insert(notes, text)
+			end
+		end
+
+		testItem:BuildAndParseRaw()
+		local output = calcFunc({ repSlotName = name, repItem = testItem })
+		local result = impact(baseOutput, output, 0)
+		local changes = compare(baseOutput, output)
+
+		if #changes == 0 then
+			table.insert(notes, "PoB shows no stat change from it for this build")
+		end
+
+		-- Empty tables would reach Rust as maps, not empty lists.
+		result.changes = #changes > 0 and changes or nil
+		result.reads = #reads > 0 and reads or nil
+		result.notes = #notes > 0 and notes or nil
+		return result
+	end
+
+	local function add(source)
+		source.canTake = #source.whyNot == 0
+		source.whyNot = #source.whyNot > 0 and source.whyNot or nil
+		source.bases = source.bases and #source.bases > 0 and source.bases or nil
+		table.insert(sources, source)
+	end
+
+	-- Regular tiers, ranked by level within their group, with a value for the
+	-- best tier the item level allows (or the lowest when none is).
+	local groups = {}
+
+	for modId, mod in pairs(use.rollable) do
+		if matches(mod) then
+			local key = mod.type .. ":" .. mod.group
+			groups[key] = groups[key] or {}
+			table.insert(groups[key], { id = modId, mod = mod })
+		end
+	end
+
+	for _, tiers in pairs(groups) do
+		table.sort(tiers, function(a, b) return a.mod.level > b.mod.level end)
+		local valued = #tiers
+
+		for index, tier in ipairs(tiers) do
+			if tier.mod.level <= itemLevel then
+				valued = index
+				break
+			end
+		end
+
+		for index, tier in ipairs(tiers) do
+			local mod = tier.mod
+			local bases, baseCount = basesFor(item, mod)
+			add({
+				kind = "tier", id = tier.id, affix = mod.type, name = mod.affix, group = mod.group,
+				level = mod.level, tier = index, tiers = #tiers, lines = lines(mod), rule = weightRule(mod),
+				bases = bases, baseCount = baseCount,
+				tradeStat = modTradeStat(mod, "explicit", query),
+				whyNot = affixProblems(mod, mod.type, true),
+				value = index == valued and value(mod) or nil,
+			})
+		end
+	end
+
+	for _, essence in pairs(data.essences) do
+		local modId = essence.mods[essenceItemType(item)]
+		local mod = modId and (item.affixes[modId] or data.itemMods.Exclusive[modId])
+
+		if mod and matches(mod) then
+			-- PoB's crafting list calls an essence's own mod without a type a suffix.
+			local affix = mod.type or "Suffix"
+			add({
+				kind = "essence", source = essence.name, id = modId, affix = affix, name = mod.affix ~= "" and mod.affix or nil,
+				group = mod.group, level = essence.tierLevel, lines = lines(mod),
+				tradeStat = modTradeStat(mod, "explicit", query),
+				whyNot = affixProblems(mod, affix, false),
+				value = value(mod),
+			})
+		end
+	end
+
+	for modId, mod in pairs(data.itemMods.Desecrated) do
+		if isDesecratedMod(mod) and matches(mod) then
+			local bases, baseCount = basesFor(item, mod)
+
+			-- Mods for other kinds of item roll on none of these bases.
+			if #bases > 0 then
+				add({
+					kind = "desecrated", source = desecratedLord(mod), id = modId, affix = mod.type, name = mod.affix,
+					group = mod.group, level = mod.level, lines = lines(mod), rule = weightRule(mod),
+					bases = bases, baseCount = baseCount,
+					tradeStat = modTradeStat(mod, "desecrated", query),
+					whyNot = affixProblems(mod, mod.type, true),
+					value = value(mod, true),
+				})
+			end
+		end
+	end
+
+	for modId, mod in pairs(data.itemMods.Corruption) do
+		if mod.type == "Corrupted" and matches(mod) then
+			local bases, baseCount = basesFor(item, mod)
+
+			if #bases > 0 then
+				local why = {}
+
+				if locked then
+					table.insert(why, "it is " .. locked)
+				end
+
+				if item:GetModSpawnWeight(mod) == 0 then
+					table.insert(why, "its base cannot roll it")
+				end
+
+				add({
+					kind = "corruption", id = modId, level = mod.level, lines = lines(mod), rule = weightRule(mod),
+					bases = bases, baseCount = baseCount, tradeStat = modTradeStat(mod, "implicit", query),
+					whyNot = why,
+				})
+			end
+		end
+	end
+
+	for _, rune in ipairs(build.itemsTab:GetValidRunesForItem(item)) do
+		-- Most runes share their Bonded lines, which only some builds get.
+		local own = {}
+
+		for _, line in ipairs(rune.lines) do
+			if not line:match("^Bonded: ") then
+				table.insert(own, line)
+			end
+		end
+
+		if rune.name ~= "None" and matches(own) then
+			local sockets = math.max(item.itemSocketCount or 0, #item.runes)
+			add({
+				kind = "rune", source = rune.name, id = rune.name, level = rune.req ~= 0 and rune.req or nil, lines = rune.lines,
+				whyNot = sockets == 0 and { "it has no socket" } or {},
+			})
+		end
+	end
+
+	local kindOrder = { tier = 1, essence = 2, desecrated = 3, corruption = 4, rune = 5 }
+
+	table.sort(sources, function(a, b)
+		if a.kind ~= b.kind then
+			return kindOrder[a.kind] < kindOrder[b.kind]
+		end
+
+		if (a.group or "") ~= (b.group or "") then
+			return (a.group or "") < (b.group or "")
+		end
+
+		return (a.level or 0) > (b.level or 0)
+	end)
+
+	return {
+		slot = name,
+		item = item.name,
+		base = item.baseName,
+		rarity = item.rarity,
+		itemLevel = itemLevel,
+		locked = locked or nil,
+		fistsOfStone = use.fistsOfStone,
+		freePrefixes = use.free.Prefix,
+		freeSuffixes = use.free.Suffix,
+		category = (tradeHelpers.getTradeCategory(name, item)),
+		sources = #sources > 0 and sources or nil,
+	}
+end
+
 -- Price checks ----------------------------------------------------------------
 
 local buySimilar = LoadModule("Classes/CompareBuySimilar")
@@ -2396,7 +2884,7 @@ end
 -- values, and replaced by the mod it came from (HandWrapsFireResist4 from
 -- FireResist4), rolled as high within its range. Several mods can become the
 -- same HandWraps lines; those cannot be traced back.
-local function untransformFistsOfStone(item)
+untransformFistsOfStone = function(item)
 	local lines = {}
 
 	for _, list in ipairs({ item.implicitModLines, item.explicitModLines }) do

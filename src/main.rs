@@ -1,4 +1,5 @@
 mod compare;
+mod craft;
 mod page;
 mod report;
 mod runes;
@@ -14,7 +15,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
 use poe2::pob::model::{
-    ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotRunes, TradeQueryRequest,
+    ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotRunes, TradeQueryRequest,
     TradeStat, WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
@@ -116,7 +117,7 @@ enum Command {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
         build: String,
     },
-    /// Stat changes from equipping items, changing runes and gems, or
+    /// Stat changes from equipping items, changing runes, mods and gems, or
     /// (un)allocating passives
     ///
     /// Several changes are compared together with the unchanged build: give
@@ -138,6 +139,15 @@ enum Command {
         /// theirs (repeatable)
         #[arg(long, value_name = "SLOT=NAMES")]
         rune: Vec<SlotRunes>,
+        /// Add a mod line to the item in a slot, as `SLOT=TEXT`, e.g.
+        /// "Gloves=12% chance to Gain Arcane Surge when you deal a Critical Hit"
+        /// (repeatable)
+        #[arg(long, value_name = "SLOT=TEXT", value_parser = SlotMod::add)]
+        add_mod: Vec<SlotMod>,
+        /// Take the mod line with TEXT in it out of the item in a slot, as
+        /// `SLOT=TEXT`, e.g. "Gloves=chance to Blind" (repeatable)
+        #[arg(long, value_name = "SLOT=TEXT", value_parser = SlotMod::remove)]
+        remove_mod: Vec<SlotMod>,
         /// A gem change in the group with a skill: "SKILL: +SUPPORT", "SKILL: -GEM",
         /// "SKILL: [GEM] level=N quality=N", "SKILL: disable" or "SKILL: enable"
         /// (repeatable)
@@ -196,6 +206,32 @@ enum Command {
         by: Rank,
         #[arg(long, default_value_t = 15)]
         limit: usize,
+    },
+    /// Buy it or craft it: every source of a mod for a slot (tiers, essences,
+    /// desecration, corruption, runes), whether the equipped item can take
+    /// it, PoB's value of adding it, and the cheapest finished item and
+    /// crafting base on the trade site
+    ///
+    /// Without --no-market, it runs two trade searches (no login needed) and
+    /// prices essences and Abyssal bones on poe.ninja.
+    Craft {
+        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        build: String,
+        /// The item slot, e.g. "Gloves", "Ring 1", "Weapon 1"
+        #[arg(long)]
+        slot: String,
+        /// Text in the mod's lines, e.g. "Arcane Surge"
+        #[arg(long = "mod", value_name = "TEXT")]
+        query: String,
+        /// Another stat both items must have, as for `trade search`, e.g.
+        /// "adds physical damage to attacks" (repeatable)
+        #[arg(long)]
+        require: Vec<Require>,
+        /// Leave out the trade searches and poe.ninja prices
+        #[arg(long)]
+        no_market: bool,
+        #[command(flatten)]
+        trade: TradeArgs,
     },
     /// The build's PoB build code, for the PoB GUI's "Import from code"
     Export {
@@ -589,6 +625,8 @@ fn main() -> Result<()> {
             allocate,
             unallocate,
             rune,
+            add_mod,
+            remove_mod,
             gem,
         } => {
             let items: Vec<(Option<String>, String)> =
@@ -606,6 +644,7 @@ fn main() -> Result<()> {
                 .collect::<Result<Vec<_>>>()?;
             let mut request = WhatIfRequest {
                 runes: rune,
+                mods: remove_mod.into_iter().chain(add_mod).collect(),
                 gems: gem,
                 allocate,
                 unallocate,
@@ -614,7 +653,11 @@ fn main() -> Result<()> {
 
             // One item alone is compared in every slot it fits, or in the one
             // given; with other changes, each item needs its slot.
-            if items.len() == 1 && request.runes.is_empty() && request.gems.is_empty() {
+            if items.len() == 1
+                && request.runes.is_empty()
+                && request.mods.is_empty()
+                && request.gems.is_empty()
+            {
                 let (item_slot, text) = items.remove(0);
 
                 if item_slot.is_some() && slot.is_some() {
@@ -645,12 +688,13 @@ fn main() -> Result<()> {
             if request.item.is_none()
                 && request.items.is_empty()
                 && request.runes.is_empty()
+                && request.mods.is_empty()
                 && request.gems.is_empty()
                 && request.allocate.is_empty()
                 && request.unallocate.is_empty()
             {
                 anyhow::bail!(
-                    "nothing to compare: pass --item, --rune, --gem, --allocate or --unallocate"
+                    "nothing to compare: pass --item, --rune, --add-mod, --remove-mod, --gem, --allocate or --unallocate"
                 );
             }
 
@@ -720,6 +764,39 @@ fn main() -> Result<()> {
 
             report::header(&pob.info()?, loaded.character.as_ref());
             report::upgrades(&upgrades, by);
+        }
+        Command::Craft {
+            build,
+            slot,
+            query,
+            require,
+            no_market,
+            trade,
+        } => {
+            let (pob, loaded) = open(&build, &calc)?;
+            let found = pob.craft(&slot, &query)?;
+            let market = if no_market {
+                None
+            } else {
+                let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+                let found = craft::market(&pob, &found, &require, &trade, &market)?;
+                Some((found, market.rates))
+            };
+
+            if json {
+                return print_build_json(
+                    &serde_json::json!({ "craft": found, "market": market.as_ref().map(|m| &m.0) }),
+                    loaded.character.as_ref(),
+                );
+            }
+
+            report::header(&pob.info()?, loaded.character.as_ref());
+            craft::report(
+                &found,
+                &query,
+                market.as_ref().map(|(m, rates)| (m, rates)),
+                trade.by,
+            );
         }
         Command::Export { build } => {
             // The code alone goes to stdout, to be copied or piped.
