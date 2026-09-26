@@ -2560,3 +2560,450 @@ function poe2.evaluateListings(slotName, bodies)
 
 	return results
 end
+
+-- Build diffs -----------------------------------------------------------------
+
+-- How a diff calls out a passive. Ascendancy passives come from their own
+-- points; keystones and notables are named; small passives are counted.
+local function passiveKind(node)
+	if node.ascendancyName then
+		return "ascendancy"
+	elseif node.type == "Keystone" then
+		return "keystone"
+	elseif node.type == "Notable" then
+		return "notable"
+	elseif node.type == "Socket" then
+		return "jewel socket"
+	end
+
+	return "small"
+end
+
+local function describePassive(node, weaponSet)
+	return { id = node.id, name = node.dn, kind = passiveKind(node), weaponSet = weaponSet }
+end
+
+-- The class starts are allocated in every build and are not choices.
+local function isStart(node)
+	return node.type == "ClassStart" or node.type == "AscendClassStart"
+end
+
+-- An item as a diff compares it: what it is, and its explicit mods as PoB
+-- applies them (a unique's lines of other variants left out).
+local function describeItem(slotName, item)
+	local mods = {}
+
+	for _, modLine in ipairs(item.explicitModLines) do
+		if item:CheckModLineVariant(modLine) then
+			table.insert(mods, stripColors(modLine.line))
+		end
+	end
+
+	return {
+		slot = slotName,
+		name = item.title or item.name,
+		base = item.baseName,
+		rarity = item.rarity,
+		mods = #mods > 0 and mods or nil,
+		text = item:BuildRaw(),
+	}
+end
+
+local function sortPassives(passives)
+	table.sort(passives, function(a, b)
+		if a.name ~= b.name then
+			return a.name < b.name
+		end
+
+		return a.id < b.id
+	end)
+end
+
+-- The loaded build, as a diff compares it: class, passives with each weapon
+-- set's passives apart, the socket groups' gems and the gear per slot.
+function poe2.describe()
+	local passives = {}
+
+	for _, node in pairs(build.spec.allocNodes) do
+		if not isStart(node) then
+			table.insert(passives, describePassive(node, (node.allocMode or 0) > 0 and node.allocMode or nil))
+		end
+	end
+
+	sortPassives(passives)
+	local skills = {}
+
+	-- Skills from the tree, items and weapons' default attacks come with what
+	-- grants them; only gems are the build's choice.
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		local gems = {}
+
+		for _, gem in ipairs(not group.source and group.gemList or {}) do
+			if gem.gemData then
+				table.insert(gems, {
+					name = gem.gemData.name,
+					level = gem.level,
+					support = gem.gemData.grantedEffect.support or false,
+				})
+			end
+		end
+
+		if #gems > 0 then
+			table.insert(skills, { gems = gems })
+		end
+	end
+
+	local items, jewels = sheetItems()
+	local described = {}
+
+	for _, list in ipairs({ items, jewels }) do
+		for _, entry in ipairs(list) do
+			local slot = build.itemsTab.slots[entry.slot]
+			table.insert(described, describeItem(entry.slot, build.itemsTab.items[slot.selItemId]))
+		end
+	end
+
+	local ascendancy = build.spec.curAscendClassName
+	return {
+		class = build.spec.curClassName,
+		ascendancy = ascendancy ~= "None" and ascendancy or nil,
+		level = build.characterLevel,
+		passives = #passives > 0 and passives or nil,
+		skills = #skills > 0 and skills or nil,
+		items = #described > 0 and described or nil,
+	}
+end
+
+-- Gems by their granted effect id in lower case, as build guides name them.
+local gemsBySkillId
+
+local function findGemBySkillId(id)
+	if not gemsBySkillId then
+		gemsBySkillId = {}
+
+		for _, gem in pairs(data.gems) do
+			if gem.grantedEffectId then
+				gemsBySkillId[gem.grantedEffectId:lower()] = gem
+			end
+		end
+	end
+
+	return gemsBySkillId[id:lower()]
+end
+
+local function findGemByName(name)
+	for _, gem in pairs(data.gems) do
+		if gem.name:lower() == name:lower() then
+			return gem
+		end
+	end
+end
+
+-- A mod's lines by its key in PoB's mod data, rolled at the middle of its
+-- ranges.
+local function modLinesByKey(key)
+	for _, pool in ipairs({ "Item", "Jewel", "Flask", "Charm" }) do
+		local mod = data.itemMods[pool] and data.itemMods[pool][key]
+
+		if mod then
+			local lines = {}
+
+			for _, line in ipairs(mod) do
+				table.insert(lines, itemLib.applyRange(line, 0.5))
+			end
+
+			return lines
+		end
+	end
+end
+
+-- An item a guide names: a unique by its name from PoB's unique data, or an
+-- item of a base with the guide's mod lines, or else the lines of its mod
+-- keys at middle rolls.
+local function guideItem(entry, unresolved)
+	-- Guides name some uniques only by a slug of the name.
+	local function fold(name)
+		return (name:lower():gsub("[^%w]", ""))
+	end
+
+	if entry.unique then
+		for _, list in pairs(data.uniques) do
+			for _, raw in ipairs(list) do
+				if fold(raw:match("^[^\n]+")) == fold(entry.name) then
+					return new("Item"):Item(raw)
+				end
+			end
+		end
+
+		table.insert(unresolved, entry.slot .. ": no unique named '" .. entry.name .. "'")
+		return nil
+	end
+
+	local lines = { "Rarity: " .. entry.rarity }
+
+	-- A rare's first line is its name; a guide's rares have none.
+	if entry.rarity == "RARE" then
+		table.insert(lines, entry.base)
+	end
+
+	table.insert(lines, entry.base)
+
+	if entry.itemLevel then
+		table.insert(lines, "Item Level: " .. entry.itemLevel)
+	end
+
+	if entry.quality then
+		table.insert(lines, "Quality: +" .. entry.quality .. "%")
+	end
+
+	if entry.mods and #entry.mods > 0 then
+		for _, line in ipairs(entry.mods) do
+			table.insert(lines, line)
+		end
+	else
+		for _, key in ipairs(entry.affixes or {}) do
+			local modLines = modLinesByKey(key)
+
+			if modLines then
+				for _, line in ipairs(modLines) do
+					table.insert(lines, line)
+				end
+			else
+				table.insert(unresolved, entry.slot .. ": no mod '" .. key .. "'")
+			end
+		end
+	end
+
+	local item = new("Item"):Item(table.concat(lines, "\n"))
+
+	if not item.base then
+		table.insert(unresolved, entry.slot .. ": no item base named '" .. entry.base .. "'")
+		return nil
+	end
+
+	return item
+end
+
+-- A build guide's variant, as `describe` describes a build: passives by node
+-- id, gems by their granted effect id and items by unique name or base and
+-- mods, all resolved through PoB's data. What PoB does not know is listed.
+function poe2.describeGuide(guide)
+	local unresolved = {}
+	local passives = {}
+
+	local function addPassives(ids, weaponSet)
+		for _, id in ipairs(ids or {}) do
+			local node = build.spec.nodes[id]
+
+			if not node then
+				table.insert(unresolved, "passive " .. id)
+			elseif not isStart(node) then
+				table.insert(passives, describePassive(node, weaponSet))
+			end
+		end
+	end
+
+	addPassives(guide.passives)
+	addPassives(guide.set1, 1)
+	addPassives(guide.set2, 2)
+	addPassives(guide.ascendancyPassives)
+	sortPassives(passives)
+	local skills = {}
+
+	for _, group in ipairs(guide.skills or {}) do
+		local gems = {}
+
+		for _, entry in ipairs(group.gems or {}) do
+			local gem = findGemBySkillId(entry.id)
+
+			if gem then
+				table.insert(gems, { name = gem.name, level = entry.level, support = gem.grantedEffect.support or false })
+			else
+				table.insert(unresolved, "gem " .. entry.id)
+			end
+		end
+
+		if #gems > 0 then
+			table.insert(skills, { gems = gems })
+		end
+	end
+
+	local items = {}
+
+	for _, entry in ipairs(guide.items or {}) do
+		local item = guideItem(entry, unresolved)
+
+		if item then
+			local described = describeItem(entry.slot, item)
+			described.wishlist = entry.wishlist
+			table.insert(items, described)
+		end
+	end
+
+	return {
+		class = guide.class,
+		ascendancy = guide.ascendancy,
+		passives = #passives > 0 and passives or nil,
+		skills = #skills > 0 and skills or nil,
+		items = #items > 0 and items or nil,
+		unresolved = #unresolved > 0 and unresolved or nil,
+	}
+end
+
+-- What each piece another build has would bring the loaded one, where PoB can
+-- tell cheaply: a passive with the path to it, a set of passives at once, an
+-- item in its slot and a support gem in the groups of its skill. Each piece is
+-- valued on its own, through the calculator behind PoB's tooltips; a piece
+-- that cannot be valued says why.
+function poe2.valueChanges(request)
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local values = {}
+
+	local function add(kind, key, name, measure)
+		local ok, result, reason = pcall(measure)
+		local entry = { kind = kind, key = key, name = name }
+
+		if not ok then
+			entry.reason = tostring(result)
+		elseif result then
+			entry.impact = result
+		else
+			entry.reason = reason
+		end
+
+		table.insert(values, entry)
+	end
+
+	local ascendancy = build.spec.curAscendClassName
+	local together, togetherCount = {}, 0
+
+	local function pathTo(node)
+		if node.alloc then
+			return nil, "already allocated"
+		elseif node.ascendancyName and node.ascendancyName ~= ascendancy then
+			return nil, "belongs to the " .. node.ascendancyName .. " ascendancy"
+		elseif not node.path then
+			return nil, "cannot be reached from the allocated passives"
+		end
+
+		return node.path
+	end
+
+	for _, id in ipairs(request.passives or {}) do
+		local node = build.spec.nodes[id]
+
+		if node then
+			add("passive", tostring(id), node.dn, function()
+				local path, reason = pathTo(node)
+
+				if not path then
+					return nil, reason
+				end
+
+				local nodes = {}
+
+				for _, pathNode in ipairs(path) do
+					nodes[pathNode] = true
+				end
+
+				return impact(baseOutput, calcFunc({ addNodes = nodes }), #path)
+			end)
+		end
+	end
+
+	-- The paths overlap, so all the passives cost fewer points than their
+	-- paths added up.
+	for _, id in ipairs(request.together or {}) do
+		local node = build.spec.nodes[id]
+		local path = node and pathTo(node)
+
+		for _, pathNode in ipairs(path or {}) do
+			if not together[pathNode] then
+				together[pathNode] = true
+				togetherCount = togetherCount + 1
+			end
+		end
+	end
+
+	if togetherCount > 0 then
+		add("passives", "all", "all of them", function()
+			return impact(baseOutput, calcFunc({ addNodes = together }), togetherCount)
+		end)
+	end
+
+	local activeSet = build.itemsTab.activeItemSet.useSecondWeaponSet and 2 or 1
+
+	for _, entry in ipairs(request.items or {}) do
+		add("item", entry.slot, entry.slot, function()
+			local item = new("Item"):Item(entry.text)
+			local slotName, slot = findSlot(entry.slot)
+
+			if slot.weaponSet and slot.weaponSet ~= activeSet then
+				return nil, "PoB calculates the other weapon set"
+			elseif slot.nodeId and not build.spec.allocNodes[slot.nodeId] then
+				return nil, "the jewel socket is not allocated"
+			elseif not build.itemsTab:IsItemValidForSlot(item, slotName) then
+				return nil, "the item does not fit " .. slotName
+			end
+
+			return impact(baseOutput, calcFunc({ repSlotName = slotName, repItem = item }), 0)
+		end)
+	end
+
+	for _, entry in ipairs(request.supports or {}) do
+		add("support", entry.skill .. "/" .. entry.support, entry.support .. " on " .. entry.skill, function()
+			local gemData = findGemByName(entry.support)
+			local groups = {}
+
+			for _, group in ipairs(build.skillsTab.socketGroupList) do
+				for _, gem in ipairs(not group.source and group.gemList or {}) do
+					if gem.gemData and gem.gemData.name == entry.skill then
+						table.insert(groups, group)
+						break
+					end
+				end
+			end
+
+			local mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			local main = false
+
+			for _, group in ipairs(groups) do
+				main = main or group == mainGroup
+			end
+
+			if not gemData then
+				return nil, "PoB has no gem named " .. entry.support
+			elseif #groups == 0 then
+				return nil, "the build has no " .. entry.skill
+			elseif not main then
+				-- PoB calculates the main skill only; a support elsewhere shows as nothing.
+				return nil, "not the main skill; value it with --skill \"" .. entry.skill .. "\""
+			end
+
+			local output = withChanges(function()
+				for _, group in ipairs(groups) do
+					table.insert(group.gemList, {
+						nameSpec = "",
+						gemId = gemData.id,
+						level = build.skillsTab:ProcessGemLevel(gemData),
+						quality = 0,
+						enabled = true,
+						enableGlobal1 = true,
+						enableGlobal2 = true,
+						count = 1,
+						corrupted = false,
+						corruptLevel = 0,
+					})
+					build.skillsTab:ProcessSocketGroup(group)
+				end
+			end, function()
+				local _, output = build.calcsTab:GetMiscCalculator()
+				return output
+			end)
+
+			return impact(baseOutput, output, 0)
+		end)
+	end
+
+	return values
+end

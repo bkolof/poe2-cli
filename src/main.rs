@@ -1,3 +1,4 @@
+mod compare;
 mod page;
 mod report;
 mod shop;
@@ -147,6 +148,27 @@ enum Command {
         /// Unallocate a passive and the passives depending on it, by name or node id (repeatable)
         #[arg(long)]
         unallocate: Vec<String>,
+    },
+    /// What differs between two builds: class and level, passives, gems and
+    /// gear; with one build, what changed on a poe.ninja character
+    ///
+    /// The second build can also be a Mobalytics guide saved from a browser
+    /// (the page, or its `window.__PRELOADED_STATE__` as JSON), with
+    /// --variant. With one build, a poe.ninja character is compared with its
+    /// last different build seen: every command that loads a character saves
+    /// its build.
+    Diff {
+        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        build: String,
+        /// The build to compare with, as BUILD, or a saved Mobalytics guide page or state
+        other: Option<String>,
+        /// The Mobalytics guide's variant, by name, a part of its name, or id
+        #[arg(long, requires = "other")]
+        variant: Option<String>,
+        /// Value what the second build has in the first with PoB: passives,
+        /// items and support gems, each on its own
+        #[arg(long)]
+        value: bool,
     },
     /// The best unallocated passives within reach, including their paths
     Tree {
@@ -617,6 +639,19 @@ fn main() -> Result<()> {
             report::header(&pob.info()?, loaded.character.as_ref());
             report::what_if(&result);
         }
+        Command::Diff {
+            build,
+            other,
+            variant,
+            value,
+        } => compare::run(
+            &build,
+            other.as_deref(),
+            variant.as_deref(),
+            value,
+            json,
+            &calc,
+        )?,
         Command::Tree {
             build,
             by,

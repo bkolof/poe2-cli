@@ -4,6 +4,8 @@
 
 use std::path::PathBuf;
 
+use poe2::diff::Diff;
+use poe2::mobalytics::Guide;
 use poe2::pob::model::{SlotItem, TradeQueryRequest, WhatIfRequest};
 use poe2::pob::{self, Pob};
 use poe2::trade::price;
@@ -1087,6 +1089,83 @@ fn prices_items_like_a_trader() {
         .unwrap();
     assert_eq!((life.tier, life.tiers), (Some(4), Some(6)));
     assert!(price::select(&mask).key.is_empty());
+}
+
+#[test]
+fn compares_builds_and_guides() {
+    let Some(pob_dir) = installed() else { return };
+    let state = std::fs::read_to_string("tests/fixtures/mobalytics-state.json").unwrap();
+    let pob = Pob::start(&pob_dir).unwrap();
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    pob.load(&xml).unwrap();
+    let full = pob.describe().unwrap();
+
+    // The fixture without Dizzying Sweep and without the main skill's
+    // Lightning Attunement.
+    let support = xml.find(r#"nameSpec="Lightning Attunement""#).unwrap();
+    let start = xml[..support].rfind("<Gem ").unwrap();
+    let end = support + xml[support..].find("/>").unwrap() + 2;
+    let less = format!("{}{}", &xml[..start], &xml[end..]).replacen(",1420,", ",", 1);
+    pob.load(&less).unwrap();
+    let less = pob.describe().unwrap();
+
+    let diff = Diff::new(&less, &full);
+    assert!(diff.class.is_none() && diff.level.is_none() && diff.items.is_empty());
+    let added: Vec<_> = diff
+        .passives
+        .added
+        .iter()
+        .map(|p| (p.id, p.name.as_str(), p.kind.as_str()))
+        .collect();
+    assert_eq!(added, [(1420, "Dizzying Sweep", "notable")]);
+    assert!(diff.passives.removed.is_empty());
+    assert!(diff.skills.added.is_empty() && diff.skills.removed.is_empty());
+    assert_eq!(diff.skills.supports.len(), 1);
+    assert_eq!(diff.skills.supports[0].skill, "Falling Thunder");
+    assert_eq!(diff.skills.supports[0].added, ["Lightning Attunement"]);
+    assert!(Diff::new(&full, &full).is_empty());
+
+    let values = pob.value_changes(&diff.value_request()).unwrap();
+    let value = |key: &str| values.iter().find(|v| v.key == key).unwrap();
+    assert_eq!(value("1420").impact.as_ref().unwrap().points, 1);
+    let support = value("Falling Thunder/Lightning Attunement");
+    // The support costs this build DPS; that it changes at all shows it applied.
+    assert!(support.impact.as_ref().unwrap().dps_percent < -1.0);
+    assert!(value("all").impact.is_some());
+    // Valuing puts the build back as it was.
+    assert!(Diff::new(&less, &pob.describe().unwrap()).is_empty());
+
+    let guide = Guide::recognise(&state).unwrap().unwrap();
+    let variant = &guide.variant(Some("early maps")).unwrap().build;
+    let described = pob.describe_guide(variant).unwrap();
+    let passive = |name: &str| described.passives.iter().find(|p| p.name == name).unwrap();
+    assert_eq!(passive("Chaos Inoculation").kind, "keystone");
+    assert_eq!(passive("Pure Energy").weapon_set, Some(1));
+    let gems: Vec<_> = described.skills[0]
+        .gems
+        .iter()
+        .map(|g| (g.name.as_str(), g.support))
+        .collect();
+    assert_eq!(gems, [("Ice Nova", false), ("Concentrated Area", true)]);
+    assert_eq!(described.unresolved, ["gem nosuchgemplayer"]);
+
+    let item = |slot: &str| described.items.iter().find(|i| i.slot == slot).unwrap();
+    assert_eq!(item("Amulet").name, "The Anvil");
+    assert_eq!(item("Amulet").rarity, "UNIQUE");
+    assert!(item("Gloves").wishlist);
+    assert!(
+        item("Gloves")
+            .mods
+            .iter()
+            .any(|m| m.ends_with("to maximum Life"))
+    );
+    assert_eq!(
+        item("Boots").mods,
+        ["+50 to maximum Life", "30% increased Movement Speed"]
+    );
+    assert_eq!(item("Jewel 61419").base.as_deref(), Some("Sapphire"));
+    assert!(item("Jewel 61419").mods[0].ends_with("increased Spell Damage"));
+    assert_eq!(item("Jewel 7960").name, "Undying Hate");
 }
 
 /// `<PlayerStat stat="Life" value="1754"/>` entries from the build XML.

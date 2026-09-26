@@ -1,0 +1,180 @@
+{
+  "poe2State": {
+    "apollo": {
+      "graphqlV2": {
+        "queries": [
+          {
+            "queryKey": ["Poe2TopBannerQuery"],
+            "state": { "data": [] }
+          },
+          {
+            "queryKey": ["ngf-ug-featured-document-page", "builds", "test-guide", []],
+            "state": {
+              "data": [
+                {
+                  "game": {
+                    "documents": {
+                      "userGeneratedDocumentBySlug": {
+                        "data": {
+                          "tags": {
+                            "data": [
+                              { "groupSlug": "class", "name": "Monk", "slug": "monk" },
+                              { "groupSlug": "ascendancy", "name": "Invoker", "slug": "invoker" },
+                              { "groupSlug": "patch", "name": "0.5", "slug": "0-5" }
+                            ]
+                          },
+                          "content": [
+                            { "__typename": "NgfDocumentCmWidgetContentTextV1", "data": {} },
+                            {
+                              "__typename": "NgfDocumentCmWidgetContentVariantsV1",
+                              "data": {
+                                "childrenVariants": [
+                                  { "id": "1", "title": "Early Maps", "description": null, "childrenIds": [] },
+                                  { "id": "2", "title": "Endgame", "description": null, "childrenIds": [] }
+                                ]
+                              }
+                            }
+                          ],
+                          "data": {
+                            "name": "Test Guide",
+                            "pobCode": "https://pobb.in/example",
+                            "buildVariants": {
+                              "values": [
+                                {
+                                  "id": "1",
+                                  "equipment": {
+                                    "helmet": null,
+                                    "gloves": {
+                                      "commonItem": {
+                                        "slug": "armour-gloves",
+                                        "isUnique": false,
+                                        "name": "Vaal Gloves",
+                                        "itemClassSlug": "gloves",
+                                        "explicitDescriptions": [],
+                                        "prefixes": [{ "slug": "IncreasedLife4" }],
+                                        "suffixes": [{ "slug": "ColdResist6" }],
+                                        "stats": [{ "name": "Item Level", "value": "80" }]
+                                      },
+                                      "runes": null
+                                    },
+                                    "boots": {
+                                      "commonItem": {
+                                        "slug": "armour-boots",
+                                        "isUnique": false,
+                                        "isImported": true,
+                                        "name": "Stacked Sabatons",
+                                        "itemClassSlug": "boots",
+                                        "explicitDescriptions": [
+                                          { "description": "+50 to maximum Life" },
+                                          { "description": "30% increased Movement Speed" }
+                                        ],
+                                        "prefixes": [],
+                                        "suffixes": [],
+                                        "stats": [{ "name": "Quality", "value": "+20%" }]
+                                      }
+                                    },
+                                    "amulet": {
+                                      "commonItem": {
+                                        "slug": "amulet-unique",
+                                        "isUnique": true,
+                                        "name": "The Anvil",
+                                        "itemClassSlug": "amulet",
+                                        "explicitDescriptions": [],
+                                        "prefixes": null,
+                                        "suffixes": null,
+                                        "stats": []
+                                      }
+                                    },
+                                    "mainHand": {
+                                      "set1": {
+                                        "commonItem": {
+                                          "slug": "weapon-staff",
+                                          "isUnique": false,
+                                          "isImported": true,
+                                          "name": "Crackling Quarterstaff",
+                                          "itemClassSlug": "warstaff",
+                                          "explicitDescriptions": [
+                                            { "description": "40% increased Physical Damage" }
+                                          ]
+                                        }
+                                      },
+                                      "set2": { "commonItem": null }
+                                    },
+                                    "offHand": { "set1": null, "set2": null },
+                                    "priorityList": []
+                                  },
+                                  "skillGems": {
+                                    "gems": [
+                                      {
+                                        "activeSkill": { "gemSlug": "iceNovaPlayer", "name": "Ice Nova", "level": 20 },
+                                        "subSkills": [
+                                          {
+                                            "gemSlug": "supportconcentratedareaplayer",
+                                            "gemType": "SUPPORT",
+                                            "parentActiveSkillGemSlug": "icenovaplayer"
+                                          }
+                                        ],
+                                        "weaponSet": null
+                                      },
+                                      {
+                                        "activeSkill": { "gemSlug": "nosuchgemplayer", "name": "Nothing", "level": null }
+                                      }
+                                    ]
+                                  },
+                                  "passiveTree": {
+                                    "mainTree": {
+                                      "selectedSlugs": ["node-56349", "node-44871"],
+                                      "priorityList": [{ "slug": "node-56349", "name": "Chaos Inoculation", "type": "KEY_STONE" }]
+                                    },
+                                    "set1Tree": { "selectedSlugs": ["node-2254"] },
+                                    "set2Tree": { "selectedSlugs": [] },
+                                    "ascendancyTree": { "selectedSlugs": [] },
+                                    "attributeNodes": [],
+                                    "jewels": [
+                                      {
+                                        "iconURL": "https://cdn.example/Jewels/SapphireJewel.avif",
+                                        "isUnique": false,
+                                        "jewelSlug": "jewel-jewelint",
+                                        "nodeSlug": "node-61419",
+                                        "prefixSlugs": ["JewelSpellDamage", ""],
+                                        "suffixSlugs": [""]
+                                      },
+                                      {
+                                        "iconURL": "https://cdn.example/Jewels/undyinghatred.avif",
+                                        "isUnique": true,
+                                        "jewelSlug": "jewel-fouruniquejewel11-undying-hate",
+                                        "nodeSlug": "node-7960",
+                                        "prefixSlugs": [],
+                                        "suffixSlugs": []
+                                      }
+                                    ]
+                                  },
+                                  "atlasTree": null
+                                },
+                                {
+                                  "id": "2",
+                                  "equipment": {},
+                                  "skillGems": { "gems": [] },
+                                  "passiveTree": {
+                                    "mainTree": { "selectedSlugs": ["node-56349"] },
+                                    "set1Tree": { "selectedSlugs": [] },
+                                    "set2Tree": { "selectedSlugs": [] },
+                                    "ascendancyTree": { "selectedSlugs": [] }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -731,6 +731,150 @@ pub struct Listing {
     pub impact: Impact,
 }
 
+/// A build as `poe2 diff` compares it, from PoB or resolved from a guide.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Description {
+    pub class: Option<String>,
+    pub ascendancy: Option<String>,
+    pub level: Option<u32>,
+    /// Allocated passives, the class starts left out.
+    #[serde(default)]
+    pub passives: Vec<DescribedPassive>,
+    /// The socket groups with gems, in the skills tab's order.
+    #[serde(default)]
+    pub skills: Vec<DescribedGroup>,
+    /// Gear per slot, jewels as `Jewel <node id>`.
+    #[serde(default)]
+    pub items: Vec<DescribedItem>,
+    /// What a guide names that PoB does not know.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DescribedPassive {
+    pub id: u32,
+    pub name: String,
+    /// "keystone", "notable", "ascendancy", "jewel socket" or "small".
+    pub kind: String,
+    /// The weapon set a weapon-set passive belongs to.
+    pub weapon_set: Option<u8>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DescribedGroup {
+    pub gems: Vec<DescribedGem>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DescribedGem {
+    pub name: String,
+    pub level: Option<u32>,
+    pub support: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DescribedItem {
+    pub slot: String,
+    pub name: String,
+    pub base: Option<String>,
+    pub rarity: String,
+    /// Explicit mod lines.
+    #[serde(default)]
+    pub mods: Vec<String>,
+    /// The item as PoB saves it, which `whatif --item` takes.
+    pub text: String,
+    /// A guide's list of the mods it wants, rather than an item.
+    #[serde(default)]
+    pub wishlist: bool,
+}
+
+/// A build guide's variant for PoB to resolve into a `Description`, with the
+/// ids the guide uses: PoB's node ids, gems' granted effect ids, unique names
+/// and mod keys from PoB's `ModItem.lua`.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuideVariant {
+    pub class: Option<String>,
+    pub ascendancy: Option<String>,
+    pub passives: Vec<u32>,
+    pub set1: Vec<u32>,
+    pub set2: Vec<u32>,
+    pub ascendancy_passives: Vec<u32>,
+    pub skills: Vec<GuideGroup>,
+    pub items: Vec<GuideItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GuideGroup {
+    pub gems: Vec<GuideGem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GuideGem {
+    /// The granted effect id, in any case.
+    pub id: String,
+    pub level: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuideItem {
+    pub slot: String,
+    pub unique: bool,
+    /// Whether the item only lists the mods the guide wants.
+    pub wishlist: bool,
+    /// A unique's name, or for anything else its base.
+    pub name: String,
+    pub base: String,
+    /// "RARE" or "MAGIC" for items that are not unique.
+    pub rarity: String,
+    /// Mod lines with their values.
+    pub mods: Vec<String>,
+    /// Mod keys, used when the guide has no mod lines.
+    pub affixes: Vec<String>,
+    pub item_level: Option<u32>,
+    pub quality: Option<u32>,
+}
+
+/// The pieces `diff --value` asks PoB to value on the loaded build.
+#[derive(Debug, Default, Serialize)]
+pub struct ValueRequest {
+    /// Node ids, each valued with its path.
+    pub passives: Vec<u32>,
+    /// Node ids valued all at once, with their paths.
+    pub together: Vec<u32>,
+    pub items: Vec<ItemInSlot>,
+    pub supports: Vec<SupportFor>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ItemInSlot {
+    pub slot: String,
+    pub text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SupportFor {
+    /// The active skill gem's name.
+    pub skill: String,
+    pub support: String,
+}
+
+/// What one piece would bring, or why it was not valued.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Valued {
+    /// "passive", "passives" (all of them at once), "item" or "support".
+    pub kind: String,
+    /// The node id, the slot, or `skill/support`, as requested.
+    pub key: String,
+    pub name: String,
+    pub impact: Option<Impact>,
+    pub reason: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

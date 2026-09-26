@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::ninja::{self, Character, CharacterRef};
 use crate::pob::{self, Pob};
+use crate::snapshot;
 
 #[derive(Debug, PartialEq)]
 pub enum Source {
@@ -123,6 +124,9 @@ fn looks_like_path(arg: &str) -> bool {
 
 fn from_ninja(reference: &CharacterRef) -> Result<LoadedBuild> {
     let character = ninja::fetch_character(reference)?;
+    // Saved for `poe2 diff`; a data directory that cannot be written to must
+    // not stop the command at hand.
+    let _ = snapshot::save(&character);
     Ok(LoadedBuild {
         xml: pob::decode_build_code(&character.path_of_building_export)?,
         character: Some(character),

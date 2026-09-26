@@ -17,9 +17,10 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, ConfigSetting, GemInfo, Keep, Listing, ModInfo, PriceItem, Sheet, SidebarRow,
-    SkillDps, SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion,
-    UniqueBase, UniqueInfo, UnmetKeep, WhatIf, WhatIfRequest,
+    BuildInfo, ConfigSetting, Description, GemInfo, GuideVariant, Keep, Listing, ModInfo,
+    PriceItem, Sheet, SidebarRow, SkillDps, SlotUniques, SlotUpgrades, TradeQuery,
+    TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep, ValueRequest,
+    Valued, WhatIf, WhatIfRequest,
 };
 
 unsafe extern "C-unwind" {
@@ -184,6 +185,24 @@ impl Pob {
 
     pub fn search_uniques(&self, query: &str) -> Result<Vec<UniqueInfo>> {
         self.call("searchUniques", query)
+    }
+
+    /// The loaded build, as `poe2 diff` compares it.
+    pub fn describe(&self) -> Result<Description> {
+        self.call("describe", ())
+    }
+
+    /// A guide's variant resolved through PoB's data, as `describe` describes a build.
+    pub fn describe_guide(&self, guide: &GuideVariant) -> Result<Description> {
+        let options = SerializeOptions::new().serialize_none_to_null(false);
+        let guide = self.lua.to_value_with(guide, options)?;
+        self.call("describeGuide", guide)
+    }
+
+    /// What each piece would bring the loaded build.
+    pub fn value_changes(&self, request: &ValueRequest) -> Result<Vec<Valued>> {
+        let request = self.lua.to_value(request)?;
+        self.call("valueChanges", request)
     }
 
     /// Call `poe2.<name>` from `api.lua` and convert what it returns.

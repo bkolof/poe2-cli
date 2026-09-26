@@ -9,7 +9,8 @@ description: >-
   site or know prices. Triggers: a poe.ninja/poe2 URL, a PoB build code or
   pobb.in link, pasted item text, "my character", "my build", "is this an
   upgrade", "what should I craft", "which passive next", "find me boots",
-  "best upgrade for my budget", "what is a divine worth".
+  "best upgrade for my budget", "what is a divine worth", "follow this
+  guide", "what changed on my character".
 ---
 
 # poe2: PoE2 build analysis
@@ -60,6 +61,8 @@ names a character but not the account, ask for it.
 | What if I (un)allocate a passive? | `poe2 whatif BUILD --allocate NAME --unallocate NAME` (repeatable, names or node ids) |
 | Several changes together (items, runes, gems, passives) | `poe2 whatif BUILD --item "Weapon 1=staff.txt" --item "Amulet=amulet.txt" --rune "Weapon 1=Soul Core of Topotante" --gem "Spark: +Brutality I"` |
 | Does a change break what the build needs? | any build command with `--keep "CritChance>=100"` (repeatable) |
+| How does my build differ from a guide or another build? | `poe2 diff BUILD OTHER [--variant NAME] [--value]` |
+| What changed on my character? | `poe2 diff 'Name#1234/Char' [--value]` |
 | Which passives next? | `poe2 tree BUILD [--by balanced\|dps\|ehp] [--distance 4] [--limit 15]` |
 | What should I craft or buy for a slot? | `poe2 upgrades BUILD --slot Boots [--by ...]` |
 | Which uniques are worth buying? | `poe2 uniques-for BUILD --slot Boots [--budget 2]` |
@@ -366,6 +369,53 @@ When the user shares a screenshot of an item tooltip instead of its text:
 
 Say that the numbers come from a transcription. Ctrl+C text, when the user can
 copy it, is always more reliable.
+
+### Following a guide, and what changed
+
+`poe2 diff BUILD OTHER` compares two builds: class and level, passives added
+and removed (keystones, notables, jewel sockets and ascendancy passives by
+name, small ones counted by name, each weapon set's passives apart), active
+skills and the supports of the skills both have, and gear per slot with the
+mods that differ. `+` is what OTHER has and BUILD lacks, `-` the reverse.
+
+- "Follow this guide", "what am I missing": the user's character is BUILD, the
+  guide is OTHER.
+  - A guide on pobb.in, Maxroll or another site PoB imports from: pass the
+    link. A PoB code is one build; guides with several stages ("league
+    start", "endgame") often have one code for one of them only, so ask which
+    stage it is when that matters.
+  - A Mobalytics guide cannot be fetched (the site answers anything but a
+    real browser with a challenge). Save it from a browser, headed, not
+    headless: with Playwright, `browser_navigate` to the guide, then
+    `browser_evaluate` with `() => JSON.stringify(window.__PRELOADED_STATE__)`
+    and save the result to a file (the Playwright MCP needs `--isolated` when
+    another browser holds its profile), or have the user save the page
+    (Ctrl+S). Pass the file as OTHER. A guide has variants: without
+    `--variant`, the error lists them; `--variant` takes a name, the start or
+    a part of one, or an id. The output names the guide's one PoB code if it
+    has one: it is a single build for all variants, usually not the variant
+    chosen, so compare with the variant rather than the code unless the user
+    wants that build.
+  - Mobalytics items the author put together on the site are lists of the
+    mods wanted, at the site's lowest tiers: they show as mods to look for
+    (`+#% to Fire Resistance`) and are not valued. Items imported from the
+    game or PoB are real and are valued. What PoB does not know (a gem or
+    mod id) is listed at the end.
+- "What changed", "what did I do since": pass one BUILD, a poe.ninja
+  character. Every command that loads a character saves its build (the last
+  five different ones); diff compares the current build with the last
+  different one. The first time there is none yet, and the error says so.
+- `--value` adds PoB's value for each piece OTHER has, added on its own to
+  BUILD (for one BUILD, to the saved build): each missing keystone, notable
+  and ascendancy passive with its path, all missing passives at once (the
+  sum of their points is less than the paths added up), each item in its
+  slot, and each support added to a skill both have. It does not value
+  weapon-set passives, new skills, gem levels, items in the other weapon set
+  or in unallocated jewel sockets, or supports of a skill that is not the
+  main one (the reason names `--skill` for that). DPS is the main skill's.
+  Ascendancy passives of another ascendancy cannot be valued. Present the
+  valued pieces as a plan: the passives worth their points first, then the
+  items, and say what the output could not value.
 
 ### The main skill and config
 

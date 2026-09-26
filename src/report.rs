@@ -65,7 +65,7 @@ pub fn snapshot_line(character: &Character) -> Option<String> {
     (!ages.is_empty()).then(|| format!("poe.ninja snapshot: {}", ages.join(", ")))
 }
 
-fn ago(minutes: u64) -> String {
+pub fn ago(minutes: u64) -> String {
     match minutes {
         0 => "just now".into(),
         1..60 => format!("{minutes}m ago"),
@@ -1429,7 +1429,7 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
     total / f64::from(impact.points.max(1))
 }
 
-fn impact_columns(impact: &Impact) -> String {
+pub fn impact_columns(impact: &Impact) -> String {
     format!(
         "{:>7.1}% DPS {:>7.1}% EHP {:>7} life {:>6} ES",
         impact.dps_percent,
@@ -1488,7 +1488,7 @@ pub fn thousands(value: f64) -> String {
     }
 }
 
-fn plural(count: u32, noun: &str) -> String {
+pub fn plural(count: u32, noun: &str) -> String {
     if count == 1 {
         format!("1 {noun}")
     } else {

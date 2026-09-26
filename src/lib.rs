@@ -1,6 +1,9 @@
+pub mod diff;
 pub mod market;
+pub mod mobalytics;
 pub mod ninja;
 pub mod pob;
+pub mod snapshot;
 pub mod source;
 pub mod trade;
 
