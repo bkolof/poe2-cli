@@ -302,7 +302,7 @@ pub fn select(item: &PriceItem) -> Selection {
     }
 
     // Stats that set prices at any tier are worth the most, then the best tiers.
-    key.sort_by_key(|m| (!rules::sets_price(m), m.tier.unwrap_or(u32::MAX)));
+    key.sort_by_key(|m| (!sets_price(m), m.tier.unwrap_or(u32::MAX)));
     selection.key = key;
     selection.filler = filler;
     selection
@@ -651,12 +651,18 @@ pub fn estimate(offers: &[Offer], today: i64) -> Option<Estimate> {
 /// many listings like the item ask about the same.
 pub fn rough(selection: &Selection, step: Step, total: Option<Total>, asks: &[f64]) -> Vec<String> {
     let mut rough = Vec::new();
-    let count = total.map_or(0, |t| t.count);
+    let count = total.map_or(asks.len() as u64, |t| t.count);
 
     if count < ENOUGH_LISTINGS {
         rough.push(match count {
             1 => "only 1 listing matches".into(),
             n => format!("only {n} listings match"),
+        });
+    } else if asks.len() < ESTIMATE_FROM {
+        // Many match, but most fetched listings were weeks old or unpriced.
+        rough.push(match asks.len() {
+            1 => "the estimate rests on 1 ask".into(),
+            n => format!("the estimate rests on {n} asks"),
         });
     }
 
@@ -1227,7 +1233,15 @@ mod tests {
         let total = |count: u64, capped: bool| Some(Total { count, capped });
         let deep = total(10000, true);
 
-        assert!(rough(&selection, step(3, false, 0), deep, &[1.0, 1.0, 1.5]).is_empty());
+        assert!(
+            rough(
+                &selection,
+                step(3, false, 0),
+                deep,
+                &[1.0, 1.0, 1.0, 1.5, 1.5]
+            )
+            .is_empty()
+        );
         assert_eq!(
             rough(&selection, step(2, true, 0), total(1, false), &[1.0, 3.0]),
             [
@@ -1238,7 +1252,10 @@ mod tests {
         );
         assert_eq!(
             rough(&selection, step(3, true, 0), deep, &[1.0]),
-            ["key stats were searched down to their tiers' weakest rolls"]
+            [
+                "the estimate rests on 1 ask",
+                "key stats were searched down to their tiers' weakest rolls"
+            ]
         );
 
         // Past 10,000 matches the site stops counting, and says so only

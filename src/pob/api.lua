@@ -1549,7 +1549,9 @@ end
 -- bases grant a skill gem with a level; skills every base of a class grants,
 -- such as Spear Throw or Raise Shield, have none.
 local function baseSkill(item)
-	if not (item.base.implicit or ""):find("Grants Skill: Level") then
+	-- Bases like Absent Amulet grant one of many skills, which the base type
+	-- alone doesn't search for.
+	if item.base.variantList or not (item.base.implicit or ""):find("Grants Skill: Level") then
 		return nil
 	end
 
