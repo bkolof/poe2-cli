@@ -486,6 +486,13 @@ pub struct Offer {
     pub instant_buyout: bool,
     /// A trade site link that finds just this listing, for anyone.
     pub url: Option<String>,
+    /// The listing id, to join PoB's item text on.
+    #[serde(skip)]
+    pub id: Option<String>,
+    /// The item as text for `whatif --item`, where a command adds it. Named
+    /// as in `trade search` listings, which `whatif` reads it from too.
+    #[serde(rename = "itemText", skip_serializing_if = "Option::is_none")]
+    pub item_text: Option<String>,
 }
 
 /// The priced listings in fetch responses, in the order fetched.
@@ -561,7 +568,9 @@ pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offe
                 whisper: entry.listing.whisper,
                 instant_buyout: entry.listing.fee.is_some()
                     || entry.listing.hideout_token.is_some(),
-                url: entry.id.and_then(|id| urls.get(&id).cloned()),
+                url: entry.id.as_ref().and_then(|id| urls.get(id).cloned()),
+                id: entry.id,
+                item_text: None,
             });
         }
     }
@@ -1134,6 +1143,8 @@ mod tests {
             whisper: None,
             instant_buyout,
             url: None,
+            id: None,
+            item_text: None,
         }
     }
 

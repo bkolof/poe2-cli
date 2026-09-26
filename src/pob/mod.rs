@@ -186,6 +186,12 @@ impl Pob {
         self.call("evaluateListings", (slot, bodies.to_vec()))
     }
 
+    /// Each listing's item text, by listing id, as PoB's trade window
+    /// makes it.
+    pub fn listing_texts(&self, bodies: &[String]) -> Result<BTreeMap<String, String>> {
+        self.call("listingTexts", bodies.to_vec())
+    }
+
     pub fn search_mods(&self, query: &str, base: Option<&str>) -> Result<Vec<ModInfo>> {
         self.call("searchMods", (query, base))
     }

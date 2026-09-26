@@ -149,7 +149,15 @@ pub fn market(
         sources[0].lines.join(" / ")
     )];
     wanted.extend(require.iter().map(|r| r.stat.clone()));
-    result.finished = Some(find(&client, market, finished, None, trade.fetch, wanted)?);
+    result.finished = Some(find(
+        pob,
+        &client,
+        market,
+        finished,
+        None,
+        trade.fetch,
+        wanted,
+    )?);
 
     // A base to craft on: the other stats wanted, a free affix of the mod's
     // kind, enough item level, and a base that can roll it.
@@ -197,6 +205,7 @@ pub fn market(
         ..Default::default()
     })?;
     result.base = Some(find(
+        pob,
         &client,
         market,
         base,
@@ -210,7 +219,9 @@ pub fn market(
 
 /// Run a search and fetch its cheapest listings, keeping those on one of
 /// `bases` when given, and those within the budget at poe.ninja's rates.
+/// Each carries its item text, so it can go to `whatif --item` as it is.
 fn find(
+    pob: &Pob,
     client: &trade::Client,
     market: &TradeMarket,
     search: query::Search,
@@ -229,7 +240,13 @@ fn find(
         Some(bases) if !bases.is_empty() => keep_bases(&bodies, bases)?,
         _ => bodies,
     };
+    let texts = pob.listing_texts(&bodies)?;
     let mut offers = price::offers(&bodies, &market.rates, &market.league)?;
+
+    for offer in &mut offers {
+        offer.item_text = offer.id.as_ref().and_then(|id| texts.get(id).cloned());
+    }
+
     offers.retain(|o| match (market.budget, o.divines) {
         (Some(budget), Some(divines)) => divines <= budget,
         (Some(_), None) => false,

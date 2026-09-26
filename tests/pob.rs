@@ -443,6 +443,11 @@ fn analyses_a_build() {
             .item_text
             .contains("\n{desecrated}5% increased maximum Life")
     );
+    // The same text, by listing id, for `craft`'s offers.
+    assert_eq!(
+        pob.listing_texts(&[LISTING.into()]).unwrap()["abc"],
+        listing.item_text
+    );
     let life = |item: &str| {
         let result = pob
             .what_if(&WhatIfRequest {

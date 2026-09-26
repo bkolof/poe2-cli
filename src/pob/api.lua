@@ -3314,10 +3314,9 @@ function poe2.equippedForPrice()
 	return items
 end
 
--- Trade listings (the fetch responses' JSON) converted to items the way PoB's
--- own trade window does it, and calculated in a slot.
-function poe2.evaluateListings(slotName, bodies)
-	local name = findSlot(slotName)
+-- Trade listings (the fetch responses' JSON) converted to item text the way
+-- PoB's own trade window does it.
+local function tradeListings(bodies)
 	local requests = new("TradeQueryRequests"):TradeQueryRequests()
 	local listings = {}
 
@@ -3334,6 +3333,24 @@ function poe2.evaluateListings(slotName, bodies)
 		table.remove(requests.requestQueue.fetch).callback(body)
 	end
 
+	return listings
+end
+
+-- The item text of each listing, by listing id, for `whatif --item`.
+function poe2.listingTexts(bodies)
+	local texts = {}
+
+	for _, listing in ipairs(tradeListings(bodies)) do
+		texts[listing.id] = listing.item_string
+	end
+
+	return texts
+end
+
+-- Trade listings calculated in a slot.
+function poe2.evaluateListings(slotName, bodies)
+	local name = findSlot(slotName)
+	local listings = tradeListings(bodies)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 	local results = {}

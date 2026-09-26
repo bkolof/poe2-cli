@@ -543,6 +543,8 @@ that can roll it). Add the other mods the item must have with `--require`
 (repeatable, as in `trade search`), e.g. the flat damage prefixes a guide
 wants; both searches then need them. It prices on poe.ninja the essences and
 runes PoB names, and, for desecrated mods, the whole Abyssal Bones list.
+In `--json`, each offer of both searches has its `itemText`, to check a base
+or a finished item with `whatif --item` as it is.
 
 - There are no odds or expected costs: PoB's mod weights only say whether a
   base can roll a mod. Point the user to Craft of Exile (PoE2 beta) for odds.
