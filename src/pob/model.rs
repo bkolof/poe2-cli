@@ -375,12 +375,16 @@ pub struct GemInfo {
     pub tags: Option<String>,
     pub support: bool,
     pub description: Option<String>,
-    pub requirements: Requirements,
+    /// Requirements per gem level, up to the gem's natural max level.
+    pub levels: Vec<GemLevel>,
     pub max_level: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct Requirements {
+#[serde(rename_all = "camelCase")]
+pub struct GemLevel {
+    pub level: u32,
+    pub character_level: u32,
     pub str: u32,
     pub dex: u32,
     pub int: u32,

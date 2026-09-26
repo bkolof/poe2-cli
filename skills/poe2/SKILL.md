@@ -353,6 +353,9 @@ copy it, is always more reliable.
   Resonance Count", which does nothing until it is set, and nothing else
   says so.
 
+- `gems` shows a gem's requirements at its max level (character level and
+  attributes) and each attribute it needs per gem level; `--json` has the
+  character level per gem level too. Support gems need no attributes.
 - `whatif` lists only stats that change, PoB-formatted, with `[better]` or
   `[worse]`. Summarise the trade-off; do not just repeat the list.
 - `tree` totals include the path to each passive, and ranks per point spent.

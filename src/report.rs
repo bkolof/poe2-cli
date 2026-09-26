@@ -4,8 +4,8 @@ use std::time::SystemTime;
 
 use poe2::ninja::{Character, CharacterSummary};
 use poe2::pob::model::{
-    BuildInfo, GemInfo, Impact, ModInfo, SidebarRow, SkillDps, SlotUpgrades, TreeSuggestion,
-    UniqueInfo, WhatIf,
+    BuildInfo, GemInfo, GemLevel, Impact, ModInfo, SidebarRow, SkillDps, SlotUpgrades,
+    TreeSuggestion, UniqueInfo, WhatIf,
 };
 
 use crate::Rank;
@@ -628,19 +628,41 @@ pub fn gems(mut gems: Vec<GemInfo>) {
         } else {
             gem.kind.as_deref().unwrap_or("Skill")
         };
-        let r = &gem.requirements;
         println!(
             "{} ({kind}): {}",
             gem.name,
             gem.tags.as_deref().unwrap_or("")
         );
-        println!(
-            "  requires str {} / dex {} / int {}, max level {}",
-            r.str,
-            r.dex,
-            r.int,
-            gem.max_level.unwrap_or(0)
-        );
+
+        match gem.levels.last() {
+            Some(max) => {
+                let mut requires = format!("character level {}", max.character_level);
+
+                for (name, value) in [("str", max.str), ("dex", max.dex), ("int", max.int)] {
+                    if value > 0 {
+                        requires.push_str(&format!(", {name} {value}"));
+                    }
+                }
+
+                println!("  max level {}: requires {requires}", max.level);
+            }
+            None => println!("  max level {}", gem.max_level.unwrap_or(0)),
+        }
+
+        type Attribute = fn(&GemLevel) -> u32;
+        let attributes: [(&str, Attribute); 3] =
+            [("str", |l| l.str), ("dex", |l| l.dex), ("int", |l| l.int)];
+
+        for (name, value) in attributes {
+            if gem.levels.iter().any(|l| value(l) > 0) {
+                let by_level: Vec<String> = gem
+                    .levels
+                    .iter()
+                    .map(|l| format!("{}:{}", l.level, value(l)))
+                    .collect();
+                println!("  {name} by gem level: {}", by_level.join(" "));
+            }
+        }
 
         if let Some(description) = &gem.description {
             println!("  {description}");

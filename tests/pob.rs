@@ -671,8 +671,22 @@ fn searches_game_data_and_build_sites() {
         .unwrap();
     assert!(mods.iter().any(|m| m.name.as_deref() == Some("Cheetah's")));
 
-    let gems = pob.search_gems("Falling Thunder").unwrap();
-    assert_eq!(gems[0].requirements.dex, 50);
+    // Requirements per gem level, as the game shows them, not PoB's weights.
+    let gems = pob.search_gems("Herald of Ash").unwrap();
+    let level20 = &gems[0].levels[19];
+    assert_eq!(
+        (
+            level20.level,
+            level20.character_level,
+            level20.str,
+            level20.dex
+        ),
+        (20, 90, 157, 0)
+    );
+    assert_eq!(
+        (gems[0].levels[0].character_level, gems[0].levels[0].str),
+        (0, 0)
+    );
 
     let uniques = pob.search_uniques("Atziri's Acuity").unwrap();
     assert!(!uniques[0].text.contains("{variant"));

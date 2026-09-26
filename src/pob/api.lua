@@ -901,6 +901,24 @@ function poe2.searchGems(query)
 	for _, gem in pairs(data.gems) do
 		if contains(gem.name, query) or contains(gem.tagString, query) then
 			local effect = gem.grantedEffect or {}
+			-- PoB keeps attribute requirements as weights; the game's
+			-- requirement grows with the gem level's character level.
+			local levels = {}
+
+			for level = 1, gem.naturalMaxLevel or 0 do
+				local levelData = effect.levels and effect.levels[level]
+
+				if levelData then
+					local req = levelData.levelRequirement or 1
+					table.insert(levels, {
+						level = level,
+						characterLevel = req,
+						str = calcLib.getGemStatRequirement(req, gem.reqStr or 0, effect.support),
+						dex = calcLib.getGemStatRequirement(req, gem.reqDex or 0, effect.support),
+						int = calcLib.getGemStatRequirement(req, gem.reqInt or 0, effect.support),
+					})
+				end
+			end
 
 			table.insert(gems, {
 				name = gem.name,
@@ -908,7 +926,7 @@ function poe2.searchGems(query)
 				tags = gem.tagString,
 				support = effect.support or false,
 				description = effect.description,
-				requirements = { str = gem.reqStr or 0, dex = gem.reqDex or 0, int = gem.reqInt or 0 },
+				levels = levels,
 				maxLevel = gem.naturalMaxLevel,
 			})
 		end
