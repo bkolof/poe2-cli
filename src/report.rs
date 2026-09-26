@@ -11,9 +11,10 @@ use poe2::pob::model::{
 use crate::Rank;
 use crate::shop::{ItemSearch, NinjaPrice, PricedListing, PricedUnique, SlotSearch};
 use poe2::market::{Currency, ExchangeType, Rates};
+use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup};
-use poe2::trade::price::{ENOUGH_LISTINGS, ESTIMATE_FROM, Offer, PriceCheck};
+use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
 
 pub fn header(info: &BuildInfo, character: Option<&Character>) {
@@ -1016,52 +1017,125 @@ fn price_check(check: &PriceCheck, league: &str, rates: &Rates) {
         item.base,
         item.rarity.to_lowercase()
     );
-    let within = format!("{}%", (check.tolerance * 100.0).round());
 
     if let Some(note) = &item.note {
         println!("{note}.");
     }
 
+    let step = check.step;
+    let percent = format!("{}%", ((1.0 - check.tolerance) * 100.0).round());
+
     if item.unique {
         println!("Searched by name{}.", corrupted(item.corrupted));
-    } else if check.searched.is_empty() {
+    } else if let Some(skill) = &item.base_skill {
         println!(
-            "Searched by category and defences{}.",
+            "Searched {} bases only, as the base grants {skill}{}.",
+            item.base,
             corrupted(item.corrupted)
         );
-    } else if check.required == check.searched.len() {
+    } else if item.rarity == "NORMAL" || item.rarity == "MAGIC" {
         println!(
-            "Searched for these stats, each within {within} of its value{}:",
+            "Searched {} bases, as a crafting base{}.",
+            item.base,
             corrupted(item.corrupted)
         );
     } else {
         println!(
-            "Too few listings had every stat, so searched for any {} of these {}, each within {within} of its value{}:",
-            check.required,
-            check.searched.len(),
+            "Searched any base of its kind{}.",
             corrupted(item.corrupted)
         );
     }
 
-    for m in &check.searched {
-        println!("  {}", m.text);
+    let at_least = |m: &PriceMod, loosened: bool| {
+        price::least(m, check.tolerance, loosened).map_or(String::new(), |least| {
+            if m.invert {
+                format!(": reduced by {least} or more")
+            } else {
+                format!(": {least} or more")
+            }
+        })
+    };
+    let (required, dropped) = check.key.split_at(step.key);
+
+    if !required.is_empty() {
+        if step.loosened {
+            println!("Required, down to the weakest roll of each one's tier:");
+        } else {
+            println!("Required, each at {percent} of the item's value or more:");
+        }
+
+        for m in required {
+            println!("  {}{}", m.text, at_least(m, step.loosened));
+        }
     }
 
-    for (id, value) in &item.defences {
-        println!(
-            "  {id} at least {}",
-            (value * (1.0 - check.tolerance)).floor()
-        );
+    if !dropped.is_empty() {
+        println!("Dropped, as too few listings had every required stat:");
+
+        for m in dropped {
+            println!("  {}", m.text);
+        }
+    }
+
+    if !check.filler.is_empty() {
+        let filler = check.filler.len();
+
+        match step.filler {
+            0 => println!("Filler, not required, as too few listings had it:"),
+            n if n == filler => println!("Filler, also required:"),
+            n => println!("Filler, any {n} of these {filler}:"),
+        }
+
+        for m in &check.filler {
+            println!("  {}{}", m.text, at_least(m, false));
+        }
+    }
+
+    // The site compares defences and weapon damage at 20% quality, which any
+    // item can be raised to; say so when the item shows other numbers.
+    let quality = |searched: f64, shown: Option<f64>| match shown {
+        Some(shown) if item.quality < 20 && shown != searched => {
+            format!("{searched:.0} at 20% quality ({shown:.0} as shown)")
+        }
+        _ => format!("{searched:.0}"),
+    };
+
+    if !item.defences.is_empty() {
+        println!("Defences, compared at 20% quality as the trade site does:");
+
+        for (id, value) in &item.defences {
+            println!(
+                "  {} {}: {} or more",
+                defence_name(id),
+                quality(*value, item.shown_defences.get(id).copied()),
+                price::at_least(*value, check.tolerance)
+            );
+        }
     }
 
     if let Some(weapon) = &item.weapon
         && weapon.total_dps > 0.0
         && !item.unique
     {
-        println!(
-            "  weapon DPS: {:.0} physical, {:.0} elemental, {:.0} total",
-            weapon.physical_dps, weapon.elemental_dps, weapon.total_dps
-        );
+        println!("Weapon damage, compared at 20% quality as the trade site does:");
+
+        for (id, dps) in price::weapon_filters(weapon) {
+            let shown = item.shown_weapon.as_ref().map(|w| match id {
+                "pdps" => w.physical_dps,
+                "edps" => w.elemental_dps,
+                _ => w.total_dps,
+            });
+            let name = match id {
+                "pdps" => "physical DPS",
+                "edps" => "elemental DPS",
+                _ => "total DPS",
+            };
+            println!(
+                "  {name} {}: {} or more",
+                quality(dps, shown),
+                price::at_least(dps, check.tolerance)
+            );
+        }
     }
 
     if !check.left_out.is_empty() {
@@ -1084,31 +1158,64 @@ fn price_check(check: &PriceCheck, league: &str, rates: &Rates) {
         println!("\n{total} listings match. The cheapest:\n");
     }
 
+    let today = price::today();
+
     for offer in &check.offers {
+        let how = if offer.instant_buyout {
+            "instant buyout"
+        } else {
+            "in person"
+        };
+        let listed = offer.indexed.as_deref().map_or(String::new(), |i| {
+            format!(", listed {}", i.split('T').next().unwrap_or(i))
+        });
+        let stale = if price::is_stale(offer, today) {
+            " (weeks old)"
+        } else {
+            ""
+        };
         println!(
-            "{:>10}  {}{}",
+            "{:>10}  {}  {how}{listed}{stale}",
             offer_price(offer, rates),
-            offer.name,
-            offer.indexed.as_deref().map_or(String::new(), |i| format!(
-                ", listed {}",
-                i.split('T').next().unwrap_or(i)
-            ))
+            offer.name
         );
     }
 
     println!();
 
-    match check.estimate {
-        Some(estimate) => println!(
-            "Estimate: about {}, the median of the cheapest {}.",
-            rates.format(estimate),
-            check
-                .offers
-                .iter()
-                .filter(|o| o.divines.is_some())
-                .count()
-                .min(ESTIMATE_FROM)
-        ),
+    match &check.estimate {
+        Some(estimate) => {
+            let which = if estimate.instant_buyout {
+                " instant buyout"
+            } else {
+                ""
+            };
+            let asks = match (estimate.asks.first(), estimate.asks.last()) {
+                (Some(low), Some(high)) if estimate.asks.len() > 1 => {
+                    format!(", asking {} to {}", rates.format(*low), rates.format(*high))
+                }
+                _ => String::new(),
+            };
+            println!(
+                "Estimate: about {}, the median of the cheapest {}{which} listings{asks}.",
+                rates.format(estimate.divines),
+                estimate.asks.len()
+            );
+
+            if estimate.stale > 0 {
+                println!(
+                    "Left out {} in-person listings {} or more days old, as such sellers often no longer answer.",
+                    estimate.stale,
+                    price::STALE_DAYS
+                );
+            }
+
+            if estimate.rough.is_empty() {
+                println!("This is the market floor: many listings like it ask about that much.");
+            } else {
+                println!("This is rough: {}.", estimate.rough.join(", "));
+            }
+        }
         None => println!("No priced listings to estimate from."),
     }
 
@@ -1116,27 +1223,39 @@ fn price_check(check: &PriceCheck, league: &str, rates: &Rates) {
         println!("poe.ninja: {}.", rates.format(ninja));
     }
 
-    if check.total.unwrap_or(0) < ENOUGH_LISTINGS {
-        println!("Few listings match, so the estimate is rough.");
-    }
-
     println!("\nTrade site: {}", check.url);
+}
+
+fn defence_name(id: &str) -> &str {
+    match id {
+        "ar" => "armour",
+        "ev" => "evasion",
+        "es" => "energy shield",
+        "ward" => "Runic Ward",
+        _ => id,
+    }
 }
 
 fn price_summary(checks: &[PriceCheck], league: &str, rates: &Rates) {
     println!("Equipped items priced on the trade site in {league}:\n");
-    println!("{:<14}{:>10}  {:>8}  Item", "Slot", "Estimate", "Listings");
+    println!(
+        "{:<14}{:>10}  {:>8}  {:<6}  Item",
+        "Slot", "Estimate", "Listings", "Basis"
+    );
 
     for check in checks {
         let item = &check.item;
-        let estimate = check.estimate.map_or("?".into(), |e| rates.format(e));
-        let matched = if !item.unique && check.required < check.searched.len() {
-            format!(" ({} of {} stats)", check.required, check.searched.len())
-        } else {
-            String::new()
+        let estimate = check
+            .estimate
+            .as_ref()
+            .map_or("?".into(), |e| rates.format(e.divines));
+        let basis = match &check.estimate {
+            Some(e) if e.rough.is_empty() => "floor",
+            Some(_) => "rough",
+            None => "",
         };
         println!(
-            "{:<14}{estimate:>10}  {:>8}  {}, {}{matched}",
+            "{:<14}{estimate:>10}  {:>8}  {basis:<6}  {}, {}",
             item.slot,
             check.total.map_or("?".into(), |t| t.to_string()),
             item.name,
@@ -1144,7 +1263,11 @@ fn price_summary(checks: &[PriceCheck], league: &str, rates: &Rates) {
         );
     }
 
-    let total: f64 = checks.iter().filter_map(|c| c.estimate).sum();
+    let total: f64 = checks
+        .iter()
+        .filter_map(|c| c.estimate.as_ref())
+        .map(|e| e.divines)
+        .sum();
     let unpriced = checks.iter().filter(|c| c.estimate.is_none()).count();
     println!("\nTotal: about {}", rates.format(total));
 
@@ -1154,7 +1277,9 @@ fn price_summary(checks: &[PriceCheck], league: &str, rates: &Rates) {
         n => println!("{n} items had no priced listings and are left out."),
     }
 
-    println!("Items with few listings, or found by a relaxed search, have rough estimates.");
+    println!(
+        "floor: many listings like it ask about that much. rough: few listings, a relaxed search, or asks far apart."
+    );
 }
 
 fn corrupted(corrupted: bool) -> &'static str {

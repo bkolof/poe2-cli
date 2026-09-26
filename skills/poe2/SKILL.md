@@ -191,35 +191,55 @@ repeatable; a stat is a text to find it by or a trade id from `trade stats`):
 
 `poe2 price` prices items the way traders do, without adjusting filters by
 hand, and needs no login. A unique is searched by name, with poe.ninja's price
-shown too. Anything else is searched by its category and the few stats that
-set its price, each within `--tolerance` percent of the item's value (default
-10). The rules follow Exiled Exchange 2 and are in `src/trade/price/rules.rs`:
+shown too. Anything else is searched by its category and the stats that set
+its price, each at `--tolerance` percent below the item's value or more
+(default 10; the output shows each minimum). The rules follow Exiled Exchange
+2 and are in `src/trade/price/rules.rs`:
 
 - Resistance, life, mana and attribute mods are summed into the site's
   pseudo totals (+58% total Elemental Resistance).
-- Armour pieces are compared by armour, evasion and energy shield, and attack
-  weapons by physical DPS (when it is two thirds of the damage), elemental DPS,
-  and total DPS; the mods behind those are left out.
-- Of the other mods, the best two tiers for the base are searched (T1 = best);
-  lower tiers are filler. Movement speed, skill levels, Spirit and rarity count
-  at any tier. Filler stats (stun threshold, thorns, light radius, accuracy,
-  life per kill, ailment duration on you and similar) are never searched, and
-  base implicits are left out.
+- Armour pieces are compared by armour, evasion, energy shield and Runic
+  Ward, and attack weapons by physical DPS (when it is two thirds of the
+  damage), elemental DPS, and total DPS; the mods behind those are left out.
+  The site compares these at 20% quality, which any item can reach, so the
+  output shows both the item's own numbers and the ones searched.
+- Key stats set the price and every search requires them: mods at the best
+  two tiers for the base (T1 = best), and movement speed, skill levels,
+  Spirit, rarity and damage gained as extra damage at any tier. A pseudo
+  total is key when such a mod adds to it. Filler (the other totals, and mods
+  PoB has no tier for) is required only while enough listings have it. Lower
+  tiers, crafted mods (any item with a free affix can have them for the
+  craft's price), filler stats (stun threshold, thorns, accuracy and similar)
+  and base implicits are left out.
+- A hybrid mod's lines count as one mod: they share its tier and are judged
+  together. Desecrated mods are ranked among the desecrated mods of the base.
+- Rares whose base grants a skill gem (sceptres, wands, staves) are searched
+  by their base, as the skill decides what the item is for.
 - Normal and magic items are crafting bases: searched by base type and item
   level (up to 82, 81 for wands and staves).
-- When fewer than 10 listings match every stat, it searches again for any N of
-  them, one fewer each time, down to half.
+- When fewer than 10 listings match, it searches again: first with fewer
+  filler stats, down to none; then with key stats down to their tier's
+  weakest roll; then without the least valuable key stats, down to half.
 
-The output lists what was searched and what was left out, and why. The
-estimate is the median of the cheapest 5 listings: a single fake cheap listing
-does not set it, and the high asks of a thin market do not pull it up.
+The output lists what stayed required, what was dropped or left out, and
+why. Totals of 10000+ are the site's cap. The estimate is the median of the
+cheapest 5 listings: a single fake cheap listing does not set it, and the
+high asks of a thin market do not pull it up. When 5 of the fetched listings
+are instant buyout, only those count, as they can be bought now; otherwise
+in-person listings 14 days old or more are left out, as such sellers often
+no longer answer.
+
+The last line says how far to trust it. "The market floor" means enough
+listings, every key stat searched as rolled, and the cheapest asks within a
+factor of two: items like it sell for about that. "Rough" names why: few
+listings, key stats loosened or dropped, or asks far apart. Pass that on.
 
 - Estimates are asking prices for gear like the user's, not what they spent:
   self-found gear counts at market value, and items sell below their asks.
   Mid-tier gear with thousands of comparable listings is worth the market
   floor, often 1 exalted.
-- Say what the search compared, and when it had to relax; an estimate from a
-  relaxed search, or from few listings, is rough.
+- Say what the search compared, and whether the estimate is the market floor
+  or rough.
 - Rune lines are left out, as runes can be swapped. Mods the trade site has no
   stat for are listed as not searchable.
 - Gloves turned into Fists of Stone (the Martial Artist's ascendancy) are

@@ -1075,7 +1075,7 @@ impl TradeMarket {
         Ok(SlotSearch {
             url: trade::search_url(&self.league, &result.id),
             slot,
-            total: result.total,
+            total: result.total(),
             search,
             listings,
             ninja: None,
@@ -1110,7 +1110,7 @@ impl TradeMarket {
         });
         Ok(ItemSearch {
             url: trade::search_url(&self.league, &result.id),
-            total: result.total,
+            total: result.total(),
             search,
             offers,
             ninja,

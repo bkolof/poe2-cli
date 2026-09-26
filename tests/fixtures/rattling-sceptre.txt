@@ -1,0 +1,23 @@
+Item Class: Sceptres
+Rarity: Rare
+Glyph Star
+Rattling Sceptre
+--------
+Spirit: 100
+--------
+Requires: Level 60
+--------
+Sockets: S 
+--------
+Item Level: 77
+--------
+Grants Skill: Level 17 Skeletal Warrior Minion
+--------
+{ Prefix Modifier "Entombing" (Tier: 1) - Damage, Elemental, Cold, Attack }
+Allies in your Presence deal 23(21-24) to 32(32-37) added Attack Cold Damage
+{ Prefix Modifier "Gentian" (Tier: 4) - Mana }
++92(90-104) to maximum Mana
+{ Suffix Modifier "of Unmaking" (Tier: 1) - Critical }
+Allies in your Presence have 35(35-38)% increased Critical Hit Chance
+{ Suffix Modifier "of the Overseer" (Tier: 2) - Minion, Gem }
++3 to Level of all Minion Skills

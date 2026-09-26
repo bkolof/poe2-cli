@@ -12,17 +12,19 @@ pub const MAIN_DAMAGE_SHARE: f64 = 0.67;
 /// Elemental damage makes a weapon's total DPS count too from this share on.
 pub const MINOR_DAMAGE_SHARE: f64 = 0.15;
 
-/// Tiers from the best down to this one are searched; lower ones are filler.
-/// Exiled Exchange 2 enables mods of tier 2 or better.
+/// Tiers from the best down to this one set an item's price; lower ones are
+/// left out. Exiled Exchange 2 enables mods of tier 2 or better.
 pub const BEST_TIERS: u32 = 2;
 
 /// Stats that set an item's price at any tier. Rarity's tiers top out at low
-/// item levels, so its tier says little about its value.
+/// item levels, so its tier says little about its value. Damage gained as
+/// extra damage is the best damage stat weapons roll.
 const ALWAYS: &[&str] = &[
     "increased Movement Speed",
     "to Level of all",
     "to Spirit",
     "increased Rarity of Items found",
+    "as Extra",
 ];
 
 /// Stats traders do not pay for.
@@ -40,27 +42,50 @@ const NEVER: &[&str] = &[
     "Life Regeneration per second",
 ];
 
-/// Whether a mod is searched for, or why it is left out.
-pub fn judge(m: &PriceMod, _item: &PriceItem) -> Result<(), String> {
-    let has = |texts: &[&str]| texts.iter().any(|t| m.text.contains(t));
+/// How a price check uses a stat.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Use {
+    /// It sets the price: every search requires it, dropping it only last.
+    Key,
+    /// It adds a little: searches require it only while enough listings have it.
+    Filler,
+    /// Not searched, for this reason.
+    LeftOut(String),
+}
+
+/// Whether a stat sets an item's price at any tier.
+pub fn sets_price(m: &PriceMod) -> bool {
+    ALWAYS.iter().any(|t| m.text.contains(t))
+}
+
+/// How a price check uses a stat. A hybrid mod's lines are judged together:
+/// they share its tier, and `sets_price` says whether any of them sets
+/// prices at any tier. Crafted mods cost any item with a free affix no more
+/// than the craft, so they are left out.
+pub fn judge(m: &PriceMod, sets_price: bool) -> Use {
+    if m.crafted {
+        return Use::LeftOut("crafted, which any item with a free affix can have".into());
+    }
 
     if m.kind == "implicit" {
-        return Err("comes with the base".into());
+        return Use::LeftOut("comes with the base".into());
     }
 
-    if has(NEVER) {
-        return Err("rarely adds value".into());
+    if NEVER.iter().any(|t| m.text.contains(t)) {
+        return Use::LeftOut("rarely adds value".into());
     }
 
-    if has(ALWAYS) {
-        return Ok(());
+    if sets_price {
+        return Use::Key;
     }
 
     match (m.tier, m.tiers) {
         (Some(tier), Some(tiers)) if tier > BEST_TIERS => {
-            Err(format!("filler, tier {tier} of {tiers}"))
+            Use::LeftOut(format!("low tier, {tier} of {tiers}"))
         }
-        _ => Ok(()),
+        (Some(_), _) => Use::Key,
+        // PoB knows no mod for it, so its worth is unknown.
+        (None, _) => Use::Filler,
     }
 }
 
@@ -111,32 +136,54 @@ mod tests {
 
     #[test]
     fn keeps_the_best_tiers_and_stats_that_set_prices() {
-        let boots = item("RARE", "armour.boots", 80);
+        let use_of = |m: PriceMod| {
+            let sets = sets_price(&m);
+            judge(&m, sets)
+        };
+        let left_out = |u: Use| matches!(u, Use::LeftOut(_));
 
-        assert!(judge(&m("+89 to Stun Threshold", "explicit", Some(1)), &boots).is_err());
-        assert!(judge(&m("5% increased Movement Speed", "implicit", None), &boots).is_err());
-        assert!(
-            judge(
-                &m("15% increased Movement Speed", "explicit", Some(6)),
-                &boots
-            )
-            .is_ok()
-        );
-        assert!(
-            judge(
-                &m("30% increased Spell Damage", "explicit", Some(2)),
-                &boots
-            )
-            .is_ok()
+        assert!(left_out(use_of(m(
+            "+89 to Stun Threshold",
+            "explicit",
+            Some(1)
+        ))));
+        assert!(left_out(use_of(m(
+            "5% increased Movement Speed",
+            "implicit",
+            None
+        ))));
+        assert_eq!(
+            use_of(m("15% increased Movement Speed", "explicit", Some(6))),
+            Use::Key
         );
         assert_eq!(
-            judge(
-                &m("12% increased Spell Damage", "explicit", Some(5)),
-                &boots
-            ),
-            Err("filler, tier 5 of 8".into())
+            use_of(m(
+                "Gain 26% of Damage as Extra Chaos Damage",
+                "explicit",
+                Some(6)
+            )),
+            Use::Key
         );
-        assert!(judge(&m("Some new mod", "explicit", None), &boots).is_ok());
+        assert_eq!(
+            use_of(m("30% increased Spell Damage", "explicit", Some(2))),
+            Use::Key
+        );
+        assert_eq!(
+            use_of(m("12% increased Spell Damage", "explicit", Some(5))),
+            Use::LeftOut("low tier, 5 of 8".into())
+        );
+        assert_eq!(use_of(m("Some new mod", "explicit", None)), Use::Filler);
+
+        // A crafted mod is left out even when it sets prices elsewhere.
+        let mut crafted = m("+1 to Level of all Spell Skills", "explicit", None);
+        crafted.crafted = true;
+        assert!(left_out(use_of(crafted)));
+
+        // A hybrid mod's low tier line is key when another of its lines is.
+        assert_eq!(
+            judge(&m("+30 to maximum Mana", "explicit", Some(4)), true),
+            Use::Key
+        );
     }
 
     #[test]

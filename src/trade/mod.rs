@@ -27,6 +27,51 @@ pub struct SearchResult {
     /// Listing ids in the search's sort order.
     pub result: Vec<String>,
     pub total: Option<u64>,
+    /// Set when the site stopped counting at `total`.
+    #[serde(default)]
+    pub inexact: bool,
+}
+
+/// The site stops counting matches here.
+const MOST_COUNTED: u64 = 10_000;
+
+impl SearchResult {
+    /// How many listings match, as far as the site counts. Some capped
+    /// searches (with equipment filters) leave out `inexact`.
+    pub fn total(&self) -> Option<Total> {
+        self.total.map(|count| Total {
+            count,
+            capped: self.inexact || count >= MOST_COUNTED,
+        })
+    }
+}
+
+/// How many listings a search matches. Past 10,000 the site stops counting,
+/// which shows as "10000+", in JSON too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Total {
+    pub count: u64,
+    pub capped: bool,
+}
+
+impl std::fmt::Display for Total {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let more = if self.capped { "+" } else { "" };
+        write!(f, "{}{more}", self.count)
+    }
+}
+
+impl serde::Serialize for Total {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        if self.capped {
+            serializer.collect_str(self)
+        } else {
+            serializer.serialize_u64(self.count)
+        }
+    }
 }
 
 /// The site refuses searches whose stats cost too much to run. The cost

@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use poe2::market::{self, Price, Rates};
 use poe2::ninja::Character;
 use poe2::pob::model::{Listing, UniqueCandidate};
+use poe2::trade::Total;
 use poe2::trade::price::Offer;
 use poe2::trade::query::Search;
 use serde::Serialize;
@@ -97,7 +98,7 @@ pub struct SlotSearch {
     /// The search on the trade site, where the listings can be bought.
     pub url: String,
     /// How many listings match, as far as the site counts.
-    pub total: Option<u64>,
+    pub total: Option<Total>,
     #[serde(flatten)]
     pub search: Search,
     pub listings: Vec<PricedListing>,
@@ -111,7 +112,7 @@ pub struct SlotSearch {
 #[derive(Debug, Serialize)]
 pub struct ItemSearch {
     pub url: String,
-    pub total: Option<u64>,
+    pub total: Option<Total>,
     #[serde(flatten)]
     pub search: Search,
     /// Cheapest first, at poe.ninja's rates.

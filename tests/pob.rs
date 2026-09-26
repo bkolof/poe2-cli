@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use poe2::pob::model::{TradeQueryRequest, WhatIfRequest};
 use poe2::pob::{self, Pob};
+use poe2::trade::price;
 
 const BUILD_CODE: &str = include_str!("fixtures/koftespies.pob");
 
@@ -638,6 +639,135 @@ fn searches_game_data_and_build_sites() {
         pob.trade_stats("Tecrod").unwrap()[0].id,
         "explicit.stat_3418580811|27"
     );
+}
+
+/// Price checks search what sets an item's price, the way traders do, for
+/// the items of the pricing session's reports.
+#[test]
+fn prices_items_like_a_trader() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    let texts = |stats: &[poe2::pob::model::PriceMod]| {
+        stats.iter().map(|m| m.text.clone()).collect::<Vec<_>>()
+    };
+    let first_query = |item: &poe2::pob::model::PriceItem, selection: &price::Selection| {
+        let step = price::steps(selection, 0.1)[0];
+        price::query(item, selection, "available", 0.1, step)
+    };
+
+    // +2 spell levels, crit and life stay required; mana and attributes are
+    // filler, and the low tier evasion is left out.
+    let amulet = pob
+        .price_item(include_str!("fixtures/stellar-amulet.txt"))
+        .unwrap();
+    let selection = price::select(&amulet);
+    assert_eq!(
+        texts(&selection.key),
+        [
+            "+2 to Level of all Spell Skills",
+            "35% increased Critical Hit Chance",
+            "+118 total maximum Life"
+        ]
+    );
+    assert_eq!(
+        texts(&selection.filler),
+        [
+            "+10 total maximum Mana",
+            "+20 total to Strength",
+            "+5 total to Dexterity",
+            "+5 total to Intelligence"
+        ]
+    );
+    let steps = price::steps(&selection, 0.1);
+    let key_only = steps.iter().find(|s| s.filler == 0).unwrap();
+    assert_eq!(key_only.key, 3);
+    let query = price::query(&amulet, &selection, "available", 0.1, *key_only);
+    let required: Vec<&str> = query["query"]["stats"][0]["filters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        required,
+        [
+            "explicit.stat_124131830",
+            "explicit.stat_587431675",
+            "pseudo.pseudo_total_life"
+        ]
+    );
+    assert!(first_query(&amulet, &selection)["query"]["type"].is_null());
+
+    // The crafted hybrid is judged whole and left out; the desecrated gain as
+    // extra Chaos is a tier 1 desecrated mod and stays required.
+    let staff = pob
+        .price_item(include_str!("fixtures/paralysing-staff.txt"))
+        .unwrap();
+    let hybrid: Vec<_> = staff.mods.iter().filter(|m| m.crafted).collect();
+    assert_eq!(hybrid.len(), 2);
+    assert_eq!(hybrid[0].mod_ids, hybrid[1].mod_ids);
+    let selection = price::select(&staff);
+    assert!(
+        selection
+            .key
+            .iter()
+            .any(|m| m.text == "Gain 50% of Damage as Extra Chaos Damage")
+    );
+    assert!(
+        selection
+            .key
+            .iter()
+            .any(|m| m.text == "+6 to Level of all Lightning Spell Skills")
+    );
+    assert!(
+        selection
+            .key
+            .iter()
+            .any(|m| m.text == "Gain 58% of Damage as Extra Lightning Damage")
+    );
+    let crafted: Vec<&str> = selection
+        .left_out
+        .iter()
+        .filter(|l| l.reason.starts_with("crafted"))
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(
+        crafted,
+        [
+            "40% increased Cast Speed",
+            "Gain 14% of Elemental Damage as Extra Cold Damage"
+        ]
+    );
+
+    // A sceptre's base grants its skill, so its base is searched.
+    let sceptre = pob
+        .price_item(include_str!("fixtures/rattling-sceptre.txt"))
+        .unwrap();
+    assert_eq!(
+        sceptre.base_skill.as_deref(),
+        Some("Skeletal Warrior Minion")
+    );
+    let selection = price::select(&sceptre);
+    assert_eq!(
+        first_query(&sceptre, &selection)["query"]["type"],
+        "Rattling Sceptre"
+    );
+    assert_eq!(texts(&selection.key).len(), 3);
+
+    // Defences are compared at 20% quality, next to the ones the item shows;
+    // a hybrid's life line shares the mod's tier.
+    let mask = pob
+        .price_item(include_str!("fixtures/veiled-mask.txt"))
+        .unwrap();
+    assert_eq!(mask.defences["ev"], 199.0);
+    assert_eq!(mask.shown_defences["ev"], 166.0);
+    let life = mask
+        .mods
+        .iter()
+        .find(|m| m.text == "+22 to maximum Life")
+        .unwrap();
+    assert_eq!((life.tier, life.tiers), (Some(4), Some(6)));
+    assert!(price::select(&mask).key.is_empty());
 }
 
 /// `<PlayerStat stat="Life" value="1754"/>` entries from the build XML.

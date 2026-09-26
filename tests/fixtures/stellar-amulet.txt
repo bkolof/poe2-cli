@@ -1,0 +1,24 @@
+Item Class: Amulets
+Rarity: Rare
+Onslaught Torc
+Stellar Amulet
+--------
+Requires: Level 57
+--------
+Item Level: 80
+--------
+{ Implicit Modifier - Attribute }
++5(5-7) to all Attributes
+--------
+{ Prefix Modifier "Virile" (Tier: 2) - Life }
++118(100-119) to maximum Life
+{ Prefix Modifier "Shade's" (Tier: 7) - Evasion }
+13(10-14)% increased Evasion Rating
+{ Prefix Modifier "Beryl" (Tier: 13) - Mana }
++10(10-14) to maximum Mana
+{ Suffix Modifier "of Unmaking" (Tier: 1) - Critical }
+35(35-38)% increased Critical Hit Chance
+{ Suffix Modifier "of the Enchanter" (Tier: 2) - Caster, Gem }
++2 to Level of all Spell Skills
+{ Suffix Modifier "of the Bear" (Tier: 6) - Attribute }
++15(13-16) to Strength

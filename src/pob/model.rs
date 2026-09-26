@@ -429,12 +429,23 @@ pub struct PriceItem {
     /// Mods with no trade stat.
     #[serde(default)]
     pub unsearchable: Vec<String>,
-    /// Armour ("ar"), evasion ("ev") and energy shield ("es").
+    /// Armour ("ar"), evasion ("ev"), energy shield ("es") and Runic Ward
+    /// ("ward") at 20% quality, as the trade site compares them.
     #[serde(default)]
     pub defences: BTreeMap<String, f64>,
+    /// The same at the item's own quality, as its text shows them.
+    #[serde(default)]
+    pub shown_defences: BTreeMap<String, f64>,
+    /// In percent.
+    #[serde(default)]
+    pub quality: u32,
     pub item_level: Option<u32>,
-    /// An attack weapon's damage, as PoB calculates it.
+    /// An attack weapon's damage at 20% quality, as PoB calculates it.
     pub weapon: Option<WeaponStats>,
+    /// The same at the item's own quality.
+    pub shown_weapon: Option<WeaponStats>,
+    /// The skill a rare's base grants, which makes it priced with its base.
+    pub base_skill: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -449,6 +460,7 @@ pub struct WeaponStats {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PriceMod {
     pub text: String,
     /// More than one when the text matches several trade stats.
@@ -468,6 +480,15 @@ pub struct PriceMod {
     pub tiers: Option<u32>,
     /// How high it rolled within its tier's range, from 0 to 1.
     pub roll: Option<f64>,
+    /// Its value at its tier's weakest roll, when PoB knows the mod.
+    pub lowest: Option<f64>,
+    /// PoB's ids for the mods its lines come from: the lines of a hybrid mod
+    /// share one.
+    #[serde(default)]
+    pub mod_ids: Vec<String>,
+    /// Crafted onto the item rather than rolled.
+    #[serde(default)]
+    pub crafted: bool,
 }
 
 /// A trade site stat, e.g. `pseudo.pseudo_increased_movement_speed`.

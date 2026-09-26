@@ -1,0 +1,24 @@
+Item Class: Helmets
+Rarity: Rare
+Dread Halo
+Veiled Mask
+--------
+Evasion Rating: 166 (augmented)
+Energy Shield: 58 (augmented)
+--------
+Requires: Level 30, 23 Dex, 23 Int
+--------
+Sockets: S 
+--------
+Item Level: 43
+--------
++14% to Fire Resistance (rune)
+--------
+{ Prefix Modifier "Troubadour's" (Tier: 4) - Life, Evasion, Energy Shield }
+24(21-26)% increased Evasion and Energy Shield
++22(20-25) to maximum Life
+{ Prefix Modifier "Sylph's" (Tier: 3) - Evasion, Energy Shield }
++59(42-64) to Evasion Rating
++20(16-21) to maximum Energy Shield
+{ Suffix Modifier "of the Yeti" (Tier: 5) - Elemental, Cold, Resistance }
++22(21-25)% to Cold Resistance

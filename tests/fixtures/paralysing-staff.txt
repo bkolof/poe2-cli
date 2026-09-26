@@ -1,0 +1,30 @@
+Item Class: Staves
+Rarity: Rare
+Brood Beam
+Paralysing Staff
+--------
+Quality: +19% (augmented)
+--------
+Requires: Level 64, 69 (augmented) Int
+--------
+Sockets: S S 
+--------
+Item Level: 81
+--------
+48% increased Critical Hit Chance for Spells (rune)
+--------
+Grants Skill: Level 18 Enervating Nova
+--------
+{ Prefix Modifier "Stormbound" (Tier: 1) - Damage, Elemental, Lightning }
+Gain 58(55-60)% of Damage as Extra Lightning Damage
+{ Prefix Modifier "Smiting" (Tier: 3) - Damage, Elemental, Lightning }
+158(149-188)% increased Lightning Damage
+{ Desecrated Prefix Modifier "Amanamu's" (Tier: 1) - Damage, Chaos }
+Gain 50(40-50)% of Damage as Extra Chaos Damage
+{ Suffix Modifier "of Voltage" (Tier: 2) - Elemental, Lightning, Caster, Gem }
++6(5-6) to Level of all Lightning Spell Skills
+{ Suffix Modifier "of the Talented" (Tier: 3) }
+25% reduced Attribute Requirements
+{ Crafted Suffix Modifier "of the Stars" }
+40(39-47)% increased Cast Speed
+Gain 14(11-16)% of Elemental Damage as Extra Cold Damage

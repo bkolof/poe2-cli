@@ -1452,84 +1452,127 @@ local function untransformFistsOfStone(item)
 	return original, untraced
 end
 
--- Each explicit mod line's tier among the mods of its kind that can roll on
--- the item's base, 1 being the best: the line (with the other lines of its
--- mod) is matched to a mod by text and values, and ranked by level within
--- its group. Keyed by line text; mods PoB has no data for have no tier.
+-- Each explicit mod line's mod, and its tier among the mods of its kind that
+-- can roll on the item's base, 1 being the best: the line (with the other
+-- lines of its mod) is matched to a mod by text and values, and ranked by
+-- level within its group. Desecrated lines come from the desecrated mods, and
+-- crafted lines from mods that cannot roll, which have no tier. Keyed by the
+-- line as shown, with the value its tier's weakest roll has on the trade site;
+-- lines PoB has no mod for only say whether they are crafted.
 local function modTiers(item)
-	local lines = {}
+	local lines, tiers = {}, {}
 
 	for _, modLine in ipairs(item.explicitModLines) do
-		table.insert(lines, modLine.line)
+		local shown = itemLib.formatModLine(modLine)
+
+		if shown then
+			local line = { text = stripColors(shown), crafted = modLine.crafted or false, desecrated = modLine.desecrated or false }
+			table.insert(lines, line)
+			tiers[line.text] = { crafted = line.crafted }
+		end
 	end
 
 	local levels, found = {}, {}
 	-- Jewels, flasks and charms roll from mod lists of their own.
 	local modLists = { Jewel = data.itemMods.Jewel, Flask = data.itemMods.Flask, Charm = data.itemMods.Charm }
 	local subType = item.base.subType == "Charm" and "Charm"
+	local lists = {
+		{ mods = modLists[subType or item.type] or data.itemMods.Item, desecrated = false },
+		{ mods = data.itemMods.Desecrated, desecrated = true },
+	}
 
-	for _, mod in pairs(modLists[subType or item.type] or data.itemMods.Item) do
-		if mod.group and item:GetModSpawnWeight(mod) > 0 then
-			local key = mod.group .. ":" .. mod.type
-			levels[key] = levels[key] or {}
-			table.insert(levels[key], mod.level)
-			local used = {}
+	for _, list in ipairs(lists) do
+		for modId, mod in pairs(list.mods) do
+			if mod.group then
+				local rolls = item:GetModSpawnWeight(mod) > 0
+				local key = (list.desecrated and "Desecrated:" or "") .. mod.group .. ":" .. tostring(mod.type)
 
-			for _, modLine in ipairs(mod) do
-				local match, roll
+				if rolls then
+					levels[key] = levels[key] or {}
+					table.insert(levels[key], mod.level)
+				end
 
-				for index, line in ipairs(lines) do
-					roll = not used[index] and rollWithin(line, modLine)
+				local used = {}
 
-					if roll then
-						match = index
+				for _, modLine in ipairs(mod) do
+					local match, roll
+
+					for index, line in ipairs(lines) do
+						local eligible = not used[index] and line.desecrated == list.desecrated and (rolls or line.crafted)
+						roll = eligible and rollWithin(line.text, modLine)
+
+						if roll then
+							match = index
+							break
+						end
+					end
+
+					if not match then
+						used = nil
 						break
 					end
+
+					used[match] = { roll = roll, modLine = modLine }
 				end
 
-				if not match then
-					used = nil
-					break
-				end
-
-				used[match] = roll
-			end
-
-			for index, roll in pairs(used or {}) do
-				-- A mod matching more lines explains them better.
-				if not found[index] or #mod > found[index].lines then
-					found[index] = { key = key, level = mod.level, lines = #mod, roll = roll }
+				for index, use in pairs(used or {}) do
+					-- A mod matching more lines explains them better.
+					if not found[index] or #mod > found[index].lines then
+						found[index] = { id = modId, key = key, level = mod.level, lines = #mod, rolls = rolls, roll = use.roll, modLine = use.modLine }
+					end
 				end
 			end
 		end
 	end
 
-	local tiers = {}
-
 	for index, match in pairs(found) do
-		local tier = 1
+		local info = tiers[lines[index].text]
+		info.mod, info.roll = match.id, match.roll
+		info.lowest = select(2, tradeHelpers.findTradeHash(itemLib.applyRange(match.modLine, 0)))
 
-		for _, level in ipairs(levels[match.key]) do
-			if level > match.level then
-				tier = tier + 1
+		if match.rolls then
+			info.tier, info.tiers = 1, #levels[match.key]
+
+			for _, level in ipairs(levels[match.key]) do
+				if level > match.level then
+					info.tier = info.tier + 1
+				end
 			end
 		end
-
-		tiers[lines[index]] = { tier = tier, tiers = #levels[match.key], roll = match.roll }
 	end
 
 	return tiers
+end
+
+-- The skill a rare's base grants when that decides what the item is for, and
+-- so its price: sceptres grant a Spirit skill, wands and staves a spell. Such
+-- bases grant a skill gem with a level; skills every base of a class grants,
+-- such as Spear Throw or Raise Shield, have none.
+local function baseSkill(item)
+	if not (item.base.implicit or ""):find("Grants Skill: Level") then
+		return nil
+	end
+
+	for _, modLine in ipairs(item.implicitModLines) do
+		local skill = modLine.line:match("^Grants Skill: Level %d+ (.+)$")
+
+		if skill then
+			return skill
+		end
+	end
+
+	return (item.base.implicit:match("Grants Skill: Level %b() ([^\n]+)"))
 end
 
 -- What a price check searches for: a unique by name, or an item's category,
 -- defences and mods, matched to trade stats the way PoB's "Buy similar" does.
 local function describeForPrice(item, slotName)
 	local unique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
-	local mods, unsearchable, defences = {}, {}, {}
+	local mods, unsearchable, defences, shownDefences = {}, {}, {}, {}
 	local fistsOfStone = item.baseName:match("Fists of Stone$") ~= nil
 	local searched = item
 	local note
-	local weapon
+	local weapon, shownWeapon
 
 	-- The trade site compares weapon damage and defences at 20% quality, as a
 	-- buyer can raise it.
@@ -1542,15 +1585,20 @@ local function describeForPrice(item, slotName)
 	end
 
 	-- Attack weapons are compared by their damage, which PoB calculates.
-	if full.weaponData and full.weaponData[1] and not unique then
-		local stats = full.weaponData[1]
-		weapon = {
+	local function weaponStats(of)
+		local stats = of.weaponData and of.weaponData[1]
+
+		return stats and {
 			physicalDps = stats.PhysicalDPS or 0,
 			elementalDps = stats.ElementalDPS or 0,
 			totalDps = stats.TotalDPS or 0,
 			critChance = stats.CritChance or 0,
 			attackRate = stats.AttackRate or 0,
 		}
+	end
+
+	if not unique then
+		weapon, shownWeapon = weaponStats(full), weaponStats(item)
 	end
 
 	if fistsOfStone and not unique then
@@ -1574,15 +1622,23 @@ local function describeForPrice(item, slotName)
 		})
 
 		for _, entry in ipairs(entries) do
-			local lines, tier = {}, nil
+			local lines, tier, modIds, crafted, lowest = {}, nil, {}, false, 0
 
 			for _, line in ipairs(entry.formattedLines) do
 				local plain = stripColors(line)
+				local info = tiers[plain] or {}
 				table.insert(lines, plain)
+				crafted = crafted or info.crafted == true
+				lowest = lowest and info.lowest and lowest + info.lowest
+
+				-- The lines of a hybrid mod share its id, to be judged together.
+				if info.mod and not isValueInArray(modIds, info.mod) then
+					table.insert(modIds, info.mod)
+				end
 
 				-- An aggregated entry is as good as its best line.
-				if tiers[plain] and (not tier or tiers[plain].tier < tier.tier) then
-					tier = tiers[plain]
+				if info.tier and (not tier or info.tier < tier.tier) then
+					tier = info
 				end
 			end
 
@@ -1601,15 +1657,19 @@ local function describeForPrice(item, slotName)
 					tier = tier and tier.tier,
 					tiers = tier and tier.tiers,
 					roll = tier and tier.roll,
+					lowest = lowest,
+					modIds = modIds,
+					crafted = crafted,
 				})
 			end
 		end
 
-		for key, id in pairs({ Armour = "ar", Evasion = "ev", EnergyShield = "es" }) do
+		for key, id in pairs({ Armour = "ar", Evasion = "ev", EnergyShield = "es", Ward = "ward" }) do
 			local value = not fistsOfStone and full.armourData and full.armourData[key]
 
 			if value and value > 0 then
 				defences[id] = value
+				shownDefences[id] = item.armourData[key]
 			end
 		end
 	end
@@ -1628,8 +1688,12 @@ local function describeForPrice(item, slotName)
 		mods = mods,
 		unsearchable = unsearchable,
 		defences = defences,
+		shownDefences = shownDefences,
+		quality = item.quality or 0,
 		itemLevel = item.itemLevel,
 		weapon = weapon,
+		shownWeapon = shownWeapon,
+		baseSkill = not unique and not fistsOfStone and baseSkill(item) or nil,
 	}
 end
 

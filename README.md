@@ -150,9 +150,12 @@ core, next to its poe.ninja price, without a build. `trade scan` runs one
 weighted search per gear slot and ranks the upgrades side by side.
 
 `price` checks what an item is worth the way traders do: a unique by name,
-anything else by the stats that set its price (pseudo totals, defences, weapon
-DPS, and the best tiers of its other mods, with filler left out), and
-estimates from the median of the cheapest listings. It needs no login.
+anything else by the stats that set its price (pseudo totals, defences and
+weapon DPS at 20% quality, the best tiers of its other mods, hybrid mods
+judged whole), requiring those in every search and relaxing only the filler
+first. It estimates from the median of the cheapest listings, preferring
+instant buyout ones, and says whether that is the market floor or rough. It
+needs no login.
 
 Weighted searches need a logged-in session; the
 POESESSID is stored in the config directory, readable only by you. Requests
