@@ -119,6 +119,7 @@ poe2 craft BUILD --slot Gloves --mod "Arcane Surge"   # buy it or craft it: sour
 poe2 uniques-for BUILD --slot Boots --budget 2   # uniques that help, priced by poe.ninja
 poe2 runes BUILD [--slot "Weapon 1"]    # best runes and soul cores per socket, priced
 poe2 trade login                          # store your POESESSID (read from stdin)
+poe2 trade status                         # whether the stored session still works
 poe2 trade search BUILD --slot Boots --budget 5 --require "movement speed=25" --open
 poe2 trade search BUILD --slot Boots --name "Atziri's Step"    # a unique, calculated
 poe2 trade search BUILD --slot jewel --jewel-type radius       # jewels for a socket
