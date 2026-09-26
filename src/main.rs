@@ -398,14 +398,15 @@ enum TradeCommand {
     /// calculates every listing it fetches
     ///
     /// Without --slot, finds the cheapest listings of a unique, gem, rune,
-    /// soul core or other item by --name (or a base by --base), with
-    /// poe.ninja's price next to them; the build is then optional and only
-    /// sets the league and the level to wear it.
+    /// soul core or other item by --name (or a base by --base, or a category
+    /// by --filter, such as category=map.waystone), with poe.ninja's price
+    /// next to them, and each listing's properties and mods; the build is then
+    /// optional and only sets the league and the level to wear it.
     ///
     /// Stats are given by their trade site text or id (see `trade stats`).
     Search {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
-        #[arg(required_unless_present_any = ["name", "base"])]
+        #[arg(required_unless_present_any = ["name", "base", "filter"])]
         build: Option<String>,
         /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"; a jewel socket as
         /// "Jewel <node id>", or "jewel" for an empty allocated one
@@ -439,7 +440,8 @@ enum TradeCommand {
         #[arg(long)]
         sum: Vec<Sum>,
         /// An item filter, as `name=value` or `name=min..max`, e.g. ilvl=80, es=150..,
-        /// rune_sockets=2, corrupted=false, indexed=1week, rarity=any (repeatable)
+        /// rune_sockets=2, corrupted=false, indexed=1week, rarity=any, map_tier=15,
+        /// category=map.tablet (repeatable)
         #[arg(long)]
         filter: Vec<Filter>,
         /// Which listings come first, and so get calculated: pob (PoB's weighted sum,
@@ -1202,7 +1204,7 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
 
             // Without a slot there is nothing to calculate, so no build is needed.
             let Some(slot) = slot else {
-                let (market, search, ninja) =
+                let (pob, market, search, ninja) =
                     item_search_query(build.as_deref(), calc, name, base, &trade, &additions)?;
 
                 if show_query {
@@ -1210,7 +1212,7 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
                 }
 
                 let client = trade::Client::new()?;
-                let found = market.find(&client, search, ninja, trade.fetch)?;
+                let found = market.find(&pob, &client, search, ninja, trade.fetch)?;
 
                 if open {
                     open::that(&found.url).with_context(|| format!("cannot open {}", found.url))?;
@@ -1474,11 +1476,13 @@ impl TradeMarket {
         })
     }
 
-    /// Run a search without a slot and fetch its cheapest listings. The site
-    /// converts prices at its own rates, so listings over the budget at
-    /// poe.ninja's rates are left out here.
+    /// Run a search without a slot and fetch its cheapest listings, each with
+    /// PoB's item text for `whatif` and `map`. The site converts prices at its
+    /// own rates, so listings over the budget at poe.ninja's rates are left
+    /// out here.
     fn find(
         &self,
+        pob: &Pob,
         client: &trade::Client,
         search: Search,
         ninja: Option<NinjaPrice>,
@@ -1486,11 +1490,18 @@ impl TradeMarket {
     ) -> Result<ItemSearch> {
         let result = client.search(&self.league, &search.query)?;
         let ids: Vec<String> = result.result.iter().take(fetch).cloned().collect();
-        let mut offers = if ids.is_empty() {
+        let bodies = if ids.is_empty() {
             Vec::new()
         } else {
-            price::offers(&client.fetch(&result.id, &ids)?, &self.rates, &self.league)?
+            client.fetch(&result.id, &ids)?
         };
+        let texts = pob.listing_texts(&bodies)?;
+        let mut offers = price::offers(&bodies, &self.rates, &self.league)?;
+
+        for offer in &mut offers {
+            offer.item_text = offer.id.as_ref().and_then(|id| texts.get(id).cloned());
+        }
+
         offers.retain(|o| match (self.budget, o.divines) {
             (Some(budget), Some(divines)) => divines <= budget,
             (Some(_), None) => false,
@@ -1542,10 +1553,10 @@ fn item_search_query(
     base: Option<String>,
     trade: &TradeArgs,
     additions: &Additions,
-) -> Result<(TradeMarket, Search, Option<NinjaPrice>)> {
-    if name.is_none() && base.is_none() {
+) -> Result<(Pob, TradeMarket, Search, Option<NinjaPrice>)> {
+    if name.is_none() && base.is_none() && !additions.filter.iter().any(Filter::is_category) {
         anyhow::bail!(
-            "pass --slot for PoB's weighted search, or --name or --base to search without one"
+            "pass --slot for PoB's weighted search, or --name, --base or --filter category=... to search without one"
         );
     }
 
@@ -1596,7 +1607,7 @@ fn item_search_query(
         level,
     );
     let search = additions.apply(&query, Vec::new(), |text| resolve_stat(&pob, text))?;
-    Ok((market, search, ninja))
+    Ok((pob, market, search, ninja))
 }
 
 /// The trade stats a text finds. Stats can share a text: two "+# to Spirit"

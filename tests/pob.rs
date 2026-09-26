@@ -451,6 +451,12 @@ fn analyses_a_build() {
         pob.listing_texts(&[LISTING.into()]).unwrap()["abc"],
         listing.item_text
     );
+    // A slotless search also finds stackables, which have no rarity and no
+    // item text.
+    let rune = r#"{"result": [{"id": "rune", "listing": {"price": {"amount": 1, "currency": "exalted"}},
+        "item": {"typeLine": "Soul Core of Topotante", "baseType": "Soul Core of Topotante"}}]}"#;
+    let texts = pob.listing_texts(&[LISTING.into(), rune.into()]).unwrap();
+    assert_eq!(texts.keys().collect::<Vec<_>>(), ["abc"]);
     let life = |item: &str| {
         let result = pob
             .what_if(&WhatIfRequest {

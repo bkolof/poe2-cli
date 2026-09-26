@@ -182,6 +182,8 @@ fn list(text: &str) -> Result<Vec<String>> {
 enum FilterKind {
     Range,
     Options(&'static [&'static str]),
+    /// An option the site names, such as the item category `map.tablet`.
+    AnyOption,
     Text,
 }
 
@@ -189,6 +191,7 @@ const YES_NO: &[&str] = &["true", "false"];
 
 /// The trade site's item filters, by id, with the filter group each is in.
 const FILTERS: &[(&str, &str, FilterKind)] = &[
+    ("category", "type_filters", FilterKind::AnyOption),
     (
         "rarity",
         "type_filters",
@@ -227,6 +230,15 @@ const FILTERS: &[(&str, &str, FilterKind)] = &[
     ("str", "req_filters", FilterKind::Range),
     ("dex", "req_filters", FilterKind::Range),
     ("int", "req_filters", FilterKind::Range),
+    ("map_tier", "map_filters", FilterKind::Range),
+    ("map_packsize", "map_filters", FilterKind::Range),
+    ("map_iir", "map_filters", FilterKind::Range),
+    ("map_magic_monsters", "map_filters", FilterKind::Range),
+    ("map_rare_monsters", "map_filters", FilterKind::Range),
+    ("map_revives", "map_filters", FilterKind::Range),
+    ("map_bonus", "map_filters", FilterKind::Range),
+    ("map_gold", "map_filters", FilterKind::Range),
+    ("map_experience", "map_filters", FilterKind::Range),
     ("identified", "misc_filters", FilterKind::Options(YES_NO)),
     (
         "fractured_item",
@@ -273,6 +285,14 @@ pub struct Filter {
     value: Option<Value>,
 }
 
+impl Filter {
+    /// Whether it names the item category, which is enough to search by
+    /// without a name or base.
+    pub fn is_category(&self) -> bool {
+        self.id == "category"
+    }
+}
+
 impl FromStr for Filter {
     type Err = anyhow::Error;
 
@@ -294,6 +314,7 @@ impl FromStr for Filter {
 
                 (value != "any").then(|| json!({ "option": value }))
             }
+            FilterKind::AnyOption => Some(json!({ "option": value })),
             FilterKind::Text => Some(json!({ "input": value })),
         };
         Ok(Self {
@@ -822,6 +843,15 @@ mod tests {
         assert!("ilvl=80..".parse::<Filter>().is_ok());
         assert!("corrupted=maybe".parse::<Filter>().is_err());
         assert!("colour=red".parse::<Filter>().is_err());
+
+        let tier: Filter = "map_tier=15..16".parse().unwrap();
+        assert_eq!(
+            (tier.group, tier.value),
+            ("map_filters", Some(json!({ "min": 15.0, "max": 16.0 })))
+        );
+        let category: Filter = "category=map.tablet".parse().unwrap();
+        assert!(category.is_category());
+        assert_eq!(category.value, Some(json!({ "option": "map.tablet" })));
 
         assert_eq!("sum:2".parse::<Sort>().unwrap(), Sort::Sum(2));
         assert!("sum:0".parse::<Sort>().is_err());

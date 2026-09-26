@@ -493,6 +493,81 @@ pub struct Offer {
     /// as in `trade search` listings, which `whatif` reads it from too.
     #[serde(rename = "itemText", skip_serializing_if = "Option::is_none")]
     pub item_text: Option<String>,
+    /// What the trade site lists above the mods: a waystone's revives and
+    /// monster rarity, quality, a gem's level.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<Property>,
+    /// The mod lines as the trade site shows them; a tablet's uses are a line
+    /// of its implicit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<String>,
+}
+
+/// One of a listing's properties, such as "Revives Available" and "0".
+#[derive(Debug, Serialize)]
+pub struct Property {
+    pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub value: String,
+}
+
+/// The listing JSON's mod kinds, in the order the game shows them.
+const MOD_KINDS: &[&str] = &[
+    "enchantMods",
+    "runeMods",
+    "implicitMods",
+    "fracturedMods",
+    "explicitMods",
+    "desecratedMods",
+    "craftedMods",
+];
+
+/// A listing's properties and mod lines, without the site's markup.
+fn properties_and_mods(item: &Value) -> (Vec<Property>, Vec<String>) {
+    let properties = item["properties"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let name = strip_markup(p["name"].as_str()?);
+            let value = p["values"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v[0].as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(Property { name, value })
+        })
+        .collect();
+    let mods = MOD_KINDS
+        .iter()
+        .filter_map(|kind| item[*kind].as_array())
+        .flatten()
+        .filter_map(|m| m.as_str().or_else(|| m["description"].as_str()))
+        .flat_map(|text| text.lines().map(|line| strip_markup(line.trim())))
+        .filter(|line| !line.is_empty())
+        .collect();
+    (properties, mods)
+}
+
+/// The site's `[Tag|Text]` and `[Text]` markup as its Text.
+fn strip_markup(text: &str) -> String {
+    let mut plain = String::new();
+    let mut rest = text;
+
+    while let Some(start) = rest.find('[') {
+        let Some(length) = rest[start..].find(']') else {
+            break;
+        };
+        let inner = &rest[start + 1..start + length];
+        plain.push_str(&rest[..start]);
+        plain.push_str(inner.rsplit('|').next().unwrap_or(inner));
+        rest = &rest[start + length + 1..];
+    }
+
+    plain.push_str(rest);
+    plain
 }
 
 /// The priced listings in fetch responses, in the order fetched.
@@ -539,6 +614,8 @@ pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offe
         name: String,
         #[serde(rename = "typeLine")]
         type_line: String,
+        #[serde(flatten)]
+        rest: serde_json::Map<String, Value>,
     }
 
     let urls = listing_urls(league, bodies);
@@ -558,6 +635,7 @@ pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offe
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ");
+            let (properties, mods) = properties_and_mods(&Value::Object(entry.item.rest));
             offers.push(Offer {
                 name,
                 divines: rates.to_divines(price.amount, &price.currency),
@@ -571,6 +649,8 @@ pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offe
                 url: entry.id.as_ref().and_then(|id| urls.get(id).cloned()),
                 id: entry.id,
                 item_text: None,
+                properties,
+                mods,
             });
         }
     }
@@ -1145,6 +1225,8 @@ mod tests {
             url: None,
             id: None,
             item_text: None,
+            properties: Vec::new(),
+            mods: Vec::new(),
         }
     }
 
@@ -1204,6 +1286,71 @@ mod tests {
         assert!(offers[2].instant_buyout && offers[2].whisper.is_none());
         assert_eq!(estimate(&offers, 0).unwrap().divines, 0.2);
         assert!(estimate(&[], 0).is_none());
+    }
+
+    #[test]
+    fn reads_properties_and_mods_of_maps_and_tablets() {
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: Vec::new(),
+        };
+        let body = json!({ "result": [
+            {
+                "id": "waystone",
+                "listing": { "price": { "amount": 1.0, "currency": "exalted" } },
+                "item": {
+                    "name": "Terror Choice",
+                    "typeLine": "Waystone (Tier 15)",
+                    "properties": [
+                        { "name": "[LimitedRespawn|Revives Available]", "values": [["0", 1]], "type": 98 },
+                        { "name": "Waystone Drop Chance", "values": [["+100%", 1]], "type": 66 },
+                    ],
+                    "explicitMods": [
+                        { "description": "-6% maximum Player Resistances" },
+                        { "description": "Players have 39% less Recovery Rate of Life and [EnergyShield|Energy Shield]" },
+                    ],
+                }
+            },
+            {
+                "id": "tablet",
+                "listing": { "price": { "amount": 2.0, "currency": "exalted" } },
+                "item": {
+                    "name": "Empyrean Rite",
+                    "typeLine": "Abyss Tablet",
+                    "properties": [{ "name": "Tablet", "values": [] }],
+                    "implicitMods": [{ "description": "Adds [ContainsAbyss|Abysses] to a Map \n10 uses remaining" }],
+                    "explicitMods": ["Monsters have 10% increased [MonsterEffectiveness|Effectiveness]"],
+                }
+            },
+        ] })
+        .to_string();
+
+        let offers = offers(&[body], &rates, "Standard").unwrap();
+        let waystone = &offers[0];
+        assert_eq!(
+            (
+                waystone.properties[0].name.as_str(),
+                waystone.properties[0].value.as_str()
+            ),
+            ("Revives Available", "0")
+        );
+        assert_eq!(
+            waystone.mods,
+            [
+                "-6% maximum Player Resistances",
+                "Players have 39% less Recovery Rate of Life and Energy Shield"
+            ]
+        );
+        let tablet = &offers[1];
+        assert_eq!(tablet.properties[0].value, "");
+        assert_eq!(
+            tablet.mods,
+            [
+                "Adds Abysses to a Map",
+                "10 uses remaining",
+                "Monsters have 10% increased Effectiveness"
+            ]
+        );
     }
 
     #[test]

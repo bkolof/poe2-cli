@@ -924,7 +924,13 @@ pub fn item_search(found: &ItemSearch, league: &str, rates: &Rates) {
         Some("online") => "sellers online",
         _ => "every listing",
     };
-    println!("{} in {league}, {status}", wanted.join(", "));
+    // A search by category alone names no item; its filters follow.
+    let wanted = if wanted.is_empty() {
+        "Items".into()
+    } else {
+        wanted.join(", ")
+    };
+    println!("{wanted} in {league}, {status}");
     search_additions(&found.search);
     let total = found.total.map_or("Some".into(), |t| t.to_string());
 
@@ -939,6 +945,19 @@ pub fn item_search(found: &ItemSearch, league: &str, rates: &Rates) {
             format!(", listed {}", i.split('T').next().unwrap_or(i))
         });
         println!("{:>10}  {}{listed}", offer_price(offer, rates), offer.name);
+
+        if !offer.properties.is_empty() {
+            let properties: Vec<String> = offer
+                .properties
+                .iter()
+                .map(|p| format!("{} {}", p.name, p.value).trim_end().to_string())
+                .collect();
+            println!("{:>12}{}", "", properties.join(", "));
+        }
+
+        for line in &offer.mods {
+            println!("{:>12}{line}", "");
+        }
 
         match (&offer.whisper, offer.instant_buyout) {
             (Some(whisper), _) => println!("{:>12}{whisper}", ""),

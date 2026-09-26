@@ -3372,11 +3372,29 @@ local function tradeListings(bodies)
 	return listings
 end
 
--- The item text of each listing, by listing id, for `whatif --item`.
+-- The item text of each listing, by listing id, for `whatif --item`. PoB
+-- writes item text only for items with a rarity, so stackables such as runes
+-- and currency get none.
 function poe2.listingTexts(bodies)
 	local texts = {}
+	local items = {}
 
-	for _, listing in ipairs(tradeListings(bodies)) do
+	for _, body in ipairs(bodies) do
+		local decoded = dkjson.decode(body)
+		local kept = {}
+
+		for _, entry in ipairs(decoded and decoded.result or {}) do
+			if type(entry) == "table" and entry.item and entry.item.rarity then
+				table.insert(kept, entry)
+			end
+		end
+
+		if #kept > 0 then
+			table.insert(items, dkjson.encode({ result = kept }))
+		end
+	end
+
+	for _, listing in ipairs(tradeListings(items)) do
 		texts[listing.id] = listing.item_string
 	end
 

@@ -396,7 +396,12 @@ from poe.ninja, for the character's league.
   base), with nothing calculated, so no build is needed; a BUILD only sets
   the league and caps the level to wear it. Names match poe.ninja's without
   accents or case (`oisin's oath`). `--require`, `--filter` and the other
-  options still apply.
+  options still apply. `--filter category=map.waystone` (or `map.tablet`,
+  `jewel`, ...: the site's category ids) searches a whole category without a
+  name or base. Each listing shows its properties (a waystone's revives,
+  item and monster rarity, pack size; stack size, quality) and its mod
+  lines, a tablet's uses among them; `--json` has them as `properties` and
+  `mods`, and items with a rarity have `itemText` for `whatif` and `map`.
 - `--status` picks the listings: `securable` is instant buyout only (bought
   on the site, even from offline sellers), `available` (the default) adds
   sellers who are online and trade in person, `online` is only those, and
@@ -443,7 +448,7 @@ repeatable; a stat is a text to find it by or a trade id from `trade stats`):
 | `--exclude "stat"` | must not have the stat |
 | `--count "2: stat, stat, stat"` | at least that many of the stats |
 | `--sum "[min:] stat=weight, ..."` | an extra weighted sum, e.g. `"60: fire resistance=1, cold resistance=1, lightning resistance=1"` |
-| `--filter name=value` | an item filter: `ilvl`, `quality`, `es`, `ar`, `ev`, `spirit`, `rune_sockets`, `dps`, `pdps`, `edps`, `aps`, `crit`, `block`, `lvl`, `str`/`dex`/`int` (ranges like `80`, `80..`, `..82`); `rarity` (`rare`, `unique`, `any`, ...), `corrupted`, `fractured_item`, `desecrated`, `sanctified`, `mirrored`, ... (`true`/`false`); `indexed` (`1day`, `1week`, ...); `account`; `collapse=true` |
+| `--filter name=value` | an item filter: `ilvl`, `quality`, `es`, `ar`, `ev`, `spirit`, `rune_sockets`, `dps`, `pdps`, `edps`, `aps`, `crit`, `block`, `lvl`, `str`/`dex`/`int` (ranges like `80`, `80..`, `..82`); `rarity` (`rare`, `unique`, `any`, ...), `corrupted`, `fractured_item`, `desecrated`, `sanctified`, `mirrored`, ... (`true`/`false`); `indexed` (`1day`, `1week`, ...); `account`; `collapse=true`; `category` (`map.waystone`, `map.tablet`, ...); waystones: `map_tier`, `map_revives`, `map_packsize`, `map_iir` (item rarity), `map_rare_monsters` (monster rarity), `map_magic_monsters` (monster effectiveness), `map_bonus` (waystone drop chance), `map_gold`, `map_experience` |
 | `--sort pob\|price\|sum:N\|stat:TEXT` | which listings come first, and so get calculated |
 | `--min-weight N` | the minimum for PoB's sum; the output shows PoB's default |
 | `--query FILE` | raw trade query JSON merged in last |
