@@ -1550,6 +1550,30 @@ fn measures_a_waystones_mods() {
     let ground = by_line("Area has patches of Ignited Ground");
     assert!(ground.source.is_none() && ground.impact.is_none());
     assert!(found.together.ehp_percent < 0.0);
+    // Monster life leaves PoB's numbers alone, so a note says what it does.
+    let life = by_line("20% more Monster Life");
+    assert_eq!(life.impact.as_ref().unwrap().dps_percent, 0.0);
+    assert_eq!(life.notes, ["slower kills: enemies have 20% more life"]);
+    assert!(curses.notes.is_empty() && res.notes.is_empty());
+
+    // As does the energy shield monsters gain, read by PoB's map mod data,
+    // and their life read by its mod parser; the character's own life is not.
+    let pools = [
+        "Monsters gain 19% of maximum Life as Extra maximum Energy Shield",
+        "Monsters have 20% increased maximum Life",
+        "Players have 20% less maximum Life",
+    ]
+    .map(String::from);
+    let found = pob.map_mods(&pools).unwrap();
+    let notes: Vec<&[String]> = found.mods.iter().map(|m| m.notes.as_slice()).collect();
+    assert_eq!(
+        notes,
+        [
+            &["slower kills: enemies gain 19% of their life as extra energy shield".to_string()][..],
+            &["slower kills: enemies have 20% increased life".to_string()][..],
+            &[][..],
+        ]
+    );
 
     let found = pob.map_mods(&crit).unwrap();
     let by_line = |line: &str| found.mods.iter().find(|m| m.line == line).unwrap();

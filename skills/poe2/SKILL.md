@@ -388,8 +388,11 @@ Set the build's config first (Rage, charges; the header names what is unset).
   application. Judge those yourself and say that you did.
 - 0% does not always mean harmless: PoB reads some mods but its numbers do not
   use them. Monster penetration (PoB takes the enemy's penetration from its
-  config), monster life, speed and thresholds change nothing here. Periodic
-  curses count as always on.
+  config), speed and thresholds change nothing here. Monster life and energy
+  shield do not either (DPS is per second, not time to kill), so those lines
+  carry a note, "slower kills: enemies have 24% more life"; count them as
+  longer fights, worse for builds that already kill slowly. Periodic curses
+  count as always on.
 - A mod is dangerous for the build when it causes a problem or costs 10% or
   more of DPS, EHP or a max hit. `--json` lists their trade stats as
   `exclude`; pass each as `--exclude ID` to waystone searches, such as

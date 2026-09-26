@@ -123,6 +123,10 @@ pub fn print(found: &MapMods, exclude: &[String]) {
         let source = m.source.as_deref().unwrap_or_default();
         println!("{:>40}{source}: {}", "", m.reads.join(", "));
         problems(impact, &format!("{:>40}", ""));
+
+        for note in &m.notes {
+            println!("{:>40}Note: {note}; PoB's numbers leave this out.", "");
+        }
     }
 
     let unmodelled: Vec<&str> = found

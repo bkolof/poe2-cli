@@ -594,6 +594,10 @@ pub struct MapMod {
     #[serde(default)]
     pub reads: Vec<String>,
     pub impact: Option<Impact>,
+    /// What PoB reads the mod to change but leaves out of its numbers, such
+    /// as the enemies' life: "slower kills: enemies have 24% more life".
+    #[serde(default)]
+    pub notes: Vec<String>,
     /// The trade site stat, for `--exclude` in waystone searches.
     pub trade_stat: Option<String>,
     /// Whether it costs the build too much, as `poe2 map` judges it.

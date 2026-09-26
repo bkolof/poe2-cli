@@ -3610,6 +3610,55 @@ local function describeMapMod(mod, enemy)
 	return (enemy and "enemy " or "") .. mod.name .. " (" .. mod.type:lower() .. value .. ")"
 end
 
+-- The enemy's pools. PoB's DPS is per second and never uses the enemy's
+-- life, so mods that add to it show 0% where kills take longer.
+local enemyPools = { Life = true, EnergyShield = true, Ward = true }
+
+-- Notes on the enemy pools PoB reads a waystone line to change.
+local function poolNotes(player, enemy)
+	local notes = {}
+
+	-- The character's own life is EHP's, which PoB counts.
+	local function note(mod, enemy)
+		if mod.name == "EnemyModifier" and type(mod.value) == "table" and mod.value.mod then
+			return note(mod.value.mod, true)
+		end
+
+		if not enemy or type(mod.value) ~= "number" or mod.value == 0 then
+			return
+		end
+
+		local words = function(name) return name:gsub("(%l)(%u)", "%1 %2"):lower() end
+		local amount = formatKept(math.abs(mod.value))
+		local from, to = mod.name:match("^(%a+)GainAs(%a+)$")
+		local text
+
+		if from and enemyPools[from] and enemyPools[to] and mod.type == "BASE" then
+			text = string.format("enemies gain %s%% of their %s as extra %s", amount, words(from), words(to))
+		elseif enemyPools[mod.name] and mod.type == "MORE" then
+			text = string.format("enemies have %s%% %s %s", amount, mod.value > 0 and "more" or "less", words(mod.name))
+		elseif enemyPools[mod.name] and mod.type == "INC" then
+			text = string.format("enemies have %s%% %s %s", amount, mod.value > 0 and "increased" or "reduced", words(mod.name))
+		elseif enemyPools[mod.name] and mod.type == "BASE" then
+			text = string.format("enemies have %s%s %s", mod.value > 0 and "+" or "-", amount, words(mod.name))
+		end
+
+		if text then
+			table.insert(notes, (mod.value > 0 and "slower kills: " or "faster kills: ") .. text)
+		end
+	end
+
+	for _, mod in ipairs(player or {}) do
+		note(mod, false)
+	end
+
+	for _, mod in ipairs(enemy or {}) do
+		note(mod, true)
+	end
+
+	return #notes > 0 and notes or nil
+end
+
 -- The trade site stat of a waystone line, for --exclude in waystone searches.
 local function mapTradeStat(line)
 	local template = tradeHelpers.modLineTemplate(line):gsub("%+", ""):lower()
@@ -3716,6 +3765,8 @@ function poe2.mapMods(lines)
 		for _, mod in ipairs(enemy or {}) do
 			table.insert(result.reads, describeMapMod(mod, true))
 		end
+
+		result.notes = poolNotes(player, enemy)
 
 		if #result.reads > 0 then
 			local lists = { player = player, enemy = enemy }
