@@ -1,11 +1,11 @@
 //! Market data from poe.ninja: the current league, Currency Exchange prices
 //! (currency, runes, soul cores, gems, omens and more) and unique item
 //! prices. Responses are cached on disk for an hour, about as often as
-//! poe.ninja refreshes them.
+//! poe.ninja refreshes them, and then revalidated with their ETags.
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
@@ -26,26 +26,20 @@ const UNIQUE_TYPES: &[&str] = &[
     "UniqueCharms",
 ];
 
-/// The current challenge league, the first economy league poe.ninja lists.
+/// The current challenge league, which poe.ninja's economy leagues list
+/// first. Their ids are the trade site's league names.
 pub fn current_league() -> Result<String> {
     #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct IndexState {
-        economy_leagues: Vec<League>,
-    }
-
-    #[derive(Deserialize)]
     struct League {
-        name: String,
+        id: String,
     }
 
-    let body = cached_get("index-state", &format!("{BASE_URL}/data/index-state"))?;
-    let state: IndexState = serde_json::from_str(&body)?;
-    state
-        .economy_leagues
+    let body = cached_get("leagues", &format!("{BASE_URL}/economy/leagues"))?;
+    let leagues: Vec<League> = serde_json::from_str(&body)?;
+    leagues
         .into_iter()
         .next()
-        .map(|league| league.name)
+        .map(|league| league.id)
         .context("poe.ninja lists no economy leagues")
 }
 
@@ -353,33 +347,77 @@ fn encode(text: &str) -> String {
 }
 
 /// A response from the disk cache when it is younger than the TTL, else from
-/// the network. When the network fails, a stale cached copy is still better
-/// than nothing.
+/// the network. poe.ninja's API docs ask clients to revalidate rather than
+/// refetch: an older copy is checked with its ETag, and an unchanged response
+/// comes back as an empty 304. When the network fails, a stale cached copy is
+/// still better than nothing.
 fn cached_get(key: &str, url: &str) -> Result<String> {
     let path = cache_dir()?.join(format!("{}.json", key.replace([' ', '/'], "_")));
-    let age = fs::metadata(&path)
+    cached_get_at(&path, url)
+}
+
+fn cached_get_at(path: &Path, url: &str) -> Result<String> {
+    let etag_path = path.with_extension("etag");
+    let age = fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|modified| SystemTime::now().duration_since(modified).ok());
 
     if age.is_some_and(|age| age < CACHE_TTL) {
-        return Ok(fs::read_to_string(&path)?);
+        return Ok(fs::read_to_string(path)?);
     }
 
-    let fetched = ninja::agent()
-        .get(url)
+    let mut request = ninja::agent().get(url);
+
+    // poe.ninja's ETags are weak and unquoted (`W/0e9f...`), and match only
+    // when sent back exactly as they came.
+    if path.exists()
+        && let Ok(etag) = fs::read_to_string(&etag_path)
+    {
+        request = request.header("If-None-Match", etag.trim());
+    }
+
+    let fetched = request
         .call()
         .with_context(|| format!("requesting {url}"))
-        .and_then(|mut response| Ok(response.body_mut().read_to_string()?));
+        .and_then(|mut response| {
+            if response.status() == 304 {
+                return Ok(None);
+            }
+
+            let etag = response
+                .headers()
+                .get("ETag")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            Ok(Some((response.body_mut().read_to_string()?, etag)))
+        });
 
     match fetched {
-        Ok(body) => {
-            fs::write(&path, &body)?;
+        // Unchanged, so the cached copy is fresh for another TTL.
+        Ok(None) => {
+            fs::File::options()
+                .write(true)
+                .open(path)?
+                .set_modified(SystemTime::now())?;
+            Ok(fs::read_to_string(path)?)
+        }
+        Ok(Some((body, etag))) => {
+            fs::write(path, &body)?;
+
+            // A copy without an ETag must not be revalidated with an older one.
+            match etag {
+                Some(etag) => fs::write(&etag_path, etag)?,
+                None => {
+                    let _ = fs::remove_file(&etag_path);
+                }
+            }
+
             Ok(body)
         }
         Err(error) if path.exists() => {
             eprintln!("Using cached poe.ninja data; refreshing failed: {error:#}");
-            Ok(fs::read_to_string(&path)?)
+            Ok(fs::read_to_string(path)?)
         }
         Err(error) => Err(error),
     }
@@ -485,5 +523,73 @@ mod tests {
             0.01
         );
         assert!(unique_price(&prices, "Nope", "Cinched Boots").is_none());
+    }
+
+    #[test]
+    fn revalidates_an_expired_copy_with_its_etag() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/overview", listener.local_addr().unwrap());
+        // Answers with a body and an ETag, then with a 304, and hands back
+        // each request's headers.
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+
+            for response in [
+                "HTTP/1.1 200 OK\r\nETag: W/0e9f\r\nContent-Length: 7\r\nConnection: close\r\n\r\n{\"a\":1}",
+                "HTTP/1.1 304 Not Modified\r\nETag: W/0e9f\r\nConnection: close\r\n\r\n",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut headers = Vec::new();
+
+                for line in BufReader::new(stream.try_clone().unwrap()).lines() {
+                    let line = line.unwrap();
+
+                    if line.is_empty() {
+                        break;
+                    }
+
+                    if let Some((name, value)) = line.split_once(": ") {
+                        headers.push((name.to_ascii_lowercase(), value.to_string()));
+                    }
+                }
+
+                stream.write_all(response.as_bytes()).unwrap();
+                requests.push(headers);
+            }
+
+            requests
+        });
+
+        let dir = std::env::temp_dir().join(format!("poe2-market-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("overview.json");
+
+        assert_eq!(cached_get_at(&path, &url).unwrap(), r#"{"a":1}"#);
+        let expired = SystemTime::now() - CACHE_TTL - Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(expired)
+            .unwrap();
+        assert_eq!(cached_get_at(&path, &url).unwrap(), r#"{"a":1}"#);
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let requests = server.join().unwrap();
+        let header = |request: usize, name: &str| {
+            requests[request]
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(header(0, "user-agent"), Some(crate::USER_AGENT));
+        assert_eq!(header(0, "if-none-match"), None);
+        assert_eq!(header(1, "if-none-match"), Some("W/0e9f"));
+        // The unchanged copy counts as fresh again.
+        assert!(modified > expired + Duration::from_secs(60));
     }
 }

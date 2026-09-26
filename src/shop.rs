@@ -86,6 +86,8 @@ pub struct PricedListing {
     pub score: f64,
     /// No other listing is both at least as good and cheaper.
     pub best_value: bool,
+    /// A trade site link that finds just this listing, for anyone.
+    pub url: Option<String>,
 }
 
 /// A trade search for one slot and the listings it found, calculated.
@@ -147,6 +149,7 @@ pub fn rank_listings(
             },
             score: score(&listing.impact, by),
             best_value: false,
+            url: None,
             listing,
         })
         .filter(|l| match (budget, l.divines) {

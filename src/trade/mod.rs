@@ -6,10 +6,12 @@ pub mod price;
 pub mod query;
 pub mod session;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use ureq::http::Response;
 
 use limits::{Limits, Policy};
@@ -57,7 +59,7 @@ impl Client {
             .timeout_global(Some(Duration::from_secs(30)))
             .http_status_as_error(false)
             .max_redirects(0)
-            .user_agent(concat!("poe2-cli/", env!("CARGO_PKG_VERSION")))
+            .user_agent(crate::USER_AGENT)
             .build()
             .into();
         Self { agent, session }
@@ -162,6 +164,103 @@ pub fn search_url(league: &str, search_id: &str) -> String {
     format!("{SITE}/trade2/search/poe2/{}/{search_id}", encode(league))
 }
 
+/// A trade site link for each listing in fetch responses, by listing id.
+pub fn listing_urls(league: &str, bodies: &[String]) -> HashMap<String, String> {
+    bodies
+        .iter()
+        .filter_map(|body| serde_json::from_str::<Value>(body).ok())
+        .flat_map(|body| body["result"].as_array().cloned().unwrap_or_default())
+        .filter_map(|entry| Some((entry["id"].as_str()?.into(), listing_url(league, &entry)?)))
+        .collect()
+}
+
+/// A trade site link that finds just one listing, for anyone, logged in or
+/// not: its base (and name, for a unique), its seller, and two of its stats,
+/// at any listing status so that it works while the seller is offline. PoB
+/// builds the same kind of link for listings it cannot whisper for.
+fn listing_url(league: &str, entry: &Value) -> Option<String> {
+    let item = &entry["item"];
+    let mut query = json!({
+        "status": { "option": "any" },
+        "type": item["baseType"].as_str().or(item["typeLine"].as_str())?,
+        "filters": { "trade_filters": { "filters": {
+            "account": { "input": entry["listing"]["account"]["name"].as_str()? },
+        } } },
+    });
+
+    if item["rarity"] == "Unique"
+        && let Some(name) = item["name"].as_str().filter(|n| !n.is_empty())
+    {
+        query["name"] = json!(name);
+    }
+
+    let stats = identifying_stats(item);
+
+    if !stats.is_empty() {
+        query["stats"] = json!([{ "type": "and", "filters": stats }]);
+    }
+
+    let query = json!({ "query": query, "sort": { "price": "asc" } });
+    Some(format!(
+        "{SITE}/trade2/search/poe2/{}?q={}",
+        encode(league),
+        encode(&query.to_string())
+    ))
+}
+
+/// Two stat filters an item matches: its mods' trade stats (explicit ones
+/// first), each at least the one number its line shows. A line with several
+/// numbers, or a "reduced" one the site may count as negative, only needs the
+/// stat, as does a line without a number.
+fn identifying_stats(item: &Value) -> Vec<Value> {
+    let mut valued = Vec::new();
+    let mut present = Vec::new();
+
+    for kind in ["explicitMods", "implicitMods", "enchantMods"] {
+        for line in item[kind].as_array().into_iter().flatten() {
+            let (Some(hash), Some(text)) = (line["hash"].as_str(), line["description"].as_str())
+            else {
+                continue;
+            };
+            let id = hash.strip_prefix("stat.").unwrap_or(hash);
+            let text = plain_text(text).to_lowercase();
+            let numbers: Vec<f64> = text
+                .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .filter_map(|n| n.parse().ok())
+                .collect();
+
+            match numbers[..] {
+                [value] if !text.contains("reduced") && !text.contains("less") => {
+                    valued.push(json!({ "id": id, "value": { "min": value.floor() } }));
+                }
+                _ => present.push(json!({ "id": id })),
+            }
+        }
+    }
+
+    valued.into_iter().chain(present).take(2).collect()
+}
+
+/// A mod line without the site's markup: `[Resistances|Fire Resistance]`
+/// reads "Fire Resistance", and `[Spell]` "Spell".
+fn plain_text(line: &str) -> String {
+    let mut text = String::new();
+    let mut rest = line;
+
+    while let Some(start) = rest.find('[') {
+        let Some(end) = rest[start..].find(']') else {
+            break;
+        };
+        let inner = &rest[start + 1..start + end];
+        text.push_str(&rest[..start]);
+        text.push_str(inner.rsplit('|').next().unwrap_or(inner));
+        rest = &rest[start + end + 1..];
+    }
+
+    text.push_str(rest);
+    text
+}
+
 fn read_json<T: serde::de::DeserializeOwned>(response: Response<ureq::Body>) -> Result<T> {
     let body = read_body(response)?;
     serde_json::from_str(&body).context("unexpected response from the trade site")
@@ -203,6 +302,109 @@ fn read_body(mut response: Response<ureq::Body>) -> Result<String> {
     Err(anyhow!("the trade site refused the search: {message}"))
 }
 
+/// Percent-encode everything but letters, digits and `-._~`: a `#` in an
+/// account name would otherwise end the link.
 fn encode(text: &str) -> String {
-    text.replace(' ', "%20")
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The query a listing's link carries.
+    fn link_query(url: &str) -> Value {
+        let (_, encoded) = url.split_once("?q=").unwrap();
+        let mut bytes = Vec::new();
+        let mut rest = encoded.as_bytes();
+
+        while let Some((&byte, tail)) = rest.split_first() {
+            if byte == b'%' {
+                let hex = std::str::from_utf8(&tail[..2]).unwrap();
+                bytes.push(u8::from_str_radix(hex, 16).unwrap());
+                rest = &tail[2..];
+            } else {
+                bytes.push(byte);
+                rest = tail;
+            }
+        }
+
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn body(item: Value) -> String {
+        json!({ "result": [
+            { "id": "abc", "listing": { "account": { "name": "Seller#1234" } }, "item": item },
+            null,
+        ] })
+        .to_string()
+    }
+
+    #[test]
+    fn links_a_listing_by_its_seller_base_and_stats() {
+        // As the site sends a rare with an implicit, a desecrated mod and a
+        // "reduced" line.
+        let rare = json!({
+            "rarity": "Rare", "name": "Demon Heart", "typeLine": "Solar Amulet", "baseType": "Solar Amulet",
+            "implicitMods": [{ "description": "+10 to [Spirit|Spirit]", "hash": "stat.implicit.stat_3981240776" }],
+            "explicitMods": [
+                { "description": "5% reduced [Spell] Damage", "hash": "stat.explicit.stat_2974417149" },
+                { "description": "+91 to maximum Life", "hash": "stat.explicit.stat_3299347043" },
+                { "description": "+13 to [Dexterity|Dexterity]", "hash": "stat.desecrated.stat_3261801346",
+                  "flags": { "desecrated": true } },
+            ],
+        });
+        let urls = listing_urls("Forbidden Rites", &[body(rare)]);
+        let url = &urls["abc"];
+
+        assert!(url.starts_with(
+            "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=%7B%22query%22"
+        ));
+        assert!(url.contains("Seller%231234"));
+        assert_eq!(
+            link_query(url),
+            json!({
+                "query": {
+                    "status": { "option": "any" },
+                    "type": "Solar Amulet",
+                    "filters": { "trade_filters": { "filters": { "account": { "input": "Seller#1234" } } } },
+                    "stats": [{ "type": "and", "filters": [
+                        { "id": "explicit.stat_3299347043", "value": { "min": 91.0 } },
+                        { "id": "desecrated.stat_3261801346", "value": { "min": 13.0 } },
+                    ] }],
+                },
+                "sort": { "price": "asc" },
+            })
+        );
+
+        // A unique by name, and an option stat by its whole id, at least the
+        // seed its line shows.
+        let unique = json!({
+            "rarity": "Unique", "name": "Undying Hate", "typeLine": "Timeless Jewel", "baseType": "Timeless Jewel",
+            "explicitMods": [
+                { "description": "Glorifying the defilement of 5473 souls in tribute to Tecrod\nPassives in radius are Conquered by the Abyssals\n[UnstableDesecration|Desecration makes this item unstable]",
+                  "hash": "stat.explicit.stat_3418580811|27" },
+                { "description": "[Historic]", "hash": "stat.explicit.stat_3787436548" },
+            ],
+        });
+        let query = link_query(&listing_urls("Standard", &[body(unique)])["abc"]);
+        assert_eq!(query["query"]["name"], "Undying Hate");
+        assert_eq!(
+            query["query"]["stats"][0]["filters"],
+            json!([
+                { "id": "explicit.stat_3418580811|27", "value": { "min": 5473.0 } },
+                { "id": "explicit.stat_3787436548" },
+            ])
+        );
+
+        let anonymous = json!({ "result": [{ "id": "abc", "listing": {}, "item": { "baseType": "Solar Amulet" } }] });
+        assert!(listing_urls("Standard", &[anonymous.to_string()]).is_empty());
+    }
 }

@@ -607,9 +607,10 @@ function poe2.slotUpgrades(slotName)
 end
 
 -- The impact of equipping each unique that fits a slot, in its current
--- version and with middle rolls, in place of what the slot holds now.
+-- version and with middle rolls, in place of what the slot holds now. The
+-- slot is named as for trade searches, so `jewel` is an empty jewel socket.
 function poe2.uniquesForSlot(slotName)
-	local name = findSlot(slotName)
+	local name = poe2.tradeSlot(slotName)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local candidates = {}
 
@@ -1019,32 +1020,44 @@ local tradeStatWeights = {
 -- The listing statuses PoB's generator knows, by its index.
 local tradeStatuses = { securable = 1, available = 2, onlineleague = 3, online = 4, any = 5 }
 
--- Trade site stats matching a text or id, best first: an exact id, then pseudo
--- totals, explicit, implicit and other mods; within those, the shortest text
--- is the most specific.
+-- Trade site stats whose text has all the words (of one kind, or of any), best
+-- first: texts with the words as one phrase, then pseudo totals, explicit,
+-- implicit and other mods; within those, the shortest text is the most
+-- specific.
 local tradeStatRank = { pseudo = 0, explicit = 1, implicit = 2 }
 
-function poe2.tradeStats(query)
+local function findTradeStats(words, kind)
+	local phrase = table.concat(words, " ")
 	local matches = {}
 
 	for _, category in ipairs(tradeHelpers.getTradeStats()) do
-		for _, entry in ipairs(category.entries) do
-			if entry.id == query then
-				return { { id = entry.id, text = entry.text, kind = category.id } }
-			end
+		if not kind or category.id == kind then
+			for _, entry in ipairs(category.entries) do
+				local text = entry.text:lower()
+				local found = true
 
-			if contains(entry.text, query) then
-				table.insert(matches, {
-					id = entry.id,
-					text = entry.text,
-					kind = category.id,
-					rank = tradeStatRank[category.id] or 3,
-				})
+				for _, word in ipairs(words) do
+					found = found and text:find(word, 1, true) ~= nil
+				end
+
+				if found then
+					table.insert(matches, {
+						id = entry.id,
+						text = entry.text,
+						kind = category.id,
+						phrase = text:find(phrase, 1, true) ~= nil,
+						rank = tradeStatRank[category.id] or 3,
+					})
+				end
 			end
 		end
 	end
 
 	table.sort(matches, function(a, b)
+		if a.phrase ~= b.phrase then
+			return a.phrase
+		end
+
 		if a.rank ~= b.rank then
 			return a.rank < b.rank
 		end
@@ -1057,10 +1070,51 @@ function poe2.tradeStats(query)
 	end)
 
 	for _, match in ipairs(matches) do
+		match.phrase = nil
 		match.rank = nil
 	end
 
 	return matches
+end
+
+-- Trade site stats matching an id, or a text by its words. A first word
+-- naming a kind (pseudo, explicit, implicit, desecrated, ...) keeps to that
+-- kind, unless nothing there matches: "crafted modifiers" is still the
+-- pseudo count of crafted mods.
+function poe2.tradeStats(query)
+	local stats = tradeHelpers.getTradeStats()
+
+	for _, category in ipairs(stats) do
+		for _, entry in ipairs(category.entries) do
+			if entry.id == query then
+				return { { id = entry.id, text = entry.text, kind = category.id } }
+			end
+		end
+	end
+
+	local words = {}
+
+	for word in query:lower():gmatch("%S+") do
+		table.insert(words, word)
+	end
+
+	if #words == 0 then
+		return {}
+	end
+
+	if #words > 1 then
+		for _, category in ipairs(stats) do
+			if words[1] == category.id or words[1] == category.label:lower() then
+				local matches = findTradeStats({ select(2, unpack(words)) }, category.id)
+
+				if #matches > 0 then
+					return matches
+				end
+			end
+		end
+	end
+
+	return findTradeStats(words)
 end
 
 local function tradeStatText(id)
@@ -1073,8 +1127,9 @@ local function tradeStatText(id)
 	end
 end
 
--- The slot a trade search calculates in. `jewel` picks an allocated jewel
--- socket that has no jewel; a socket holds a jewel only when allocated.
+-- The slot a trade search (or `uniques-for`) calculates in. `jewel` picks an
+-- allocated jewel socket that has no jewel; a socket holds a jewel only when
+-- allocated.
 function poe2.tradeSlot(slotName)
 	local sockets = {}
 

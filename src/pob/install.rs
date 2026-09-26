@@ -42,6 +42,7 @@ pub fn ensure_installed() -> Result<PathBuf> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
+        .user_agent(crate::USER_AGENT)
         .build()
         .into();
     let response = agent

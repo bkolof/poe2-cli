@@ -27,6 +27,25 @@ Empyrean Essence
 Emerald
 10% increased Attack Speed with Quarterstaves";
 
+/// A fetched listing as the trade site sends it, with a made-up seller: mod
+/// lines carry the site's markup, and desecrated ones a flag.
+const LISTING: &str = r#"{"result": [{
+    "id": "abc",
+    "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
+    "item": {
+        "rarity": "Rare", "name": "Demon Heart", "typeLine": "Solar Amulet", "baseType": "Solar Amulet",
+        "ilvl": 80,
+        "implicitMods": [{"description": "+10 to [Spirit|Spirit]", "hash": "stat.implicit.stat_3981240776"}],
+        "explicitMods": [
+            {"description": "+91 to maximum Life", "hash": "stat.explicit.stat_3299347043"},
+            {"description": "+13 to [Dexterity|Dexterity]", "hash": "stat.desecrated.stat_3261801346",
+             "flags": {"desecrated": true}},
+            {"description": "5% increased maximum Life", "hash": "stat.desecrated.stat_983749596",
+             "flags": {"desecrated": true}}
+        ]
+    }
+}]}"#;
+
 fn installed() -> Option<PathBuf> {
     let dir = pob::installed_dir();
 
@@ -341,6 +360,53 @@ fn analyses_a_build() {
             .iter()
             .any(|u| u.text.contains("Movement Speed"))
     );
+
+    // A listing's item text, as a search calculated it, gives the same
+    // change in whatif, flags on its mods included.
+    let listing = &pob.evaluate_listings("Amulet", &[LISTING.into()]).unwrap()[0];
+    assert!(
+        listing
+            .item_text
+            .contains("\n{desecrated}5% increased maximum Life")
+    );
+    let life = |item: &str| {
+        let result = pob
+            .what_if(&WhatIfRequest {
+                item: Some(item.into()),
+                slot: Some("Amulet".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let change = result.results[0]
+            .changes
+            .iter()
+            .find(|c| c.stat == "Life")
+            .expect("the amulet changes life")
+            .diff
+            .replace([',', '+'], "");
+        change.parse::<f64>().unwrap()
+    };
+    let with_desecrated = life(&listing.item_text);
+    assert_eq!(with_desecrated, listing.impact.life.round());
+    assert!(
+        life(
+            &listing
+                .item_text
+                .replace("\n{desecrated}5% increased maximum Life", "")
+        ) < with_desecrated
+    );
+
+    // `jewel` is an empty allocated jewel socket, as in trade searches.
+    let filled = pob.uniques_for_slot("jewel").unwrap_err().to_string();
+    assert!(filled.contains("name one: Jewel 32763"), "{filled}");
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap().replace(
+        r#"<Socket itemId="2" nodeId="32763"/>"#,
+        r#"<Socket itemId="0" nodeId="32763"/>"#,
+    );
+    pob.load(&xml).unwrap();
+    let jewels = pob.uniques_for_slot("jewel").unwrap();
+    assert_eq!(jewels.slot, "Jewel 32763");
+    assert!(jewels.candidates.iter().any(|c| c.name == "Grand Spectrum"));
 }
 
 #[test]
@@ -548,6 +614,30 @@ fn searches_game_data_and_build_sites() {
     let by_id = pob.trade_stats("explicit.stat_3372524247").unwrap();
     assert_eq!(by_id.len(), 1);
     assert!(pob.trade_stats("no such stat").unwrap().is_empty());
+
+    // A kind first keeps to that kind, and a text matches stats with all its
+    // words, in any order.
+    let pseudo = pob.trade_stats("pseudo intelligence").unwrap();
+    assert_eq!(pseudo[0].id, "pseudo.pseudo_total_intelligence");
+    assert!(pseudo.iter().all(|s| s.kind == "pseudo"));
+    let desecrated = pob.trade_stats("desecrated intelligence").unwrap();
+    assert_eq!(desecrated[0].id, "desecrated.stat_328541901");
+    assert_eq!(
+        pob.trade_stats("resistance fire").unwrap()[0].id,
+        "pseudo.pseudo_total_fire_resistance"
+    );
+    // A kind that has no such stat is an ordinary word.
+    assert_eq!(
+        pob.trade_stats("crafted modifiers").unwrap()[0].id,
+        "pseudo.pseudo_number_of_crafted_mods"
+    );
+
+    // A timeless jewel's conqueror is an option of the jewel's stat, and its
+    // whole id is what a search needs.
+    assert_eq!(
+        pob.trade_stats("Tecrod").unwrap()[0].id,
+        "explicit.stat_3418580811|27"
+    );
 }
 
 /// `<PlayerStat stat="Life" value="1754"/>` entries from the build XML.

@@ -76,8 +76,9 @@ first run downloads PoB (about 430 MB), so tell the user when that happens.
 
 Slots are named `Weapon 1`, `Weapon 2`, `Helmet`, `Body Armour`, `Gloves`,
 `Boots`, `Amulet`, `Ring 1`, `Ring 2`, `Belt`, `Charm 1` to `3`, `Flask 1`
-and `2`. Jewel sockets are `Jewel <node id>`; for trade searches, `jewel`
-picks an empty allocated socket, or the error lists the filled ones.
+and `2`. Jewel sockets are `Jewel <node id>`; for trade searches and
+`uniques-for`, `jewel` picks an empty allocated socket, or the error lists the
+filled ones.
 
 ### Buying
 
@@ -104,11 +105,23 @@ from poe.ninja, for the character's league.
   `"intelligence=N"`) to search items that keep enough.
 - A stat text several trade stats share (the two "+# to Spirit" stats) matches
   any of them.
-- `--open` opens the search on the trade site in the user's browser, where
-  they can buy. Only listings from sellers who trade in person carry a
-  whisper; instant buyout listings are bought on the site.
+- `--open` opens the search on the trade site in the user's default browser,
+  where they can buy. When a browser that a tool drives is running (such as
+  the Playwright MCP's Chromium), the page can land there and block the tool;
+  give the user the link instead. Only listings from sellers who trade in
+  person carry a whisper; instant buyout listings are bought on the site.
+- Every listing comes with a trade site link that finds just that listing
+  (its base, seller and two of its stats), for anyone, logged in or not:
+  share it with someone who has no trade login. With `--json`, each listing
+  has it as `url`, and the search's own page is `url` at the top level.
+- To check a listing with `whatif`, pass its `itemText` from `--json` as it
+  is: `jq -r '.search.listings[0].itemText' > item.txt`, then
+  `whatif BUILD --item item.txt`. `--item` also takes the listing's JSON, or
+  the quoted string `jq` prints without `-r`. In shell loops, use `read -r`:
+  plain `read` drops the backslashes of the JSON and mangles the text.
 - Searches count against the trade site's rate limits; `poe2` waits when
   needed. Do not loop over many searches: use `trade scan` for several slots.
+  It takes minutes and prints its progress on stderr.
 
 - `--name` (a unique) or `--base` (an item base) replaces PoB's weighted
   search: it finds those items, cheapest first, and still calculates each in
@@ -147,7 +160,7 @@ repeatable; a stat is a text to find it by or a trade id from `trade stats`):
 
 | Option | Meaning |
 |---|---|
-| `--require "stat=25"`, `"stat=25..35"`, `"stat=..10"` | must have the stat in that range |
+| `--require "stat=25"`, `"stat=25..35"`, `"stat=..10"`, `"stat"` | must have the stat in that range, or at any value |
 | `--exclude "stat"` | must not have the stat |
 | `--count "2: stat, stat, stat"` | at least that many of the stats |
 | `--sum "[min:] stat=weight, ..."` | an extra weighted sum, e.g. `"60: fire resistance=1, cold resistance=1, lightning resistance=1"` |
@@ -162,9 +175,14 @@ repeatable; a stat is a text to find it by or a trade id from `trade stats`):
   the sum only approximates what PoB then calculates, so most of the cheapest
   listings are not upgrades. Raise `--min-weight` well above the default to
   skip them; the default sort (`pob`) usually finds more real upgrades.
-- Stat texts match the most specific trade stat, preferring pseudo totals
-  ("fire resistance" is "+#% total to Fire Resistance"). Check with
-  `trade stats` when a text is ambiguous.
+- Stat texts match the most specific trade stat that has all their words,
+  preferring pseudo totals ("fire resistance" is "+#% total to Fire
+  Resistance"). A first word naming a kind (`pseudo`, `explicit`, `implicit`,
+  `desecrated`, `crafted`, `fractured`, `enchant`, `rune`) keeps to that
+  kind: `--require "pseudo intelligence=15"`. Check with `trade stats` when a
+  text is ambiguous.
+- A timeless jewel's conqueror is part of its trade stat, so
+  `--require "Tecrod"` finds jewels for that conqueror, at any seed.
 - The site limits how costly a search is, and extra weighted sums cost the
   most. When it refuses a search, `poe2` retries with fewer of PoB's least
   important weights and says how many it left out.

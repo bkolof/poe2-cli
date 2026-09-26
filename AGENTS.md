@@ -94,7 +94,16 @@ Facts checked against the live services; recheck them when something breaks.
   `Runes`, `Ritual` (omens), `Expedition`, `Delirium` (liquid emotions),
   `Breach` (catalysts) and `Verisium`. The list is the site's economy menu,
   in its frontend bundle (the pages with `availableViews: ["exchange"]`).
-  League names match the trade site's.
+  League names match the trade site's; `/poe2/api/economy/leagues` lists
+  them, the current challenge league first. ETags are weak and unquoted
+  (`W/0e9f...`) and give a 304 only when sent back verbatim in
+  `If-None-Match`; the cache revalidates with them after its hour.
+- **Share links.** `?q=<percent-encoded query>` with the base type, the
+  seller's `Name#1234` in `filters.trade_filters.filters.account.input`,
+  status `any` and two of the item's stats (ids from each mod's `hash`,
+  option stats such as conquerors as the whole `id|option`) finds just that
+  listing. Desecrated and crafted mods sit in `explicitMods` with their own
+  domain and a `flags` entry, which PoB writes as `{desecrated}`.
 - **PoB internals in use.**
   - `CombinedDPS` is damage per use for skills with `skillData.showAverage`
     (the "per use" skills).

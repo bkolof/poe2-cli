@@ -6,6 +6,8 @@ itself, running headless inside this binary on an embedded LuaJIT, and game
 data (mods, gems, uniques) comes from PoB's data. No stat is calculated and no
 game data is kept in this repo.
 
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+
 ## Install
 
 **macOS and Linux:**
@@ -115,6 +117,7 @@ poe2 trade search BUILD --slot jewel --jewel-type radius       # jewels for a so
 poe2 trade search --name "Oisín's Oath" --status securable     # a gem, rune or unique, no build needed
 poe2 trade scan BUILD --budget 5          # the best upgrade in every gear slot
 poe2 trade stats "fire resistance"        # trade site stats, for --require and friends
+poe2 trade search --name "Undying Hate" --require "Tecrod"    # a timeless jewel by conqueror
 poe2 price --item item.txt                # price check an item, like Sidekick
 poe2 price BUILD                          # price every equipped item
 poe2 prices                               # currency rates from poe.ninja
@@ -138,7 +141,8 @@ stats within ranges (`--require`), exclude stats (`--exclude`), ask for some
 of a set (`--count`), add weighted sums of its own (`--sum`), set any item
 filter (`--filter ilvl=80`, `es=150..`, `corrupted=false`, ...), sort by price,
 a sum or a stat (`--sort`), and merge in raw query JSON (`--query`);
-`--show-query` prints the query without searching. `--name` and `--base`
+`--show-query` prints the query without searching. Every listing comes with a trade
+site link that finds just that listing, for anyone to open. `--name` and `--base`
 search for a unique or an item base instead of PoB's weights, and jewel
 sockets (`--slot jewel`) are searched for base or radius jewels. Without
 `--slot`, `--name` finds the cheapest listings of a unique, gem, rune or soul

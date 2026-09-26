@@ -739,6 +739,10 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         if let Some(whisper) = &listing.listing.whisper {
             println!("{:>19}{whisper}", "");
         }
+
+        if let Some(url) = &listing.url {
+            println!("{:>19}{url}", "");
+        }
     }
 
     let unwearable = found
@@ -835,6 +839,10 @@ pub fn item_search(found: &ItemSearch, league: &str, rates: &Rates) {
             (None, true) => println!("{:>12}instant buyout on the trade site", ""),
             (None, false) => println!("{:>12}seller offline", ""),
         }
+
+        if let Some(url) = &offer.url {
+            println!("{:>12}{url}", "");
+        }
     }
 
     if let Some(ninja) = &found.ninja {
@@ -872,9 +880,14 @@ fn search_additions(search: &Search) {
             group
                 .stats
                 .iter()
-                .map(|s| match (weighted, s.weight) {
-                    (true, Some(weight)) => format!("{} x{weight}", s.text),
-                    _ => format!("{} {}", s.text, s.range).trim_end().to_string(),
+                .map(|s| {
+                    // A timeless jewel's stat spans lines.
+                    let text = s.text.replace('\n', " / ");
+
+                    match (weighted, s.weight) {
+                        (true, Some(weight)) => format!("{text} x{weight}"),
+                        _ => format!("{text} {}", s.range).trim_end().to_string(),
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -937,6 +950,10 @@ pub fn trade_scan(
         for (i, listing) in listings.iter().enumerate() {
             let slot = if i == 0 { search.slot.as_str() } else { "" };
             println!("{slot:<12}{}", listing_line(listing, rates));
+
+            if let Some(url) = &listing.url {
+                println!("{:>31}{url}", "");
+            }
         }
     }
 

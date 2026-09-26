@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Client, search_url};
+use super::{Client, listing_urls, search_url};
 use crate::market::Rates;
 use crate::pob::model::{PriceItem, PriceMod, WeaponStats};
 
@@ -347,10 +347,12 @@ pub struct Offer {
     pub whisper: Option<String>,
     /// Whether it can be bought on the site right away.
     pub instant_buyout: bool,
+    /// A trade site link that finds just this listing, for anyone.
+    pub url: Option<String>,
 }
 
 /// The priced listings in fetch responses, in the order fetched.
-pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
+pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offer>> {
     #[derive(Deserialize)]
     struct Body {
         result: Vec<Option<Entry>>,
@@ -358,6 +360,7 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
 
     #[derive(Deserialize)]
     struct Entry {
+        id: Option<String>,
         listing: ListingInfo,
         item: ItemInfo,
     }
@@ -394,6 +397,7 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
         type_line: String,
     }
 
+    let urls = listing_urls(league, bodies);
     let mut offers = Vec::new();
 
     for body in bodies {
@@ -420,6 +424,7 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
                 whisper: entry.listing.whisper,
                 instant_buyout: entry.listing.fee.is_some()
                     || entry.listing.hideout_token.is_some(),
+                url: entry.id.and_then(|id| urls.get(&id).cloned()),
             });
         }
     }
@@ -505,7 +510,7 @@ pub fn check(
     let mut offers = if ids.is_empty() {
         Vec::new()
     } else {
-        offers(&client.fetch(&result.id, &ids)?, rates)?
+        offers(&client.fetch(&result.id, &ids)?, rates, league)?
     };
     // The site sorts by its own exchange rates; these are poe.ninja's.
     offers.sort_by(|a, b| {
@@ -748,6 +753,7 @@ mod tests {
         };
         let listing = |amount: f64, currency: &str| {
             json!({
+                "id": "abc",
                 "listing": {
                     "price": { "amount": amount, "currency": currency },
                     "account": { "name": "x" },
@@ -778,10 +784,17 @@ mod tests {
         ] })
         .to_string();
 
-        let offers = offers(&[body], &rates).unwrap();
+        let offers = offers(&[body], &rates, "Standard").unwrap();
         assert_eq!(offers.len(), 4);
         assert_eq!(offers[0].name, "Quickslip Shoes");
         assert!(offers[0].instant_buyout && offers[0].whisper.is_none());
+        assert!(
+            offers[0]
+                .url
+                .as_ref()
+                .unwrap()
+                .contains("Quickslip%20Shoes")
+        );
         assert!(!offers[1].instant_buyout);
         assert!(offers[1].whisper.as_ref().unwrap().starts_with("@x Hi"));
         // Without a login, instant buyout shows only as the gold fee.
@@ -801,6 +814,7 @@ mod tests {
                 indexed: None,
                 whisper: None,
                 instant_buyout: false,
+                url: None,
             })
             .collect();
         assert_eq!(estimate(&asks), Some(2.0));

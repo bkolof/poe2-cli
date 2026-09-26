@@ -3,7 +3,7 @@ mod shop;
 
 use std::fs;
 use std::io::{self, IsTerminal, Read};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -63,7 +63,8 @@ enum Command {
     Whatif {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
         build: String,
-        /// Item text as copied in game with Ctrl+C: a file, or `-` for stdin
+        /// Item text as copied in game with Ctrl+C, or a listing's `itemText` from
+        /// `trade search --json`: a file, or `-` for stdin
         #[arg(long)]
         item: Option<String>,
         /// Only compare the item in this slot (e.g. "Ring 1"), not every slot it fits
@@ -128,7 +129,8 @@ enum Command {
     UniquesFor {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
         build: String,
-        /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"
+        /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"; a jewel socket as
+        /// "Jewel <node id>", or "jewel" for an empty allocated one
         #[arg(long)]
         slot: String,
         /// The most to spend: `5` (divines), `5div`, `300ex` or `20c`
@@ -232,8 +234,9 @@ enum TradeCommand {
         /// The jewels to search for in a jewel socket
         #[arg(long, value_enum, default_value_t = JewelType::Base)]
         jewel_type: JewelType,
-        /// A stat the item must have, as `stat=min`, `stat=min..max` or `stat=..max`,
-        /// e.g. "movement speed=25" (repeatable)
+        /// A stat the item must have, as `stat=min`, `stat=min..max`, `stat=..max` or
+        /// `stat` for any value, e.g. "movement speed=25" or a timeless jewel's
+        /// conqueror, "Tecrod" (repeatable)
         #[arg(long)]
         require: Vec<Require>,
         /// A stat the item must not have (repeatable)
@@ -442,7 +445,9 @@ fn main() -> Result<()> {
                 anyhow::bail!("the build and the item cannot both come from stdin");
             }
 
-            let item = item.map(|path| read_input(&path)).transpose()?;
+            let item = item
+                .map(|path| read_input(&path).map(item_text))
+                .transpose()?;
             let request = WhatIfRequest {
                 item,
                 slot,
@@ -624,7 +629,7 @@ fn main() -> Result<()> {
                 }
                 (None, Some(path)) => {
                     // Read before PoB starts, which changes the working directory.
-                    let text = read_input(&path)?;
+                    let text = item_text(read_input(&path)?);
                     let pob = Pob::start(&pob::ensure_installed()?)?;
                     (None, vec![pob.price_item(&text)?])
                 }
@@ -834,7 +839,7 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
 
                 if json {
                     return print_json(
-                        &serde_json::json!({ "league": market.league, "search": found }),
+                        &serde_json::json!({ "league": market.league, "url": found.url, "search": found }),
                     );
                 }
 
@@ -878,7 +883,7 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
 
             if json {
                 return print_build_json(
-                    &serde_json::json!({ "league": market.league, "search": found }),
+                    &serde_json::json!({ "league": market.league, "url": found.url, "search": found }),
                     loaded.character.as_ref(),
                 );
             }
@@ -902,8 +907,14 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             let client = trade::Client::new()?;
             let mut found = Vec::new();
             let mut skipped = Vec::new();
+            let started = Instant::now();
 
-            for slot in &slots {
+            for (done, slot) in slots.iter().enumerate() {
+                // The rate limits make a scan take minutes.
+                eprintln!(
+                    "{}",
+                    scan_progress(slot, done, slots.len(), started.elapsed())
+                );
                 // A slot PoB cannot search is skipped; a failing search stops the scan.
                 let target = Target::Weighted(JewelType::Base);
 
@@ -1049,12 +1060,18 @@ impl TradeMarket {
         })?;
         let ids: Vec<String> = result.result.iter().take(fetch).cloned().collect();
         let bodies = client.fetch(&result.id, &ids)?;
-        let listings = shop::rank_listings(
+        let mut listings = shop::rank_listings(
             pob.evaluate_listings(&slot, &bodies)?,
             &self.rates,
             self.budget,
             by,
         );
+        let urls = trade::listing_urls(&self.league, &bodies);
+
+        for listing in &mut listings {
+            listing.url = urls.get(&listing.listing.id).cloned();
+        }
+
         Ok(SlotSearch {
             url: trade::search_url(&self.league, &result.id),
             slot,
@@ -1080,7 +1097,7 @@ impl TradeMarket {
         let mut offers = if ids.is_empty() {
             Vec::new()
         } else {
-            price::offers(&client.fetch(&result.id, &ids)?, &self.rates)?
+            price::offers(&client.fetch(&result.id, &ids)?, &self.rates, &self.league)?
         };
         offers.retain(|o| match (self.budget, o.divines) {
             (Some(budget), Some(divines)) => divines <= budget,
@@ -1203,6 +1220,24 @@ fn resolve_stat(pob: &Pob, text: &str) -> Result<Vec<TradeStat>> {
         .collect())
 }
 
+/// Where a `trade scan` is: the slot it searches, and the time left judged by
+/// the slots done so far.
+fn scan_progress(slot: &str, done: usize, total: usize, elapsed: Duration) -> String {
+    let mut line = format!("Searching {slot}, slot {} of {total}", done + 1);
+
+    if done > 0 {
+        let left = elapsed.as_secs_f64() / done as f64 * (total - done) as f64;
+        let left = if left < 60.0 {
+            format!("{left:.0}s")
+        } else {
+            format!("{:.0} min", left / 60.0)
+        };
+        line.push_str(&format!(", about {left} left"));
+    }
+
+    line
+}
+
 fn rank_id(rank: Rank) -> &'static str {
     match rank {
         Rank::Balanced => "balanced",
@@ -1245,6 +1280,20 @@ fn read_input(path: &str) -> Result<String> {
     }
 
     fs::read_to_string(path).with_context(|| format!("cannot read {path}"))
+}
+
+/// Item text as given, or out of the JSON a script may hand over instead:
+/// `jq` without `-r` writes a listing's `itemText` as a JSON string, and a
+/// listing from `trade search --json` holds it as `itemText`.
+fn item_text(input: String) -> String {
+    match serde_json::from_str(input.trim()) {
+        Ok(serde_json::Value::String(text)) => text,
+        Ok(serde_json::Value::Object(listing)) => match listing.get("itemText") {
+            Some(serde_json::Value::String(text)) => text.clone(),
+            _ => input,
+        },
+        _ => input,
+    }
 }
 
 fn print_json(value: &impl Serialize) -> Result<()> {
@@ -1328,6 +1377,34 @@ mod tests {
         );
         assert!(from_ninja["snapshot"]["updatedMinutesAgo"].is_u64());
         assert_eq!(json(None), stats);
+    }
+
+    #[test]
+    fn reads_item_text_out_of_json() {
+        let text = "Rarity: Rare\nDemon Heart\nSolar Amulet\n{desecrated}+13 to Dexterity";
+        assert_eq!(item_text(text.into()), text);
+
+        // As `jq` without `-r` writes `itemText`, and a whole listing.
+        let quoted = serde_json::to_string(text).unwrap() + "\n";
+        assert_eq!(item_text(quoted), text);
+        let listing = serde_json::json!({ "id": "abc", "itemText": text }).to_string();
+        assert_eq!(item_text(listing), text);
+    }
+
+    #[test]
+    fn estimates_the_time_a_scan_has_left() {
+        assert_eq!(
+            scan_progress("Boots", 0, 10, Duration::ZERO),
+            "Searching Boots, slot 1 of 10"
+        );
+        assert_eq!(
+            scan_progress("Gloves", 2, 10, Duration::from_secs(60)),
+            "Searching Gloves, slot 3 of 10, about 4 min left"
+        );
+        assert_eq!(
+            scan_progress("Belt", 9, 10, Duration::from_secs(270)),
+            "Searching Belt, slot 10 of 10, about 30s left"
+        );
     }
 
     #[test]

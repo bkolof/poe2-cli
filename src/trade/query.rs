@@ -80,6 +80,8 @@ impl Range {
 }
 
 /// `--require "movement speed=25"`: a stat the item must have, within a range.
+/// Without one, as for a timeless jewel's conqueror (`--require "Tecrod"`),
+/// any value will do.
 #[derive(Debug, Clone)]
 pub struct Require {
     pub stat: String,
@@ -90,12 +92,13 @@ impl FromStr for Require {
     type Err = anyhow::Error;
 
     fn from_str(text: &str) -> Result<Self> {
-        let (stat, range) = text
-            .rsplit_once('=')
-            .with_context(|| format!("'{text}' is not `stat=minimum` or `stat=min..max`"))?;
+        let (stat, range) = match text.rsplit_once('=') {
+            Some((stat, range)) => (stat, range.parse()?),
+            None => (text, Range::default()),
+        };
         Ok(Self {
             stat: stat.trim().into(),
-            range: range.parse()?,
+            range,
         })
     }
 }
@@ -758,6 +761,11 @@ mod tests {
             ]);
         }
 
+        // A timeless jewel's conqueror is an option of its stat, in the id.
+        if text == "Tecrod" {
+            return Ok(vec![stat("explicit.stat_3418580811|27".into())]);
+        }
+
         Ok(vec![stat(format!("pseudo.{}", text.replace(' ', "_")))])
     }
 
@@ -820,6 +828,25 @@ mod tests {
         assert_eq!(
             "stat: life".parse::<Sort>().unwrap(),
             Sort::Stat("life".into())
+        );
+    }
+
+    #[test]
+    fn requires_a_stat_at_any_value() {
+        let require: Require = "Tecrod".parse().unwrap();
+        assert_eq!(require.stat, "Tecrod");
+        assert_eq!(require.range, Range::default());
+
+        let additions = Additions {
+            require: vec![require],
+            ..Default::default()
+        };
+        let search = additions.apply(POB_QUERY, weights(), resolve).unwrap();
+        assert_eq!(
+            search.query["query"]["stats"][1],
+            json!({ "type": "and", "value": {}, "filters": [
+                { "id": "explicit.stat_3418580811|27", "value": {} },
+            ] })
         );
     }
 
