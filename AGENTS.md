@@ -75,8 +75,9 @@ Facts checked against the live services; recheck them when something breaks.
   - "Query is too complex" depends on the stats and on how many weighted sums
     a query has, not on a filter count: one sum passed with 89 filters, three
     failed with 14. Searches retry with fewer of PoB's weights.
-  - Instant buyout listings carry a hideout token instead of a whisper.
-    Listings of offline sellers (status `any`) carry neither.
+  - Instant buyout listings carry a gold `fee` instead of a whisper, and
+    only when logged in a hideout token as well. In-person listings of
+    offline sellers (status `any`) carry no whisper.
   - The price filter converts currencies at the site's own rates, which
     differ from poe.ninja's; budgets are enforced again after fetching.
 - **poe.ninja.** Unique prices come from

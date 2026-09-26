@@ -368,7 +368,10 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
         account: Option<Account>,
         indexed: Option<String>,
         whisper: Option<String>,
-        /// Instant buyout listings carry one instead of a whisper.
+        /// Instant buyout listings carry the gold fee instead of a whisper,
+        /// with or without a login.
+        fee: Option<f64>,
+        /// Only logged in do instant buyout listings carry this too.
         hideout_token: Option<String>,
     }
 
@@ -415,7 +418,8 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
                 seller: entry.listing.account.map(|a| a.name),
                 indexed: entry.listing.indexed,
                 whisper: entry.listing.whisper,
-                instant_buyout: entry.listing.hideout_token.is_some(),
+                instant_buyout: entry.listing.fee.is_some()
+                    || entry.listing.hideout_token.is_some(),
             });
         }
     }
@@ -761,7 +765,14 @@ mod tests {
                 },
                 "item": { "name": "", "typeLine": "Quickslip Shoes" }
             },
-            listing(30.0, "exalted"),
+            {
+                "listing": {
+                    "price": { "amount": 30.0, "currency": "exalted" },
+                    "account": { "name": "x", "online": null },
+                    "fee": 12297,
+                },
+                "item": { "name": "", "typeLine": "Quickslip Shoes" }
+            },
             listing(5.0, "unknown"),
             { "listing": { "price": null }, "item": { "typeLine": "Quickslip Shoes" } },
         ] })
@@ -773,6 +784,8 @@ mod tests {
         assert!(offers[0].instant_buyout && offers[0].whisper.is_none());
         assert!(!offers[1].instant_buyout);
         assert!(offers[1].whisper.as_ref().unwrap().starts_with("@x Hi"));
+        // Without a login, instant buyout shows only as the gold fee.
+        assert!(offers[2].instant_buyout && offers[2].whisper.is_none());
         assert_eq!(estimate(&offers), Some(0.2));
         assert_eq!(estimate(&[]), None);
 
