@@ -427,13 +427,15 @@ function poe2.whatIf(request)
 	local useOther = request.slot or otherWeapon ~= 0
 
 	if useOther and #slots[otherSet] > 0 then
+		-- Skills that both sets can use follow the Items tab's active set, so
+		-- switching it compares the other set. The build is not recalculated
+		-- after the switch: PoB would then bind every skill the other set's
+		-- current weapons cannot use to this set, and they would stay bound.
 		itemSet.useSecondWeaponSet = otherSet == 2
-		recalculate()
 		local ok, err = pcall(function()
-			compareIn(slots[otherSet], build.calcsTab:GetMiscCalculator())
+			compareIn(slots[otherSet], calcFunc, calcFunc({}))
 		end)
 		itemSet.useSecondWeaponSet = activeSet == 2
-		recalculate()
 
 		if not ok then
 			error(err, 0)

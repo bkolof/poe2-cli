@@ -222,14 +222,25 @@ fn analyses_a_build() {
         ["Charm 1", "Charm 2"]
     );
 
-    // The swap set is empty, so it is compared only when asked for, and the
-    // build keeps its active set afterwards.
+    // The swap set is empty, so it is compared only when asked for, with it
+    // active: the staff is then its only weapon. The build keeps its active
+    // set afterwards.
     let dps = || pob.output().unwrap()["TotalDPS"].as_f64().unwrap();
     let before = dps();
     assert_eq!(item_slots(STAFF, None, &[]).unwrap(), ["Weapon 1"]);
-    assert_eq!(
-        item_slots(STAFF, Some("Weapon 1 Swap"), &[]).unwrap(),
-        ["Weapon 1 Swap"]
+    let swap = pob
+        .what_if(&WhatIfRequest {
+            item: Some(STAFF.into()),
+            slot: Some("Weapon 1 Swap".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(swap.results[0].slot.as_deref(), Some("Weapon 1 Swap"));
+    assert!(
+        swap.results[0]
+            .changes
+            .iter()
+            .any(|c| c.stat == "TotalDPS" && c.better)
     );
     assert_eq!(dps(), before);
 
