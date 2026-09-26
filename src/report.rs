@@ -936,15 +936,25 @@ pub fn item_search(found: &ItemSearch, league: &str, rates: &Rates) {
 
     if found.offers.is_empty() {
         println!("{total} listings match.");
-    } else {
+    } else if found.search.by_price() {
         println!("{total} listings match. The cheapest:\n");
+    } else {
+        println!(
+            "{total} listings match. The first by {}:\n",
+            found.search.sort
+        );
     }
 
     for offer in &found.offers {
         let listed = offer.indexed.as_deref().map_or(String::new(), |i| {
             format!(", listed {}", i.split('T').next().unwrap_or(i))
         });
-        println!("{:>10}  {}{listed}", offer_price(offer, rates), offer.name);
+        let sum = offer.sum.map_or(String::new(), |s| format!(", sum {s}"));
+        println!(
+            "{:>10}  {}{listed}{sum}",
+            offer_price(offer, rates),
+            offer.name
+        );
 
         if !offer.properties.is_empty() {
             let properties: Vec<String> = offer

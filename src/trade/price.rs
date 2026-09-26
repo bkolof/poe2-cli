@@ -501,13 +501,16 @@ pub struct Offer {
     /// of its implicit.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mods: Vec<String>,
+    /// The listing's value for a search's first weighted sum, which the site
+    /// sorts by with `--sort sum:1`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sum: Option<f64>,
 }
 
 /// One of a listing's properties, such as "Revives Available" and "0".
 #[derive(Debug, Serialize)]
 pub struct Property {
     pub name: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub value: String,
 }
 
@@ -522,7 +525,8 @@ const MOD_KINDS: &[&str] = &[
     "craftedMods",
 ];
 
-/// A listing's properties and mod lines, without the site's markup.
+/// A listing's properties and mod lines, without the site's markup. A
+/// property without a value only names the item's class ("Tablet").
 fn properties_and_mods(item: &Value) -> (Vec<Property>, Vec<String>) {
     let properties = item["properties"]
         .as_array()
@@ -537,7 +541,7 @@ fn properties_and_mods(item: &Value) -> (Vec<Property>, Vec<String>) {
                 .filter_map(|v| v[0].as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
-            Some(Property { name, value })
+            (!value.is_empty()).then_some(Property { name, value })
         })
         .collect();
     let mods = MOD_KINDS
@@ -549,6 +553,14 @@ fn properties_and_mods(item: &Value) -> (Vec<Property>, Vec<String>) {
         .filter(|line| !line.is_empty())
         .collect();
     (properties, mods)
+}
+
+/// The first weighted sum of a weighted search, which the site adds to each
+/// listing as the pseudo mod "Sum: N".
+fn weighted_sum(item: &Value) -> Option<f64> {
+    let first = &item["pseudoMods"][0];
+    let text = first.as_str().or_else(|| first["description"].as_str())?;
+    text.strip_prefix("Sum: ")?.trim().parse().ok()
 }
 
 /// The site's `[Tag|Text]` and `[Text]` markup as its Text.
@@ -635,7 +647,8 @@ pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offe
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ");
-            let (properties, mods) = properties_and_mods(&Value::Object(entry.item.rest));
+            let item = Value::Object(entry.item.rest);
+            let (properties, mods) = properties_and_mods(&item);
             offers.push(Offer {
                 name,
                 divines: rates.to_divines(price.amount, &price.currency),
@@ -651,6 +664,7 @@ pub fn offers(bodies: &[String], rates: &Rates, league: &str) -> Result<Vec<Offe
                 item_text: None,
                 properties,
                 mods,
+                sum: weighted_sum(&item),
             });
         }
     }
@@ -1227,6 +1241,7 @@ mod tests {
             item_text: None,
             properties: Vec::new(),
             mods: Vec::new(),
+            sum: None,
         }
     }
 
@@ -1320,6 +1335,7 @@ mod tests {
                     "properties": [{ "name": "Tablet", "values": [] }],
                     "implicitMods": [{ "description": "Adds [ContainsAbyss|Abysses] to a Map \n10 uses remaining" }],
                     "explicitMods": ["Monsters have 10% increased [MonsterEffectiveness|Effectiveness]"],
+                    "pseudoMods": ["Sum: 16"],
                 }
             },
         ] })
@@ -1341,8 +1357,11 @@ mod tests {
                 "Players have 39% less Recovery Rate of Life and Energy Shield"
             ]
         );
+        assert_eq!(waystone.sum, None);
+        // The class name alone is no property; the sum is a weighted search's.
         let tablet = &offers[1];
-        assert_eq!(tablet.properties[0].value, "");
+        assert!(tablet.properties.is_empty());
+        assert_eq!(tablet.sum, Some(16.0));
         assert_eq!(
             tablet.mods,
             [

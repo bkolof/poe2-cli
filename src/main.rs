@@ -1547,10 +1547,14 @@ impl TradeMarket {
             (Some(_), None) => false,
             (None, _) => true,
         });
-        offers.sort_by(|a, b| {
-            let price = |o: &price::Offer| o.divines.unwrap_or(f64::INFINITY);
-            price(a).total_cmp(&price(b))
-        });
+        // Sorted by a sum or a stat, the site's order is the one asked for.
+        if search.by_price() {
+            offers.sort_by(|a, b| {
+                let price = |o: &price::Offer| o.divines.unwrap_or(f64::INFINITY);
+                price(a).total_cmp(&price(b))
+            });
+        }
+
         Ok(ItemSearch {
             url: trade::search_url(&self.league, &result.id),
             total: result.total(),

@@ -396,6 +396,24 @@ Set the build's config first (Rage, charges; the header names what is unset).
   `trade search BUILD --filter category=map.waystone --filter map_tier=15 --exclude explicit.stat_3376488707`.
   Running `map` on a few waystones collects the build's dangerous mods.
 
+Tablets (and waystones' rewards) are ranked by the user's own priorities:
+PoB cannot value map rewards, so there are no built-in weights. Ask what the
+user farms, then weigh those stats in a `--sum` and sort by it (a weighted sum
+needs the trade login):
+
+```sh
+poe2 trade search BUILD --base "Abyss Tablet" \
+  --sum "Abyss Pits=3, additional Rogue Exile=2, additional Abyss=2, Rarity of Items found in Map=1" \
+  --sort sum:1 [--require "uses remaining=5"] [--budget 1]
+```
+
+The sum is each stat's value times its weight, and a stat without a number
+("Abyss Pits in Map are twice as likely to have Rewards") counts as 1, so
+"12% increased Rarity" weighted 1 outweighs it at 3: scale the weights to
+the numbers. The output lists the listings in the order of the sum, each with
+its sum, mods and price. A tablet's uses are a pseudo stat,
+`--require "uses remaining=5"`.
+
 ## Buying
 
 Budgets are in divines unless marked: `5`, `5div`, `300ex`, `20c`. Prices come
@@ -480,7 +498,7 @@ repeatable; a stat is a text to find it by or a trade id from `trade stats`):
 | `--count "2: stat, stat, stat"` | at least that many of the stats |
 | `--sum "[min:] stat=weight, ..."` | an extra weighted sum, e.g. `"60: fire resistance=1, cold resistance=1, lightning resistance=1"` |
 | `--filter name=value` | an item filter: `ilvl`, `quality`, `es`, `ar`, `ev`, `spirit`, `rune_sockets`, `dps`, `pdps`, `edps`, `aps`, `crit`, `block`, `lvl`, `str`/`dex`/`int` (ranges like `80`, `80..`, `..82`); `rarity` (`rare`, `unique`, `any`, ...), `corrupted`, `fractured_item`, `desecrated`, `sanctified`, `mirrored`, ... (`true`/`false`); `indexed` (`1day`, `1week`, ...); `account`; `collapse=true`; `category` (`map.waystone`, `map.tablet`, ...); waystones: `map_tier`, `map_revives`, `map_packsize`, `map_iir` (item rarity), `map_rare_monsters` (monster rarity), `map_magic_monsters` (monster effectiveness), `map_bonus` (waystone drop chance), `map_gold`, `map_experience` |
-| `--sort pob\|price\|sum:N\|stat:TEXT` | which listings come first, and so get calculated |
+| `--sort pob\|price\|sum:N\|stat:TEXT` | which listings come first, and so get calculated; without `--slot`, the order shown (`sum:N` and `stat:TEXT` also work there) |
 | `--min-weight N` | the minimum for PoB's sum; the output shows PoB's default |
 | `--query FILE` | raw trade query JSON merged in last |
 | `--show-query` | print the query without searching (needs no login) |

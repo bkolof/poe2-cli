@@ -115,7 +115,7 @@ pub struct ItemSearch {
     pub total: Option<Total>,
     #[serde(flatten)]
     pub search: Search,
-    /// Cheapest first, at poe.ninja's rates.
+    /// Cheapest first at poe.ninja's rates, unless sorted by a sum or a stat.
     pub offers: Vec<Offer>,
     pub ninja: Option<NinjaPrice>,
 }

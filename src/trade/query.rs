@@ -628,6 +628,11 @@ impl Additions {
 }
 
 impl Search {
+    /// Whether the site returns the cheapest listings first.
+    pub fn by_price(&self) -> bool {
+        self.query["sort"].get("price").is_some()
+    }
+
     /// Keep only PoB's `keep` most important weights.
     pub fn keep_weights(&mut self, keep: usize) {
         self.dropped_weights += self.weights.len().saturating_sub(keep);
@@ -1028,6 +1033,7 @@ mod tests {
         );
         assert_eq!(search.query["sort"], json!({ "price": "asc" }));
         assert_eq!(search.min_weight, None);
+        assert!(search.by_price());
 
         let by_sum = Additions {
             sort: Some(Sort::Sum(1)),
@@ -1035,6 +1041,8 @@ mod tests {
         };
         let search = by_sum.apply(&query, Vec::new(), resolve).unwrap();
         assert_eq!(search.query["sort"], json!({ "statgroup.0": "desc" }));
+        // Listings then stay in the order of the sum.
+        assert!(!search.by_price());
 
         let by_pob = Additions {
             sort: Some(Sort::Pob),

@@ -126,6 +126,7 @@ poe2 trade search BUILD --slot Boots --name "Atziri's Step"    # a unique, calcu
 poe2 trade search BUILD --slot jewel --jewel-type radius       # jewels for a socket
 poe2 trade search --name "Oisín's Oath" --status securable     # a gem, rune or unique, no build needed
 poe2 trade search --filter category=map.waystone --filter map_tier=15 --exclude "maximum player resistances"
+poe2 trade search BUILD --base "Abyss Tablet" --sum "additional Abyss=2, Rarity of Items found in Map=1" --sort sum:1
 poe2 trade scan BUILD --budget 5          # the best upgrade in every gear slot
 poe2 trade stats "fire resistance"        # trade site stats, for --require and friends
 poe2 trade search --name "Undying Hate" --require "Tecrod"    # a timeless jewel by conqueror
