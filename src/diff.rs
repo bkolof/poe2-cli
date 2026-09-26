@@ -199,7 +199,9 @@ fn passive_changes(
     }
 }
 
-/// Each active skill gem with its highest level.
+/// Each active skill gem with its highest level. Skills the passive tree
+/// grants are left out: they come and go with their passives, which the
+/// passive changes list.
 fn skill_levels(description: &Description) -> BTreeMap<&str, Option<u32>> {
     let mut levels: BTreeMap<&str, Option<u32>> = BTreeMap::new();
 
@@ -207,7 +209,7 @@ fn skill_levels(description: &Description) -> BTreeMap<&str, Option<u32>> {
         .skills
         .iter()
         .flat_map(|g| &g.gems)
-        .filter(|g| !g.support)
+        .filter(|g| !g.support && !g.granted)
     {
         let level = levels.entry(&gem.name).or_default();
         *level = (*level).max(gem.level);
@@ -490,6 +492,7 @@ mod tests {
             name: name.into(),
             level,
             support,
+            granted: false,
         }
     }
 
@@ -672,6 +675,30 @@ mod tests {
         assert_eq!(supports[0].with, ["Hollow Form"]);
         assert_eq!(supports[0].added, ["Blindside"]);
         assert_eq!(supports[0].removed, ["Pinpoint Critical", "Rage III"]);
+    }
+
+    #[test]
+    fn pairs_skills_the_tree_grants() {
+        let granted = |gems: &[(&str, bool)]| {
+            let mut group = group(Some(1), gems);
+            group.gems[0].granted = true;
+            group
+        };
+        let from = with_skills(vec![
+            granted(&[("Hollow Focus", false), ("Blind II", true)]),
+            granted(&[("Hollow Resonance", false)]),
+        ]);
+        let guide = with_skills(vec![
+            granted(&[("Hollow Focus", false), ("Maim", true)]),
+            granted(&[("Hollow Form", false), ("Blindside", true)]),
+        ]);
+
+        let diff = Diff::new(&from, &guide);
+        assert!(diff.skills.added.is_empty() && diff.skills.removed.is_empty());
+        assert_eq!(diff.skills.supports.len(), 1);
+        assert_eq!(diff.skills.supports[0].skill, "Hollow Focus");
+        assert_eq!(diff.skills.supports[0].added, ["Maim"]);
+        assert_eq!(diff.skills.supports[0].removed, ["Blind II"]);
     }
 
     #[test]

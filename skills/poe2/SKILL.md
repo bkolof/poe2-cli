@@ -322,6 +322,9 @@ lacks, `-` the reverse.
   socketed it in a meta gem. A group headed "(the other group also has
   Hollow Form)" is paired with a group of OTHER that has more active skills,
   such as the meta gem the skill sits in there.
+- Skills the passive tree grants (an ascendancy's Hollow Focus) are not
+  listed as added or removed: their passives are. Their supports are
+  compared like any group's.
 
 - "Follow this guide", "what am I missing": the user's character is BUILD,
   the guide is OTHER.

@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 use poe2::diff::Diff;
 use poe2::mobalytics::Guide;
-use poe2::pob::model::{RunesRequest, SlotItem, SlotMod, TradeQueryRequest, WhatIfRequest};
+use poe2::pob::model::{
+    GuideGem, GuideGroup, GuideVariant, RunesRequest, SlotItem, SlotMod, TradeQueryRequest,
+    WhatIfRequest,
+};
 use poe2::pob::{self, Pob};
 use poe2::trade::price;
 
@@ -1458,6 +1461,45 @@ fn compares_builds_and_guides() {
     assert_eq!(item("Jewel 61419").base.as_deref(), Some("Sapphire"));
     assert!(item("Jewel 61419").mods[0].ends_with("increased Spell Damage"));
     assert_eq!(item("Jewel 7960").name, "Undying Hate");
+
+    // The build's Hollow Focus comes from its ascendancy, and PoB merges the
+    // supports the build gives it into the group the passive grants.
+    let focus: Vec<_> = full
+        .skills
+        .iter()
+        .filter(|g| g.gems.iter().any(|gem| gem.name == "Hollow Focus"))
+        .collect();
+    assert_eq!(focus.len(), 1);
+    assert!(
+        focus[0]
+            .gems
+            .iter()
+            .any(|g| g.name == "Hollow Focus" && g.granted)
+    );
+    assert!(focus[0].gems.iter().any(|g| g.name == "Magnified Area II"));
+
+    let gem = |id: &str| GuideGem {
+        id: id.into(),
+        level: None,
+    };
+    let guide = pob
+        .describe_guide(&GuideVariant {
+            skills: vec![GuideGroup {
+                gems: vec![gem("hollowfocusplayer"), gem("supportmaimplayer")],
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(guide.skills[0].gems[0].granted);
+    let diff = Diff::new(&full, &guide);
+    assert!(!diff.skills.added.iter().any(|s| s == "Hollow Focus"));
+    let focus = diff
+        .skills
+        .supports
+        .iter()
+        .find(|c| c.skill == "Hollow Focus")
+        .unwrap();
+    assert_eq!(focus.added, ["Maim"]);
 }
 
 /// `<PlayerStat stat="Life" value="1754"/>` entries from the build XML.

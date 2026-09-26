@@ -3488,17 +3488,22 @@ function poe2.describe()
 	sortPassives(passives)
 	local skills = {}
 
-	-- Skills from the tree, items and weapons' default attacks come with what
-	-- grants them; only gems are the build's choice.
+	-- Skills from items and weapons' default attacks come with what grants
+	-- them; only gems are the build's choice. A skill from the tree is
+	-- compared for the supports in its group, which PoB merges into the group
+	-- it grants.
 	for index, group in ipairs(build.skillsTab.socketGroupList) do
 		local gems = {}
+		local chosen = not group.source or group.source:match("^Tree:")
 
-		for _, gem in ipairs(not group.source and group.gemList or {}) do
+		for _, gem in ipairs(chosen and group.gemList or {}) do
 			if gem.gemData then
+				local grantedEffect = gem.gemData.grantedEffect
 				table.insert(gems, {
 					name = gem.gemData.name,
 					level = gem.level,
-					support = gem.gemData.grantedEffect.support or false,
+					support = grantedEffect.support or false,
+					granted = gem.fromTree or grantedEffect.fromTree or false,
 				})
 			end
 		end
@@ -3672,7 +3677,12 @@ function poe2.describeGuide(guide)
 			local gem = findGemBySkillId(entry.id)
 
 			if gem then
-				table.insert(gems, { name = gem.name, level = entry.level, support = gem.grantedEffect.support or false })
+				table.insert(gems, {
+					name = gem.name,
+					level = entry.level,
+					support = gem.grantedEffect.support or false,
+					granted = gem.grantedEffect.fromTree or false,
+				})
 			else
 				table.insert(unresolved, "gem " .. entry.id)
 			end

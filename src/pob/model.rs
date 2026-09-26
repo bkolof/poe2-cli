@@ -967,6 +967,9 @@ pub struct DescribedGem {
     pub name: String,
     pub level: Option<u32>,
     pub support: bool,
+    /// Granted by a passive, such as an ascendancy's skill.
+    #[serde(default)]
+    pub granted: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
