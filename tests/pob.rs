@@ -359,6 +359,11 @@ fn searches_game_data_and_build_sites() {
     let uniques = pob.search_uniques("Atziri's Acuity").unwrap();
     assert!(!uniques[0].text.contains("{variant"));
 
+    // Only the current version's lines, without the list of versions.
+    let flask = pob.search_uniques("Olroth's Resolve").unwrap();
+    assert!(flask[0].text.contains("Runic Ward"));
+    assert!(!flask[0].text.contains("Version") && !flask[0].text.contains("Instant Recovery"));
+
     assert_eq!(
         pob.build_site_url("https://pobb.in/abc123")
             .unwrap()

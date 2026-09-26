@@ -702,28 +702,43 @@ function poe2.searchGems(query)
 	return gems
 end
 
--- A unique's text as the current game version has it: PoB keeps the lines of
--- older versions behind {variant:n} markers, and the last variant is current.
-local function currentVariantText(raw)
-	local variants = 0
+-- The ids in a line's {variant:1,2} style marker, as PoB's item parser keeps them.
+local function markerIds(line, marker)
+	local spec = line:match("{" .. marker .. ":([^}]*)}")
 
-	for _ in raw:gmatch("\nVariant: ") do
-		variants = variants + 1
+	if not spec then
+		return nil
 	end
 
+	local ids = {}
+
+	for id in spec:gmatch("%d+") do
+		ids[tonumber(id)] = true
+	end
+
+	return ids
+end
+
+-- A unique's text as PoB shows it by default: the current game version, with
+-- PoB's default choice of variants. PoB keeps the lines of older versions and
+-- of other variants behind {version}, {variant}, {group} and {base} markers,
+-- and decides which apply itself.
+local function currentVariantText(raw)
+	local item = new("Item"):Item(raw)
 	local lines = {}
 
 	for line in raw:gmatch("[^\n]+") do
-		local variantList = line:match("{variant:([%d,]+)}")
-		local current = not variantList or variants == 0
+		local markers = {
+			variantList = markerIds(line, "variant"),
+			versionList = markerIds(line, "version"),
+			variantGroupList = markerIds(line, "group"),
+			baseVariantList = markerIds(line, "base"),
+		}
+		-- Lines such as "Version: Pre 0.5.0" and "Selected Alt Variant: 5"
+		-- list the choices; they are not part of the item.
+		local choice = line:match("^[%a ]*Variants?[%a ]*:") or line:match("^[%a ]*Version:")
 
-		if variantList and not current then
-			for variant in variantList:gmatch("%d+") do
-				current = current or tonumber(variant) == variants
-			end
-		end
-
-		if current and not line:match("^Variant: ") and not line:match("^Selected Variant: ") then
+		if not choice and item:CheckModLineVariant(markers) then
 			table.insert(lines, (line:gsub("{[^}]*}", "")))
 		end
 	end
