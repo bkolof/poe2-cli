@@ -411,8 +411,10 @@ The sum is each stat's value times its weight, and a stat without a number
 ("Abyss Pits in Map are twice as likely to have Rewards") counts as 1, so
 "12% increased Rarity" weighted 1 outweighs it at 3: scale the weights to
 the numbers. The output lists the listings in the order of the sum, each with
-its sum, mods and price. A tablet's uses are a pseudo stat,
-`--require "uses remaining=5"`.
+its sum, mods and price, and those with the same sum cheapest first. The site
+orders ties as it likes, so only the fetched listings (`--fetch`, default 30)
+are put in order: with many ties, fetch more or set a `--budget`. A tablet's
+uses are a pseudo stat, `--require "uses remaining=5"`.
 
 ## Buying
 

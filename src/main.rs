@@ -1553,6 +1553,8 @@ impl TradeMarket {
                 let price = |o: &price::Offer| o.divines.unwrap_or(f64::INFINITY);
                 price(a).total_cmp(&price(b))
             });
+        } else {
+            price::cheapest_among_ties(&mut offers);
         }
 
         Ok(ItemSearch {

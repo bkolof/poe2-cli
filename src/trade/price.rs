@@ -688,6 +688,19 @@ pub struct Estimate {
     pub rough: Vec<String>,
 }
 
+/// Listings the site sorted by a weighted sum, with those that tie on it
+/// cheapest first. The site takes one sort key only (a second, `price`, is an
+/// "Invalid sort key"), so ties come in its own order, and only the fetched
+/// listings can be put right.
+pub fn cheapest_among_ties(offers: &mut [Offer]) {
+    for tied in offers.chunk_by_mut(|a, b| a.sum.is_some() && a.sum == b.sum) {
+        tied.sort_by(|a, b| {
+            let price = |o: &Offer| o.divines.unwrap_or(f64::INFINITY);
+            price(a).total_cmp(&price(b))
+        });
+    }
+}
+
 /// Whether a listing is an in-person one listed weeks ago.
 pub fn is_stale(offer: &Offer, today: i64) -> bool {
     !offer.instant_buyout
@@ -1368,6 +1381,39 @@ mod tests {
                 "Adds Abysses to a Map",
                 "10 uses remaining",
                 "Monsters have 10% increased Effectiveness"
+            ]
+        );
+    }
+
+    #[test]
+    fn puts_the_cheapest_first_among_ties() {
+        let listed = |divines: f64, sum: Option<f64>| Offer {
+            sum,
+            ..offer(divines, false, "2026-09-25T00:00:00Z")
+        };
+        // In the site's order of the sum, ties in its own order.
+        let mut offers = vec![
+            listed(1.3, Some(6.0)),
+            listed(0.8, Some(6.0)),
+            listed(5.0, Some(4.0)),
+            listed(0.1, Some(4.0)),
+            listed(2.0, Some(3.0)),
+            listed(9.0, None),
+            listed(1.0, None),
+        ];
+        cheapest_among_ties(&mut offers);
+        let order: Vec<(f64, Option<f64>)> = offers.iter().map(|o| (o.amount, o.sum)).collect();
+        assert_eq!(
+            order,
+            [
+                (0.8, Some(6.0)),
+                (1.3, Some(6.0)),
+                (0.1, Some(4.0)),
+                (5.0, Some(4.0)),
+                (2.0, Some(3.0)),
+                // Without a sum, nothing ties: the site's order stays.
+                (9.0, None),
+                (1.0, None),
             ]
         );
     }
