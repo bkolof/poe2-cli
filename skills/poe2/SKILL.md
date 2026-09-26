@@ -179,8 +179,9 @@ runes, craft, trade search and scan, report, export, ...).
   and the current augments (it says how many), so check other combinations
   with `whatif --rune`. Augments past a limit PoB counts over the whole
   character (most soul cores are limited to one) and those above the
-  character's level are left out and counted; socket-bound ones stay. The
-  price is poe.ninja's Currency Exchange price of the augments to buy; "no
+  character's level are left out and counted; socket-bound ones stay (they
+  count as sockets). How many sockets an Artificer's Orb can still add is
+  not in PoB's data, so it is not shown. The price is poe.ninja's Currency Exchange price of the augments to buy; "no
   price" includes the "Legacy of" runes, made from uniques and sold on the
   trade site (`trade search --name`). Each slot is ranked with the rest of
   the gear as it is, so picks for two slots can pass a limit together (every

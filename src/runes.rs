@@ -119,25 +119,9 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
 
     for priced in slots {
         let slot = &priced.slot;
-        let limit = slot
-            .socket_limit
-            .filter(|limit| *limit > slot.sockets)
-            .map(|limit| format!(" (up to {limit} with Artificer's Orbs)"))
-            .unwrap_or_default();
-        println!(
-            "\n{}: {}, {} socket{}{limit}: {}",
-            slot.slot,
-            slot.item,
-            slot.sockets,
-            if slot.sockets == 1 { "" } else { "s" },
-            slot.current.join(", ")
-        );
+        println!("\n{}", slot_line(slot));
 
-        if !slot.fixed.is_empty() {
-            println!("  Socket-bound, left alone: {}", slot.fixed.join(", "));
-        }
-
-        if slot.sockets == 0 {
+        if slot.current.is_empty() {
             println!("  No socket to change.");
             continue;
         }
@@ -180,7 +164,8 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
         if !priced.sets.is_empty() {
             println!(
                 "  In {} sockets, sets of {} augments (the best singles and the current ones):",
-                slot.sockets, slot.pool
+                slot.current.len(),
+                slot.pool
             );
 
             for choice in &priced.sets {
@@ -188,6 +173,32 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
             }
         }
     }
+}
+
+/// "Boots: Ghoul Pace, Daggerfoot Shoes, 1 socket, socket-bound: Uhtred's
+/// Sidereus", with the augments that can change after the count.
+fn slot_line(slot: &RuneSlot) -> String {
+    let mut line = format!(
+        "{}: {}, {} socket{}",
+        slot.slot,
+        slot.item,
+        slot.sockets,
+        if slot.sockets == 1 { "" } else { "s" }
+    );
+
+    if !slot.current.is_empty() {
+        line.push_str(&format!(": {}", slot.current.join(", ")));
+    }
+
+    if !slot.fixed.is_empty() {
+        let separator = if slot.current.is_empty() { "," } else { ";" };
+        line.push_str(&format!(
+            "{separator} socket-bound: {}",
+            slot.fixed.join(", ")
+        ));
+    }
+
+    line
 }
 
 fn print_choice(choice: &PricedChoice, names: &str, note: &str, rates: &Rates, by: Rank) {
@@ -221,7 +232,7 @@ fn print_choice(choice: &PricedChoice, names: &str, note: &str, rates: &Rates, b
 
 #[cfg(test)]
 mod tests {
-    use poe2::pob::model::Impact;
+    use poe2::pob::model::{Impact, RuneSkips};
 
     use super::*;
 
@@ -254,6 +265,38 @@ mod tests {
         assert_eq!(
             cost(&choice(&["Iron Rune", "Unpriced"]), &current, &prices),
             None
+        );
+    }
+
+    #[test]
+    fn counts_socket_bound_augments_as_sockets() {
+        let slot = |sockets, current: &[&str], fixed: &[&str]| RuneSlot {
+            slot: "Boots".into(),
+            item: "Ghoul Pace, Daggerfoot Shoes".into(),
+            sockets,
+            current: current.iter().map(|r| r.to_string()).collect(),
+            fixed: fixed.iter().map(|r| r.to_string()).collect(),
+            tried: 0,
+            skipped: RuneSkips {
+                over_limit: 0,
+                level: 0,
+            },
+            singles: Vec::new(),
+            sets: Vec::new(),
+            pool: 0,
+        };
+
+        assert_eq!(
+            slot_line(&slot(1, &[], &["Uhtred's Sidereus"])),
+            "Boots: Ghoul Pace, Daggerfoot Shoes, 1 socket, socket-bound: Uhtred's Sidereus"
+        );
+        assert_eq!(
+            slot_line(&slot(2, &["Iron Rune"], &["Uhtred's Sidereus"])),
+            "Boots: Ghoul Pace, Daggerfoot Shoes, 2 sockets: Iron Rune; socket-bound: Uhtred's Sidereus"
+        );
+        assert_eq!(
+            slot_line(&slot(0, &[], &[])),
+            "Boots: Ghoul Pace, Daggerfoot Shoes, 0 sockets"
         );
     }
 }

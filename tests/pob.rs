@@ -884,6 +884,25 @@ fn ranks_runes_for_each_socket() {
             .all(|w| w[0].impact.dps_percent >= w[1].impact.dps_percent)
     );
 
+    // A socket-bound augment is a socket, but not one to change.
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap().replacen(
+        "Rune: Greater Body Rune",
+        "Rune: Uhtred&apos;s Sidereus",
+        1,
+    );
+    pob.load(&xml).unwrap();
+    let boots = pob
+        .runes(&RunesRequest {
+            slot: Some("Boots".into()),
+            by: "dps".into(),
+        })
+        .unwrap()
+        .slots
+        .remove(0);
+    assert_eq!(boots.sockets, 1);
+    assert_eq!(boots.fixed, ["Uhtred's Sidereus"]);
+    assert!(boots.current.is_empty() && boots.singles.is_empty());
+
     assert_eq!(
         pob.runes(&RunesRequest {
             slot: Some("Amulet".into()),

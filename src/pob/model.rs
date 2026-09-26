@@ -722,10 +722,10 @@ pub struct Runes {
 pub struct RuneSlot {
     pub slot: String,
     pub item: String,
-    /// The sockets whose augment can change.
+    /// Every socket the item has, socket-bound ones too. The most an
+    /// Artificer's Orb can reach is not in PoB's data: its bases' socket
+    /// limit is the item editor's, above what the game allows.
     pub sockets: u32,
-    /// The most sockets the base can have; absent for a tattoo slot.
-    pub socket_limit: Option<u32>,
     /// What the changeable sockets hold, "None" when empty.
     #[serde(default)]
     pub current: Vec<String>,

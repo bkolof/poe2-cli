@@ -784,8 +784,8 @@ local function socketAugments(slotName, runeNames)
 	local sockets = item.itemSocketCount or 0
 
 	if #runeNames > sockets then
-		error(string.format("%s in %s has %d socket%s; an Artificer's Orb adds one, up to %d",
-			item.name, name, sockets, sockets == 1 and "" or "s", item.base.socketLimit or 0), 0)
+		error(string.format("%s in %s has %d socket%s; an Artificer's Orb adds one",
+			item.name, name, sockets, sockets == 1 and "" or "s"), 0)
 	end
 
 	local copy = new("Item"):Item(item:BuildRaw())
@@ -1715,8 +1715,7 @@ function poe2.runes(request)
 			table.insert(slots, {
 				slot = slotName,
 				item = item.name,
-				sockets = #open,
-				socketLimit = item.base.socketLimit,
+				sockets = item.itemSocketCount or 0,
 				current = #augments > 0 and augments or nil,
 				fixed = #fixed > 0 and fixed or nil,
 				tried = #open > 0 and #candidates or 0,
