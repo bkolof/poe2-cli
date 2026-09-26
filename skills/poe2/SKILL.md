@@ -457,9 +457,11 @@ from poe.ninja, for the character's league.
   options still apply. `--filter category=map.waystone` (or `map.tablet`,
   `jewel`, ...: the site's category ids) searches a whole category without a
   name or base. Each listing shows its properties (a waystone's revives,
-  item and monster rarity, pack size; stack size, quality) and its mod
-  lines, a tablet's uses among them; `--json` has them as `properties` and
-  `mods`, and items with a rarity have `itemText` for `whatif` and `map`.
+  item and monster rarity, pack size; stack size, quality; a flask's or
+  charm's recovery, duration and charges) and its mod lines, a tablet's uses
+  among them; `--json` has them as `properties` (a `name` and `value`, or
+  only a `name` such as "Lasts 1 Second" when the values are in the text)
+  and `mods`, and items with a rarity have `itemText` for `whatif` and `map`.
 - `--status` picks the listings: `securable` is instant buyout only (bought
   on the site, even from offline sellers), `available` (the default) adds
   sellers who are online and trade in person, `online` is only those, and

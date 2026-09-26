@@ -507,10 +507,12 @@ pub struct Offer {
     pub sum: Option<f64>,
 }
 
-/// One of a listing's properties, such as "Revives Available" and "0".
+/// One of a listing's properties, such as "Revives Available" and "0", or a
+/// sentence with its values in it ("Lasts 1 Second") and no value of its own.
 #[derive(Debug, Serialize)]
 pub struct Property {
     pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub value: String,
 }
 
@@ -533,15 +535,34 @@ fn properties_and_mods(item: &Value) -> (Vec<Property>, Vec<String>) {
         .into_iter()
         .flatten()
         .filter_map(|p| {
-            let name = strip_markup(p["name"].as_str()?);
-            let value = p["values"]
+            let mut name = strip_markup(p["name"].as_str()?);
+            let values: Vec<&str> = p["values"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(|v| v[0].as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            (!value.is_empty()).then_some(Property { name, value })
+                .collect();
+
+            if values.is_empty() {
+                return None;
+            }
+
+            // Display mode 3 writes the values into the name at {0}, {1}, ...
+            if p["displayMode"] == 3 {
+                for (i, value) in values.iter().enumerate() {
+                    name = name.replace(&format!("{{{i}}}"), value);
+                }
+
+                return Some(Property {
+                    name,
+                    value: String::new(),
+                });
+            }
+
+            Some(Property {
+                name,
+                value: values.join(", "),
+            })
         })
         .collect();
     let mods = MOD_KINDS
@@ -1382,6 +1403,62 @@ mod tests {
                 "10 uses remaining",
                 "Monsters have 10% increased Effectiveness"
             ]
+        );
+    }
+
+    #[test]
+    fn fills_the_values_into_property_sentences() {
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: Vec::new(),
+        };
+        let listing = |id: &str, properties: Value| {
+            json!({
+                "id": id,
+                "listing": { "price": { "amount": 1.0, "currency": "exalted" } },
+                "item": { "typeLine": id, "properties": properties },
+            })
+        };
+        let body = json!({ "result": [
+            listing("Golden Charm", json!([
+                { "name": "Charm", "values": [], "displayMode": 0, "type": 109 },
+                { "name": "Lasts {0} Second", "values": [["1", 0]], "displayMode": 3 },
+                { "name": "Consumes {0} of {1} Charges on use", "values": [["80", 0], ["80", 0]], "displayMode": 3 },
+            ])),
+            listing("Transcendent Life Flask", json!([
+                { "name": "[Flask]", "values": [], "displayMode": 0, "type": 109 },
+                { "name": "Recovers {0} Life over {1} Seconds", "values": [["1445", 1], ["4", 0]], "displayMode": 3 },
+                { "name": "Quality", "values": [["+20%", 1]], "displayMode": 0, "type": 6 },
+            ])),
+        ] })
+        .to_string();
+
+        let offers = offers(&[body], &rates, "Standard").unwrap();
+        let properties = |offer: &Offer| -> Vec<(String, String)> {
+            offer
+                .properties
+                .iter()
+                .map(|p| (p.name.clone(), p.value.clone()))
+                .collect()
+        };
+        assert_eq!(
+            properties(&offers[0]),
+            [
+                ("Lasts 1 Second".into(), String::new()),
+                ("Consumes 80 of 80 Charges on use".into(), String::new()),
+            ]
+        );
+        // Other display modes keep the value apart.
+        assert_eq!(
+            properties(&offers[1]),
+            [
+                ("Recovers 1445 Life over 4 Seconds".into(), String::new()),
+                ("Quality".into(), "+20%".into()),
+            ]
+        );
+        assert_eq!(
+            serde_json::to_value(&offers[0].properties[0]).unwrap(),
+            json!({ "name": "Lasts 1 Second" })
         );
     }
 
