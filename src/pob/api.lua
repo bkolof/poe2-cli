@@ -748,6 +748,7 @@ end
 -- Trade searches -------------------------------------------------------------
 
 local tradeHelpers = LoadModule("Classes/TradeHelpers")
+local dkjson = require("dkjson")
 
 -- What each ranking weighs, in PoB's trade weight terms. Balanced is PoB's
 -- own default.
@@ -921,10 +922,12 @@ function poe2.tradeQuery(request)
 		error("PoB cannot generate a trade search for " .. name, 0)
 	end
 
+	-- PoB weighs more stats than fit within the site's limit on how complex a
+	-- search can be, and leaves the least important out of the query.
 	local weightList = {}
 
-	for _, weight in ipairs(generator.modWeights) do
-		table.insert(weightList, { id = weight.tradeModId, text = tradeStatText(weight.tradeModId), weight = weight.weight })
+	for _, filter in ipairs(dkjson.decode(generated.json).query.stats[1].filters) do
+		table.insert(weightList, { id = filter.id, text = tradeStatText(filter.id), weight = filter.value.weight })
 	end
 
 	return { slot = name, query = generated.json, weights = weightList }

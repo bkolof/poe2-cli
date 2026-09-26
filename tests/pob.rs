@@ -311,24 +311,27 @@ fn analyses_a_build() {
     assert_eq!(step.base, "Cinched Boots");
     assert!(uniques.candidates.iter().all(|c| !c.base.contains("Ring")));
 
+    // PoB weighs more stats for the amulet than a search can hold; the
+    // weights are the ones the query has.
     let query = pob
         .trade_query(&TradeQueryRequest {
-            slot: "boots".into(),
+            slot: "amulet".into(),
             by: "balanced".into(),
             status: "securable".into(),
             max_exalted: 1000.0,
             jewel_type: "Base".into(),
         })
         .unwrap();
-    assert_eq!(query.slot, "Boots");
+    assert_eq!(query.slot, "Amulet");
     let json: serde_json::Value = serde_json::from_str(&query.query).unwrap();
-    assert_eq!(
-        json["query"]["stats"][0]["filters"]
-            .as_array()
-            .unwrap()
-            .len(),
-        query.weights.len()
-    );
+    let filters: Vec<&str> = json["query"]["stats"][0]["filters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    let weights: Vec<&str> = query.weights.iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(filters, weights);
 
     let boots = pob.slot_upgrades("boots").unwrap();
     assert_eq!((boots.free_prefixes, boots.free_suffixes), (1, 0));
