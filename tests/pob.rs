@@ -28,6 +28,33 @@ Empyrean Essence
 Emerald
 10% increased Attack Speed with Quarterstaves";
 
+/// Typed by hand: no Radius line, and a seed beyond the range PoB's data has.
+const TIMELESS_JEWEL: &str = "Item Class: Jewels
+Rarity: Unique
+Undying Hate
+Timeless Jewel
+Glorifying the defilement of 8125 souls in tribute to Tecrod
+Passives in radius are Conquered by the Abyssals
+Historic";
+
+/// The build's amulet as a build export has it, with a catalyst added: the
+/// values are unscaled and the mods carry no tags.
+const CATALYSED_AMULET: &str = "Rarity: RARE
+Vortex Braid
+Bloodstone Amulet
+Item Level: 81
+LevelReq: 59
+Catalyst: Flesh
+CatalystQuality: 20
+Implicits: 1
++32 to maximum Life
+22% increased Spell Damage
++73 to maximum Life
++43 to Spirit
++19 to all Attributes
++33 to Strength
++39% to Lightning Resistance";
+
 /// A fetched listing as the trade site sends it, with a made-up seller: mod
 /// lines carry the site's markup, and desecrated ones a flag.
 const LISTING: &str = r#"{"result": [{
@@ -275,6 +302,46 @@ fn analyses_a_build() {
             .to_string(),
         "Jewel 21984 is not allocated; add --allocate 21984"
     );
+
+    // A timeless jewel is socketed for real, as conquering passives changes
+    // the tree, and the build is put back afterwards. Its missing Radius line
+    // comes from PoB's unique.
+    let before = pob.output().unwrap();
+    let tribute = |slot: &str, allocate: &[&str]| {
+        pob.what_if(&WhatIfRequest {
+            item: Some(TIMELESS_JEWEL.into()),
+            slot: Some(slot.into()),
+            allocate: allocate.iter().map(|a| a.to_string()).collect(),
+            ..Default::default()
+        })
+        .unwrap()
+        .results[0]
+            .changes
+            .iter()
+            .any(|c| c.stat == "Tribute" && c.better)
+    };
+    assert!(tribute("Jewel 32763", &[]));
+    assert!(tribute("Jewel 21984", &["21984"]));
+    assert_eq!(pob.output().unwrap(), before);
+
+    // A catalyst scales an exported item's mods of its kind: +20% of the
+    // amulet's +73 life.
+    let catalysed = pob
+        .what_if(&WhatIfRequest {
+            item: Some(CATALYSED_AMULET.into()),
+            slot: Some("Amulet".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let life = catalysed.results[0]
+        .changes
+        .iter()
+        .find(|c| c.stat == "Life")
+        .expect("the catalyst adds life");
+    assert_eq!(life.diff, "+14");
+    let priced = pob.price_item(CATALYSED_AMULET).unwrap();
+    let texts: Vec<&str> = priced.mods.iter().map(|m| m.text.as_str()).collect();
+    assert!(texts.contains(&"+87 to maximum Life"), "{texts:?}");
 
     // Price checks search equipped items by their mods' trade stats, and
     // leave out the runes socketed in them.

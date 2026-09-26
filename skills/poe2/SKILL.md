@@ -290,6 +290,20 @@ A jewel can go into a socket that is not allocated yet by allocating it in the
 same command: `--allocate 21984 --slot "Jewel 21984"`. Find a nearby socket
 with `whatif BUILD --allocate "Jewel Socket"`, which names the closest one.
 
+A timeless jewel (Undying Hate and the like) is socketed for real in
+`whatif`, so the passives in its radius are conquered as in game. For
+keystones PoB uses only the conqueror, not the seed: any Tecrod jewel gives
+the same keystone. Its text needs its `Radius:` line; when a hand-typed text
+leaves it out, poe2 takes it from PoB's unique of that name.
+
+Items from a build export or `sheet` carry their catalyst as `Catalyst:` and
+`CatalystQuality:` lines with unscaled values, and `whatif` and `price` scale
+the matching mods by it. An export whose values already include the catalyst
+would count it twice; text copied in game shows the scaled values with a
+`Quality (... Modifiers)` line instead, and counts once. The build's own
+equipped items are calculated as PoB has them, without the catalyst, so
+comparing an item with itself in its slot shows the catalyst's gain.
+
 #### Screenshots
 
 When the user shares a screenshot of an item tooltip instead of its text:

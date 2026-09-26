@@ -14,6 +14,60 @@ local function recalculate()
 	runCallback("OnFrame")
 end
 
+-- Runs measure() with apply()'s changes made to the build for real, then puts
+-- the build back as it was with PoB's undo states. For changes a calculator
+-- override cannot make, such as a jewel that reshapes the passive tree.
+local function withChanges(apply, measure)
+	local spec = build.spec
+	local allocated = copyTable(spec.allocNodes, true)
+	local itemsUndo = build.itemsTab:CreateUndoState()
+	local skillsUndo = build.skillsTab:CreateUndoState()
+	local configUndo = build.configTab:CreateUndoState()
+	local ok, result = pcall(function()
+		apply()
+		build.configTab:BuildModList()
+		recalculate()
+		return measure()
+	end)
+
+	-- The tree's undo state would reselect the class; only allocations change here.
+	for id, node in pairs(spec.allocNodes) do
+		if not allocated[id] then
+			node.alloc = false
+			spec.allocNodes[id] = nil
+		end
+	end
+
+	build.itemsTab:RestoreUndoState(itemsUndo)
+	build.skillsTab:RestoreUndoState(skillsUndo)
+	build.configTab:RestoreUndoState(configUndo)
+	build.configTab:BuildModList()
+	spec:BuildAllDependsAndPaths()
+	recalculate()
+
+	if not ok then
+		error(result, 0)
+	end
+
+	return result
+end
+
+-- Puts an item in a slot for real, within withChanges. A jewel socket holds a
+-- jewel only when it is allocated, so it is allocated with it.
+local function equip(slotName, item)
+	local slot = build.itemsTab.slots[slotName]
+	item.id = nil
+	build.itemsTab:AddItem(item, true)
+
+	if slot.nodeId then
+		local socket = build.spec.nodes[slot.nodeId]
+		socket.alloc = true
+		build.spec.allocNodes[socket.id] = socket
+	end
+
+	slot:SetSelItemId(item.id)
+end
+
 local function formatStat(fmt, value, signed)
 	return formatNumSep(string.format("%" .. (signed and "+" or "") .. fmt, value))
 end
@@ -509,6 +563,11 @@ function poe2.setConfig(settings)
 	recalculate()
 end
 
+-- Pasted item text as PoB parses it, completed where build exports and
+-- hand-typed text leave out what PoB needs. Defined with the price checks,
+-- whose mod matching it uses.
+local parseItem
+
 -- Stat changes from equipping an item (in every slot it fits, or one slot)
 -- and/or allocating and unallocating passives. Allocating includes the path
 -- to the node; unallocating includes the nodes that depend on it.
@@ -573,12 +632,7 @@ function poe2.whatIf(request)
 		return { points = points, passives = passives, results = { { changes = compare(baseOutput, output), problems = problems(baseOutput, output) } } }
 	end
 
-	local item = new("Item"):Item(request.item)
-
-	if not item.base then
-		error("PoB does not recognise this item; paste the full text copied in game with Ctrl+C", 0)
-	end
-
+	local item = parseItem(request.item)
 	local itemsTab = build.itemsTab
 	local itemSet = itemsTab.activeItemSet
 	itemsTab:UpdateSockets()
@@ -618,10 +672,23 @@ function poe2.whatIf(request)
 
 	local function compareIn(slotNames, calc, base)
 		for _, slotName in ipairs(slotNames) do
-			local current = itemsTab.items[itemsTab.slots[slotName].selItemId]
-			override.repSlotName = slotName
-			override.repItem = item
-			local output = calc(override)
+			local slot = itemsTab.slots[slotName]
+			local current = itemsTab.items[slot.selItemId]
+			local output
+
+			-- A timeless jewel conquers the passives in its radius, which PoB
+			-- applies to the tree when the jewel is socketed, never through a
+			-- calculator override.
+			if slot.nodeId and item.jewelData and item.jewelData.conqueredBy then
+				output = withChanges(function() equip(slotName, item) end, function()
+					local passives = { addNodes = override.addNodes, removeNodes = override.removeNodes }
+					return build.calcsTab:GetMiscCalculator()(passives)
+				end)
+			else
+				override.repSlotName = slotName
+				override.repItem = item
+				output = calc(override)
+			end
 
 			table.insert(results, {
 				slot = slotName,
@@ -1744,7 +1811,7 @@ local function modTiers(item)
 				for index, use in pairs(used or {}) do
 					-- A mod matching more lines explains them better.
 					if not found[index] or #mod > found[index].lines then
-						found[index] = { id = modId, key = key, level = mod.level, lines = #mod, rolls = rolls, roll = use.roll, modLine = use.modLine }
+						found[index] = { id = modId, data = mod, key = key, level = mod.level, lines = #mod, rolls = rolls, roll = use.roll, modLine = use.modLine }
 					end
 				end
 			end
@@ -1753,7 +1820,7 @@ local function modTiers(item)
 
 	for index, match in pairs(found) do
 		local info = tiers[lines[index].text]
-		info.mod, info.roll = match.id, match.roll
+		info.mod, info.modData, info.roll = match.id, match.data, match.roll
 		info.lowest = select(2, tradeHelpers.findTradeHash(itemLib.applyRange(match.modLine, 0)))
 
 		if match.rolls then
@@ -1925,14 +1992,57 @@ local function describeForPrice(item, slotName)
 	}
 end
 
--- A pasted item, described for a price check.
-function poe2.priceItem(text)
+-- Build exports and trade listings carry no mod tags, and PoB scales only
+-- tagged lines by a catalyst: tag each explicit line like the mod it matches,
+-- with the prefix or suffix flag the beta's catalysts also read, and parse
+-- the item again.
+local function restoreModTags(item)
+	local tiers = modTiers(item)
+
+	for _, modLine in ipairs(item.explicitModLines) do
+		local shown = itemLib.formatModLine(modLine)
+		local match = shown and tiers[stripColors(shown)]
+		local mod = match and match.modData
+
+		if mod and #modLine.modTags == 0 then
+			modLine.modTags = mod.modTags
+			modLine.prefix = mod.type == "Prefix" or nil
+			modLine.suffix = mod.type == "Suffix" or nil
+		end
+	end
+
+	return new("Item"):Item(item:BuildRaw())
+end
+
+parseItem = function(text)
 	local item = new("Item"):Item(text)
 
 	if not item.base then
 		error("PoB does not recognise this item; paste the full text copied in game with Ctrl+C", 0)
 	end
 
+	-- Only PoB's format names the catalyst on a line of its own and keeps the
+	-- values unscaled; text copied in game shows them scaled already.
+	if item.catalyst and ("\n" .. text):find("\nCatalyst: ") then
+		item = restoreModTags(item)
+	end
+
+	-- Hand-typed jewels often lack the Radius line, without which a jewel
+	-- affects no passives. PoB's unique of the same name has it.
+	local unique = item.rarity == "UNIQUE" and item.type == "Jewel" and not item.jewelRadiusIndex
+		and main.uniqueDB.list[item.name]
+
+	if unique and unique.jewelRadiusIndex then
+		item.jewelRadiusIndex = unique.jewelRadiusIndex
+		item.jewelRadiusLabel = unique.jewelRadiusLabel
+	end
+
+	return item
+end
+
+-- A pasted item, described for a price check.
+function poe2.priceItem(text)
+	local item = parseItem(text)
 	return describeForPrice(item, priceSlot(item))
 end
 
