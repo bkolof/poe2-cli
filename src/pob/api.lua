@@ -3490,7 +3490,7 @@ function poe2.describe()
 
 	-- Skills from the tree, items and weapons' default attacks come with what
 	-- grants them; only gems are the build's choice.
-	for _, group in ipairs(build.skillsTab.socketGroupList) do
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
 		local gems = {}
 
 		for _, gem in ipairs(not group.source and group.gemList or {}) do
@@ -3504,7 +3504,7 @@ function poe2.describe()
 		end
 
 		if #gems > 0 then
-			table.insert(skills, { gems = gems })
+			table.insert(skills, { index = index, gems = gems })
 		end
 	end
 
@@ -3707,7 +3707,7 @@ end
 
 -- What each piece another build has would bring the loaded one, where PoB can
 -- tell cheaply: a passive with the path to it, a set of passives at once, an
--- item in its slot and a support gem in the groups of its skill. Each piece is
+-- item in its slot and a support gem in a skill group. Each piece is
 -- valued on its own, through the calculator behind PoB's tooltips; a piece
 -- that cannot be valued says why.
 function poe2.valueChanges(request)
@@ -3808,49 +3808,30 @@ function poe2.valueChanges(request)
 	for _, entry in ipairs(request.supports or {}) do
 		add("support", entry.skill .. "/" .. entry.support, entry.support .. " on " .. entry.skill, function()
 			local gemData = findGemByName(entry.support)
-			local groups = {}
-
-			for _, group in ipairs(build.skillsTab.socketGroupList) do
-				for _, gem in ipairs(not group.source and group.gemList or {}) do
-					if gem.gemData and gem.gemData.name == entry.skill then
-						table.insert(groups, group)
-						break
-					end
-				end
-			end
-
-			local mainGroup = build.skillsTab.socketGroupList[build.mainSocketGroup]
-			local main = false
-
-			for _, group in ipairs(groups) do
-				main = main or group == mainGroup
-			end
 
 			if not gemData then
 				return nil, "PoB has no gem named " .. entry.support
-			elseif #groups == 0 then
-				return nil, "the build has no " .. entry.skill
-			elseif not main then
+			elseif entry.group ~= build.mainSocketGroup then
 				-- PoB calculates the main skill only; a support elsewhere shows as nothing.
 				return nil, "not the main skill; value it with --skill \"" .. entry.skill .. "\""
 			end
 
 			local output = withChanges(function()
-				for _, group in ipairs(groups) do
-					table.insert(group.gemList, {
-						nameSpec = "",
-						gemId = gemData.id,
-						level = build.skillsTab:ProcessGemLevel(gemData),
-						quality = 0,
-						enabled = true,
-						enableGlobal1 = true,
-						enableGlobal2 = true,
-						count = 1,
-						corrupted = false,
-						corruptLevel = 0,
-					})
-					build.skillsTab:ProcessSocketGroup(group)
-				end
+				-- The undo state copies the groups, so each piece finds its group anew.
+				local group = build.skillsTab.socketGroupList[entry.group]
+				table.insert(group.gemList, {
+					nameSpec = "",
+					gemId = gemData.id,
+					level = build.skillsTab:ProcessGemLevel(gemData),
+					quality = 0,
+					enabled = true,
+					enableGlobal1 = true,
+					enableGlobal2 = true,
+					count = 1,
+					corrupted = false,
+					corruptLevel = 0,
+				})
+				build.skillsTab:ProcessSocketGroup(group)
 			end, function()
 				local _, output = build.calcsTab:GetMiscCalculator()
 				return output

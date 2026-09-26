@@ -313,8 +313,15 @@ Say that the numbers come from a transcription; Ctrl+C text is more reliable.
 `poe2 diff BUILD OTHER` compares two builds: class and level, passives added
 and removed (keystones, notables, jewel sockets and ascendancy passives by
 name, small ones counted by name, each weapon set's passives apart), active
-skills and the supports of the skills both have, and gear per slot with the
-mods that differ. `+` is what OTHER has and BUILD lacks, `-` the reverse.
+skills, the supports of each skill group against its counterpart in OTHER,
+and gear per slot with the mods that differ. `+` is what OTHER has and BUILD
+lacks, `-` the reverse.
+
+- Groups pair up by their active skills, the most alike first: a skill in
+  its own group in both builds pairs with that group, even when OTHER also
+  socketed it in a meta gem. A group headed "(the other group also has
+  Hollow Form)" is paired with a group of OTHER that has more active skills,
+  such as the meta gem the skill sits in there.
 
 - "Follow this guide", "what am I missing": the user's character is BUILD,
   the guide is OTHER.
@@ -346,7 +353,7 @@ mods that differ. `+` is what OTHER has and BUILD lacks, `-` the reverse.
   BUILD (for one BUILD, to the saved build): each missing keystone, notable
   and ascendancy passive with its path, all missing passives at once (fewer
   points than the paths added up), each item in its slot, and each support
-  added to a skill both have. It does not value weapon-set passives, new
+  added to a group that pairs up. It does not value weapon-set passives, new
   skills, gem levels, items in the other weapon set or in unallocated jewel
   sockets, supports of a skill that is not the main one (the reason names
   `--skill`), or ascendancy passives of another ascendancy. DPS is the main

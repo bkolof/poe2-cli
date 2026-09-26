@@ -1402,6 +1402,31 @@ fn compares_builds_and_guides() {
     // Valuing puts the build back as it was.
     assert!(Diff::new(&less, &pob.describe().unwrap()).is_empty());
 
+    // A second Whirling Assault group with a support of its own, as a guide
+    // socketing it in a meta gem has: the build's own group still matches.
+    let skill = xml.find(r#"nameSpec="Whirling Assault""#).unwrap();
+    let start = xml[..skill].rfind("<Skill ").unwrap();
+    let end = skill + xml[skill..].find("</Skill>").unwrap();
+    let support = xml.find(r#"nameSpec="Lightning Attunement""#).unwrap();
+    let gem = &xml[xml[..support].rfind("<Gem ").unwrap()..support];
+    let gem = format!(
+        "{gem}{}",
+        &xml[support..support + xml[support..].find("/>").unwrap() + 2]
+    );
+    let second = format!("{}{gem}</Skill>", &xml[start..end]);
+    pob.load(&format!("{}{second}{}", &xml[..start], &xml[start..]))
+        .unwrap();
+    let extended = pob.describe().unwrap();
+    let with_skill = extended
+        .skills
+        .iter()
+        .filter(|g| g.gems.iter().any(|gem| gem.name == "Whirling Assault"))
+        .count();
+    assert_eq!(with_skill, 2);
+    let two_groups = Diff::new(&full, &extended);
+    assert!(two_groups.skills.supports.is_empty());
+    assert!(two_groups.value_request().supports.is_empty());
+
     let guide = Guide::recognise(&state).unwrap().unwrap();
     let variant = &guide.variant(Some("early maps")).unwrap().build;
     let described = pob.describe_guide(variant).unwrap();

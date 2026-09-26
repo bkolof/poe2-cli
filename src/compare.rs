@@ -356,7 +356,15 @@ fn print_skills(diff: &Diff, value_of: &dyn Fn(&str, &str) -> String) {
     }
 
     for change in &skills.supports {
-        println!("  {}:", change.skill);
+        if change.with.is_empty() {
+            println!("  {}:", change.skill);
+        } else {
+            println!(
+                "  {} (the other group also has {}):",
+                change.skill,
+                change.with.join(", ")
+            );
+        }
 
         for support in &change.added {
             let key = format!("{}/{support}", change.skill);

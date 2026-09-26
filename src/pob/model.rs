@@ -956,6 +956,9 @@ pub struct DescribedPassive {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DescribedGroup {
+    /// The group's place in the skills tab, for a loaded build; a guide's
+    /// groups have none.
+    pub index: Option<usize>,
     pub gems: Vec<DescribedGem>,
 }
 
@@ -1049,8 +1052,10 @@ pub struct ItemInSlot {
 
 #[derive(Debug, Serialize)]
 pub struct SupportFor {
-    /// The active skill gem's name.
+    /// The group's active skill gems, as the output names them.
     pub skill: String,
+    /// The group's place in the skills tab.
+    pub group: usize,
     pub support: String,
 }
 

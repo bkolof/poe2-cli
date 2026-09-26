@@ -39,7 +39,7 @@ pub struct SkillChanges {
     /// Active skill gems.
     pub added: Vec<String>,
     pub removed: Vec<String>,
-    /// Support changes for the active skills both builds have.
+    /// Support changes between the groups of the two builds that pair up.
     pub supports: Vec<SupportChange>,
     /// Active skill gems whose level differs, where both builds give one.
     pub levels: Vec<LevelChange>,
@@ -47,7 +47,14 @@ pub struct SkillChanges {
 
 #[derive(Debug, Serialize)]
 pub struct SupportChange {
+    /// The active skill gems of the first build's group.
     pub skill: String,
+    /// That group's place in the skills tab.
+    #[serde(skip)]
+    pub group: Option<usize>,
+    /// Active skill gems only the second build's group has, such as the meta
+    /// gem a guide socketed the skill in.
+    pub with: Vec<String>,
     pub added: Vec<String>,
     pub removed: Vec<String>,
 }
@@ -127,7 +134,7 @@ impl Diff {
 
     /// The pieces of the second build that PoB can value in the first:
     /// named passives one by one, all added passives at once, items and
-    /// supports for skills both have. Weapon-set passives are left out: the
+    /// supports for the groups that pair up. Weapon-set passives are left out: the
     /// calculator allocates passives to the main tree.
     pub fn value_request(&self) -> ValueRequest {
         let main_tree = || {
@@ -157,9 +164,11 @@ impl Diff {
                 .skills
                 .supports
                 .iter()
-                .flat_map(|change| {
-                    change.added.iter().map(|support| SupportFor {
+                .filter_map(|change| Some((change, change.group?)))
+                .flat_map(|(change, group)| {
+                    change.added.iter().map(move |support| SupportFor {
                         skill: change.skill.clone(),
+                        group,
                         support: support.clone(),
                     })
                 })
@@ -190,64 +199,145 @@ fn passive_changes(
     }
 }
 
-/// Each active skill gem with its level and the supports in its groups.
-fn skills(description: &Description) -> BTreeMap<String, (Option<u32>, BTreeSet<String>)> {
-    let mut skills: BTreeMap<String, (Option<u32>, BTreeSet<String>)> = BTreeMap::new();
+/// Each active skill gem with its highest level.
+fn skill_levels(description: &Description) -> BTreeMap<&str, Option<u32>> {
+    let mut levels: BTreeMap<&str, Option<u32>> = BTreeMap::new();
 
-    for group in &description.skills {
-        let supports: BTreeSet<String> = group
-            .gems
-            .iter()
-            .filter(|g| g.support)
-            .map(|g| g.name.clone())
-            .collect();
+    for gem in description
+        .skills
+        .iter()
+        .flat_map(|g| &g.gems)
+        .filter(|g| !g.support)
+    {
+        let level = levels.entry(&gem.name).or_default();
+        *level = (*level).max(gem.level);
+    }
 
-        for gem in group.gems.iter().filter(|g| !g.support) {
-            let entry = skills.entry(gem.name.clone()).or_default();
-            entry.0 = entry.0.max(gem.level);
-            entry.1.extend(supports.iter().cloned());
+    levels
+}
+
+/// A socket group as a diff compares it.
+struct Group<'a> {
+    index: Option<usize>,
+    /// The active skill gems, in the group's order.
+    actives: Vec<&'a str>,
+    supports: BTreeSet<&'a str>,
+}
+
+fn groups(description: &Description) -> Vec<Group<'_>> {
+    description
+        .skills
+        .iter()
+        .map(|group| Group {
+            index: group.index,
+            actives: group
+                .gems
+                .iter()
+                .filter(|g| !g.support)
+                .map(|g| g.name.as_str())
+                .collect(),
+            supports: group
+                .gems
+                .iter()
+                .filter(|g| g.support)
+                .map(|g| g.name.as_str())
+                .collect(),
+        })
+        .collect()
+}
+
+/// Pairs groups of the two builds that share an active skill, the most alike
+/// first: the same active skills, then the same supports, then the most of
+/// both in common. A skill can sit in several groups (on its own, and
+/// socketed in a meta gem), and each group is compared with its own
+/// counterpart only.
+fn pair_groups(from: &[Group], to: &[Group]) -> Vec<(usize, usize)> {
+    let mut candidates = Vec::new();
+
+    for (f, a) in from.iter().enumerate() {
+        let actives: BTreeSet<&str> = a.actives.iter().copied().collect();
+
+        for (t, b) in to.iter().enumerate() {
+            let other: BTreeSet<&str> = b.actives.iter().copied().collect();
+            let shared = actives.intersection(&other).count();
+
+            if shared > 0 {
+                let score = (
+                    actives == other,
+                    a.supports == b.supports,
+                    shared,
+                    a.supports.intersection(&b.supports).count(),
+                );
+                candidates.push((score, f, t));
+            }
         }
     }
 
-    skills
+    // Stable, so equal candidates keep the builds' own order.
+    candidates.sort_by_key(|x| std::cmp::Reverse(x.0));
+    let (mut from_used, mut to_used) = (BTreeSet::new(), BTreeSet::new());
+    let mut pairs = Vec::new();
+
+    for (_, f, t) in candidates {
+        if !from_used.contains(&f) && !to_used.contains(&t) {
+            from_used.insert(f);
+            to_used.insert(t);
+            pairs.push((f, t));
+        }
+    }
+
+    pairs.sort_by_key(|&(_, t)| t);
+    pairs
 }
 
 fn skill_changes(from: &Description, to: &Description) -> SkillChanges {
-    let (from, to) = (skills(from), skills(to));
+    let (from_levels, to_levels) = (skill_levels(from), skill_levels(to));
     let mut changes = SkillChanges {
-        added: to
+        added: to_levels
             .keys()
-            .filter(|s| !from.contains_key(*s))
-            .cloned()
+            .filter(|s| !from_levels.contains_key(*s))
+            .map(|s| s.to_string())
             .collect(),
-        removed: from
+        removed: from_levels
             .keys()
-            .filter(|s| !to.contains_key(*s))
-            .cloned()
+            .filter(|s| !to_levels.contains_key(*s))
+            .map(|s| s.to_string())
             .collect(),
         ..Default::default()
     };
+    let (from_groups, to_groups) = (groups(from), groups(to));
 
-    for (skill, (to_level, to_supports)) in &to {
-        let Some((from_level, from_supports)) = from.get(skill) else {
-            continue;
+    for (f, t) in pair_groups(&from_groups, &to_groups) {
+        let (a, b) = (&from_groups[f], &to_groups[t]);
+        let names = |list: std::collections::btree_set::Difference<&str>| {
+            list.map(|s| s.to_string()).collect::<Vec<_>>()
         };
-        let added: Vec<String> = to_supports.difference(from_supports).cloned().collect();
-        let removed: Vec<String> = from_supports.difference(to_supports).cloned().collect();
+        let added = names(b.supports.difference(&a.supports));
+        let removed = names(a.supports.difference(&b.supports));
+        let with: Vec<String> = b
+            .actives
+            .iter()
+            .filter(|s| !a.actives.contains(s))
+            .map(|s| s.to_string())
+            .collect();
 
-        if !added.is_empty() || !removed.is_empty() {
+        if !added.is_empty() || !removed.is_empty() || !with.is_empty() {
             changes.supports.push(SupportChange {
-                skill: skill.clone(),
+                skill: a.actives.join(", "),
+                group: a.index,
+                with,
                 added,
                 removed,
             });
         }
+    }
 
-        if let (Some(a), Some(b)) = (from_level, to_level)
+    for (skill, to_level) in &to_levels {
+        if let (Some(Some(a)), Some(b)) = (from_levels.get(skill), to_level)
             && a != b
         {
             changes.levels.push(LevelChange {
-                skill: skill.clone(),
+                skill: skill.to_string(),
                 from: *a,
                 to: *b,
             });
@@ -427,6 +517,7 @@ mod tests {
                 passive(3, "Swap", "small", Some(1)),
             ],
             skills: vec![DescribedGroup {
+                index: Some(1),
                 gems: vec![
                     gem("Ice Nova", Some(18), false),
                     gem("Pierce", Some(1), true),
@@ -462,12 +553,14 @@ mod tests {
             ],
             skills: vec![
                 DescribedGroup {
+                    index: None,
                     gems: vec![
                         gem("Ice Nova", Some(20), false),
                         gem("Concentrated Area", Some(1), true),
                     ],
                 },
                 DescribedGroup {
+                    index: None,
                     gems: vec![gem("Spark", None, false)],
                 },
             ],
@@ -523,8 +616,62 @@ mod tests {
         assert_eq!(request.together, [4]);
         assert_eq!(request.items.len(), 2);
         assert_eq!(request.supports[0].support, "Concentrated Area");
+        assert_eq!(request.supports[0].group, 1);
 
         assert!(Diff::new(&from, &from).is_empty());
+    }
+
+    fn group(index: Option<usize>, gems: &[(&str, bool)]) -> DescribedGroup {
+        DescribedGroup {
+            index,
+            gems: gems
+                .iter()
+                .map(|(name, support)| gem(name, None, *support))
+                .collect(),
+        }
+    }
+
+    fn with_skills(skills: Vec<DescribedGroup>) -> Description {
+        Description {
+            class: None,
+            ascendancy: None,
+            level: None,
+            passives: Vec::new(),
+            skills,
+            items: Vec::new(),
+            unresolved: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn compares_groups_as_groups() {
+        let own = [
+            ("Whirling Assault", false),
+            ("Rage III", true),
+            ("Pinpoint Critical", true),
+        ];
+        let meta = [
+            ("Hollow Form", false),
+            ("Whirling Assault", false),
+            ("Blindside", true),
+        ];
+        let from = with_skills(vec![group(Some(3), &own)]);
+
+        // The guide's own group matches; the meta gem's group is another one.
+        let guide = with_skills(vec![group(None, &meta), group(None, &own)]);
+        let diff = Diff::new(&from, &guide);
+        assert_eq!(diff.skills.added, ["Hollow Form"]);
+        assert!(diff.skills.supports.is_empty());
+        assert!(diff.value_request().supports.is_empty());
+
+        // Without it, the meta gem's group is the counterpart.
+        let guide = with_skills(vec![group(None, &meta)]);
+        let supports = &Diff::new(&from, &guide).skills.supports;
+        assert_eq!(supports.len(), 1);
+        assert_eq!(supports[0].skill, "Whirling Assault");
+        assert_eq!(supports[0].with, ["Hollow Form"]);
+        assert_eq!(supports[0].added, ["Blindside"]);
+        assert_eq!(supports[0].removed, ["Pinpoint Critical", "Rage III"]);
     }
 
     #[test]
