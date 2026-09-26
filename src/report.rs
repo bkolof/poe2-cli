@@ -1552,7 +1552,7 @@ pub fn plural(count: u32, noun: &str) -> String {
 
 /// Whether a problem is one PoB calculates past, as the game would not let
 /// it be: Spirit short of reservations, unmet attribute requirements.
-fn still_counted(problem: &str) -> bool {
+pub fn still_counted(problem: &str) -> bool {
     problem.contains("Spirit than the build has") || problem.contains(", the build would have")
 }
 

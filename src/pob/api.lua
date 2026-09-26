@@ -3434,6 +3434,306 @@ function poe2.evaluateListings(slotName, bodies)
 	return results
 end
 
+-- Map mods --------------------------------------------------------------------
+
+-- PoB's map mods (Data/ModMap.lua) as Lua patterns for a waystone's lines,
+-- with the tooltip's numbers as captures. Each fills the mod's values in the
+-- order its highest tier lists them; a "(%d to %d)" range fills two, as the
+-- line shows one rolled number. Only mods of one line: the values of several
+-- lines are not always in the order of the lines (of Miring's apply reads its
+-- accuracy second), and the mod parser reads those lines alone.
+local mapModPatterns
+
+local function countLeaves(value)
+	if type(value) ~= "table" then
+		return value == nil and 0 or 1
+	end
+
+	local count = 0
+
+	for _, inner in ipairs(value) do
+		count = count + countLeaves(inner)
+	end
+
+	return count
+end
+
+local function withLeaves(template, leaves)
+	local index = 0
+
+	local function rebuild(value)
+		if type(value) == "table" then
+			local copy = {}
+
+			for i, inner in ipairs(value) do
+				copy[i] = rebuild(inner)
+			end
+
+			return copy
+		end
+
+		index = index + 1
+		return leaves[index]
+	end
+
+	return rebuild(template)
+end
+
+local function buildMapModPatterns()
+	local patterns = {}
+
+	for name, affix in pairs(data.mapMods.AffixData) do
+		local tips = affix.tooltipLines or {}
+
+		if affix.apply and #tips == 1 then
+			-- PoB's data still says "Critical Strike" where the game says "Critical Hit".
+			local text = tips[1]:gsub("Critical Strike", "Critical Hit"):lower()
+				:gsub("%(%%d to %%d%)", "\1"):gsub("%%d", "\2"):gsub("%%%%", "%%")
+			local widths, slots = {}, 0
+
+			for kind in text:gmatch("[\1\2]") do
+				table.insert(widths, kind == "\1" and 2 or 1)
+				slots = slots + widths[#widths]
+			end
+
+			local template = affix.values and affix.values[#affix.values]
+
+			-- Values that do not line up with the text cannot be filled in.
+			if countLeaves(template) == slots then
+				table.insert(patterns, {
+					name = name,
+					affix = affix,
+					template = template,
+					widths = widths,
+					pattern = "^" .. text:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("[\1\2]", "([%%d%%.]+)") .. "$",
+				})
+			end
+		end
+	end
+
+	-- A line two mods share goes to the same one every time.
+	table.sort(patterns, function(a, b) return a.name < b.name end)
+	return patterns
+end
+
+-- The mods PoB's map mod data gives a waystone line, and the map mod's name.
+local function mapModFromData(line)
+	mapModPatterns = mapModPatterns or buildMapModPatterns()
+
+	for _, entry in ipairs(mapModPatterns) do
+		-- Without captures, a match gives the whole line.
+		local numbers = { line:lower():match(entry.pattern) }
+
+		if #numbers > 0 then
+			local leaves = {}
+
+			for i, width in ipairs(entry.widths) do
+				for _ = 1, width do
+					table.insert(leaves, tonumber(numbers[i]))
+				end
+			end
+
+			local values = { withLeaves(entry.template, leaves) }
+			local modList, enemyModList = new("ModList"):ModList(), new("ModList"):ModList()
+
+			if entry.affix.type == "list" then
+				entry.affix.apply(1, 1, values, modList, enemyModList)
+			elseif entry.affix.type == "count" then
+				entry.affix.apply(1, 0, 1, values, modList, enemyModList)
+			else
+				entry.affix.apply(true, 1, modList, enemyModList)
+			end
+
+			return modList, enemyModList, entry.name
+		end
+	end
+end
+
+-- The game words waystone mods from the map's side: monsters are PoB's
+-- nearby enemies, players are the character. The first matching subject
+-- rewrite applies, then every phrase rewrite, and PoB's mod parser reads the
+-- result.
+local mapSubjects = {
+	{ "^Monster Damage ", "Nearby Enemies' Damage " },
+	{ "^Monsters? have ", "Nearby Enemies have " },
+	{ "^Monsters? ", "Nearby Enemies " },
+	{ "^([^%a]+ %a+) Monster ", "Nearby Enemies have %1 " },
+	{ "^([^%a]+) Monster ", "Nearby Enemies have %1 to " },
+	{ "^([^%a]+) maximum Player Resistances$", "%1 to all maximum Resistances" },
+	{ "^Players are periodically ", "You are " },
+	{ "^Players are ", "You are " },
+	{ "^Players have ", "" },
+	{ "^Players gain (.+)$", "%1 gained" },
+}
+local mapPhrases = {
+	{ " as Extra (%a+)$", " as Extra %1 Damage" },
+	{ "have %+?([%d%.]+%%) Critical Damage Bonus$", "have +%1 to Critical Damage Bonus" },
+}
+
+local function mapModFromParser(line)
+	local text = line
+
+	for _, rewrite in ipairs(mapSubjects) do
+		local rewritten, count = text:gsub(rewrite[1], rewrite[2])
+
+		if count > 0 then
+			text = rewritten
+			break
+		end
+	end
+
+	for _, rewrite in ipairs(mapPhrases) do
+		text = text:gsub(rewrite[1], rewrite[2])
+	end
+
+	local mods, extra = modLib.parseMod(text)
+
+	if mods and #mods > 0 and not extra then
+		local modList = new("ModList"):ModList()
+
+		for _, mod in ipairs(mods) do
+			modList:AddMod(modLib.setSource(mod, "Waystone"))
+		end
+
+		return modList, new("ModList"):ModList(), text
+	end
+end
+
+local function describeMapMod(mod, enemy)
+	if mod.name == "EnemyModifier" and type(mod.value) == "table" and mod.value.mod then
+		return describeMapMod(mod.value.mod, true)
+	end
+
+	local value = type(mod.value) == "number" and (" " .. formatKept(mod.value))
+		or type(mod.value) == "table" and mod.value.skillId and (" " .. mod.value.skillId)
+		or ""
+	return (enemy and "enemy " or "") .. mod.name .. " (" .. mod.type:lower() .. value .. ")"
+end
+
+-- The trade site stat of a waystone line, for --exclude in waystone searches.
+local function mapTradeStat(line)
+	local template = tradeHelpers.modLineTemplate(line):gsub("%+", ""):lower()
+
+	for _, category in ipairs(tradeHelpers.getTradeStats()) do
+		if category.id == "explicit" then
+			for _, entry in ipairs(category.entries) do
+				if entry.text:gsub("%+", ""):lower() == template then
+					return entry.id
+				end
+			end
+		end
+	end
+end
+
+-- Recovery a waystone takes away, which max hits and EHP do not show.
+local recoveryStats = {
+	{ "LifeRegenRecovery", "life regeneration" },
+	{ "LifeLeechGainRate", "life leech" },
+	{ "EnergyShieldRegenRecovery", "energy shield regeneration" },
+	{ "ManaRegenRecovery", "mana regeneration" },
+	{ "ManaLeechGainRate", "mana leech" },
+}
+
+local function lostRecovery(baseOutput, output, found)
+	for _, stat in ipairs(recoveryStats) do
+		local before, after = baseOutput[stat[1]] or 0, output[stat[1]] or 0
+
+		if before > 0 and after <= 0 then
+			table.insert(found, string.format("%s stops (was %s per second)", stat[2], formatKept(before)))
+		elseif before > 0 and after <= before * 0.9 then
+			table.insert(found, string.format("%s falls by %d%%: %s to %s per second",
+				stat[2], math.floor((1 - after / before) * 100 + 0.5), formatKept(before), formatKept(after)))
+		end
+	end
+
+	return #found > 0 and found or nil
+end
+
+-- A waystone's mod lines in the build, each on its own and all together:
+-- how PoB reads each (its map mod data, else its mod parser on the line in
+-- the character's terms), and the change to DPS, EHP and max hits with the
+-- problems. The mods go into the config's mod lists, as the config tab's
+-- own options and custom modifiers do.
+function poe2.mapMods(lines)
+	local configTab = build.configTab
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local results, modelled = {}, {}
+
+	local function measure(lists)
+		configTab:BuildModList()
+
+		for _, list in ipairs(lists) do
+			for _, mod in ipairs(list.player) do
+				configTab.modList:AddMod(mod)
+			end
+
+			for _, mod in ipairs(list.enemy) do
+				configTab.enemyModList:AddMod(mod)
+			end
+		end
+
+		local ok, output = pcall(calcFunc, {})
+		configTab:BuildModList()
+
+		if not ok then
+			error(output, 0)
+		end
+
+		local result = impact(baseOutput, output, 0)
+		result.problems = lostRecovery(baseOutput, output, result.problems or {})
+		-- Map mods hit one damage type at a time (lower maximum resistances
+		-- leave physical and chaos hits alone), so the worst change of any
+		-- type's max hit, not that of the lowest max hit.
+		result.maxHitPercent = nil
+
+		for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+			local before, after = baseOutput[kind .. "MaximumHitTaken"], output[kind .. "MaximumHitTaken"]
+
+			if before and after and before ~= 0 then
+				local change = after / before * 100 - 100
+				result.maxHitPercent = math.min(result.maxHitPercent or change, change)
+			end
+		end
+
+		return result, output
+	end
+
+	for _, line in ipairs(lines) do
+		local result = { line = line, reads = {}, tradeStat = mapTradeStat(line) }
+		local player, enemy, name = mapModFromData(line)
+
+		if player then
+			result.source = "PoB's map mod " .. name
+		else
+			player, enemy, name = mapModFromParser(line)
+			result.source = player and ("PoB's mod parser, as \"" .. name .. "\"") or nil
+		end
+
+		for _, mod in ipairs(player or {}) do
+			table.insert(result.reads, describeMapMod(mod))
+		end
+
+		for _, mod in ipairs(enemy or {}) do
+			table.insert(result.reads, describeMapMod(mod, true))
+		end
+
+		if #result.reads > 0 then
+			local lists = { player = player, enemy = enemy }
+			result.impact = measure({ lists })
+			table.insert(modelled, lists)
+		else
+			-- An empty table would reach Rust as a map, not an empty list.
+			result.source, result.reads = nil, nil
+		end
+
+		table.insert(results, result)
+	end
+
+	local together, output = measure(modelled)
+	local changes = compare(baseOutput, output)
+	return { mods = results, together = together, changes = #changes > 0 and changes or nil }
+end
+
 -- Build diffs -----------------------------------------------------------------
 
 -- How a diff calls out a passive. Ascendancy passives come from their own

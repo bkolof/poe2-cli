@@ -1,0 +1,10 @@
+Rarity: Rare
+Horror Vector
+Waystone (Tier 15)
+Item Level: 81
+Implicits: 0
+Area has patches of Ignited Ground
+-7% maximum Player Resistances
+20% more Monster Life
+44% less effect of Curses on Monsters
+Monsters have 95% increased Stun Buildup

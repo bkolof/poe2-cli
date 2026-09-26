@@ -10,7 +10,8 @@ description: >-
   pobb.in link, pasted item text, "my character", "my build", "is this an
   upgrade", "what should I craft", "which runes", "which passive next",
   "find me boots", "best upgrade for my budget", "what is a divine worth",
-  "follow this guide", "what changed on my character".
+  "follow this guide", "what changed on my character", "can I run this
+  waystone", "find me tablets".
 ---
 
 # poe2: PoE2 build analysis
@@ -66,6 +67,7 @@ names a character but not the account, ask for it.
 | Buy it or craft it | `poe2 craft BUILD --slot Gloves --mod "Arcane Surge" [--require STAT] [--budget 5] [--no-market]` |
 | Which uniques are worth buying? | `poe2 uniques-for BUILD --slot Boots [--budget 2]` |
 | Which runes and soul cores for my sockets? | `poe2 runes BUILD [--slot "Weapon 1"] [--by ...] [--limit 5]` |
+| Run this waystone or re-roll it? | `poe2 map BUILD --item waystone.txt` |
 | Find the best items to buy | `poe2 trade search BUILD --slot Boots --budget 5 [--require "movement speed=25"] [--open]` |
 | A specific unique or base, calculated | `poe2 trade search BUILD --slot Boots --name "Atziri's Step"` or `--base "Silk Slippers"` |
 | Buy a gem, rune, soul core or unique (no build needed) | `poe2 trade search --name "Oisín's Oath" [--status securable]` |
@@ -364,6 +366,35 @@ lacks, `-` the reverse.
   `--skill`), or ascendancy passives of another ascendancy. DPS is the main
   skill's. Present the valued pieces as a plan: the passives worth their
   points first, then the items, and say what could not be valued.
+
+## Maps and tablets
+
+`poe2 map BUILD --item waystone.txt` takes a waystone's Ctrl+C text (or a
+listing's `itemText`) and measures each mod line in the build on its own,
+then all together: DPS %, EHP % and max hit (the biggest change of any damage
+type's max hit), with the problems the other commands flag (resistances below
+their caps, crit chance below 100%, `--keep` thresholds) and regeneration or
+leech that falls by 10% or more. "All together" lists PoB's stat changes too.
+Set the build's config first (Rage, charges; the header names what is unset).
+
+- How PoB reads each line is shown: PoB's map mod data where it has the line
+  (written for PoE1, so only a few lines match), else PoB's mod parser with
+  the line in the character's terms ("Monsters have ..." as "Nearby Enemies
+  have ...", "Players have ..." as the character's own mod, "-7% maximum
+  Player Resistances" as "-7% to all maximum Resistances"). Check the
+  modifiers it names.
+- Lines PoB cannot read are listed as not modelled: ground effects, "Monsters
+  are Armoured" or "Evasive", Break Armour, extra projectiles, ailment
+  application. Judge those yourself and say that you did.
+- 0% does not always mean harmless: PoB reads some mods but its numbers do not
+  use them. Monster penetration (PoB takes the enemy's penetration from its
+  config), monster life, speed and thresholds change nothing here. Periodic
+  curses count as always on.
+- A mod is dangerous for the build when it causes a problem or costs 10% or
+  more of DPS, EHP or a max hit. `--json` lists their trade stats as
+  `exclude`; pass each as `--exclude ID` to waystone searches, such as
+  `trade search BUILD --filter category=map.waystone --filter map_tier=15 --exclude explicit.stat_3376488707`.
+  Running `map` on a few waystones collects the build's dangerous mods.
 
 ## Buying
 

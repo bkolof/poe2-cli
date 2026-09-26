@@ -1,5 +1,6 @@
 mod compare;
 mod craft;
+mod map;
 mod page;
 mod report;
 mod runes;
@@ -240,6 +241,21 @@ enum Command {
         no_market: bool,
         #[command(flatten)]
         trade: TradeArgs,
+    },
+    /// What a waystone's mods do to the build: each mod and all together, with
+    /// DPS, EHP, max hits and what they break
+    ///
+    /// PoB reads a mod with its map mod data, or with its mod parser on the
+    /// line in the character's terms ("Monsters have ..." as "Nearby Enemies
+    /// have ..."); the rest are listed as not modelled. With --json, `exclude`
+    /// lists the dangerous mods' trade stats for waystone searches.
+    Map {
+        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        build: String,
+        /// The waystone's text as copied in game with Ctrl+C, or a listing's `itemText`
+        /// from `trade search --json`: a file, or `-` for stdin
+        #[arg(long)]
+        item: String,
     },
     /// The build's PoB build code, for the PoB GUI's "Import from code"
     Export {
@@ -774,6 +790,30 @@ fn main() -> Result<()> {
 
             report::header(&pob.info()?, loaded.character.as_ref());
             report::upgrades(&upgrades, by);
+        }
+        Command::Map { build, item } => {
+            // Read before PoB starts, which changes the working directory.
+            let lines = map::mod_lines(&item_text(read_input(&item)?));
+
+            if lines.is_empty() {
+                anyhow::bail!(
+                    "{item} has no mod lines; paste the waystone's text copied with Ctrl+C"
+                );
+            }
+
+            let (pob, loaded) = open(&build, &calc)?;
+            let mut found = pob.map_mods(&lines)?;
+            let exclude = map::judge(&mut found);
+
+            if json {
+                return print_build_json(
+                    &serde_json::json!({ "map": found, "exclude": exclude }),
+                    loaded.character.as_ref(),
+                );
+            }
+
+            report::header(&pob.info()?, loaded.character.as_ref());
+            map::print(&found, &exclude);
         }
         Command::Craft {
             build,

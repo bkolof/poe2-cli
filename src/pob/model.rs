@@ -571,6 +571,36 @@ pub struct ModUpgrade {
     pub impact: Impact,
 }
 
+/// A waystone's mods in a build: each on its own, then all that PoB models
+/// at once.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MapMods {
+    pub mods: Vec<MapMod>,
+    pub together: Impact,
+    /// PoB's stats that change with all of them.
+    #[serde(default)]
+    pub changes: Vec<StatChange>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapMod {
+    pub line: String,
+    /// Where PoB's reading comes from: its map mod data, or its mod parser
+    /// with the line in the character's terms. None when PoB does not model
+    /// the mod.
+    pub source: Option<String>,
+    /// The modifiers PoB adds for it.
+    #[serde(default)]
+    pub reads: Vec<String>,
+    pub impact: Option<Impact>,
+    /// The trade site stat, for `--exclude` in waystone searches.
+    pub trade_stat: Option<String>,
+    /// Whether it costs the build too much, as `poe2 map` judges it.
+    #[serde(default)]
+    pub dangerous: bool,
+}
+
 /// Where a mod comes from for the item in a slot, and whether the item can
 /// take it.
 #[derive(Debug, Deserialize, Serialize)]

@@ -1508,6 +1508,63 @@ fn compares_builds_and_guides() {
     assert_eq!(focus.added, ["Maim"]);
 }
 
+#[test]
+fn measures_a_waystones_mods() {
+    let Some(pob_dir) = installed() else { return };
+    // Real T15 waystones, as `trade search --json` gives their `itemText`.
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .skip_while(|l| !l.starts_with("Implicits:"))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    let max_res = lines(include_str!("fixtures/waystone-max-res.txt"));
+    let crit = lines(include_str!("fixtures/waystone-crit.txt"));
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    let found = pob.map_mods(&max_res).unwrap();
+    let by_line = |line: &str| found.mods.iter().find(|m| m.line == line).unwrap();
+    // Lower maximum resistances leave the resistances capped, but lower the
+    // max hits of the elements.
+    let res = by_line("-7% maximum Player Resistances");
+    assert!(
+        res.source
+            .as_deref()
+            .unwrap()
+            .starts_with("PoB's mod parser")
+    );
+    assert!(
+        res.reads
+            .contains(&"ElementalResistMax (base -7)".to_string())
+    );
+    assert!(res.impact.as_ref().unwrap().max_hit_percent.unwrap() < -15.0);
+    assert_eq!(res.trade_stat.as_deref(), Some("explicit.stat_3376488707"));
+    // PoB's own map mod data, for a line it has.
+    let curses = by_line("44% less effect of Curses on Monsters");
+    assert_eq!(curses.source.as_deref(), Some("PoB's map mod Hexwarded"));
+    assert_eq!(curses.reads, ["enemy CurseEffectOnSelf (more -44)"]);
+    // Ground effects are not in PoB.
+    let ground = by_line("Area has patches of Ignited Ground");
+    assert!(ground.source.is_none() && ground.impact.is_none());
+    assert!(found.together.ehp_percent < 0.0);
+
+    let found = pob.map_mods(&crit).unwrap();
+    let by_line = |line: &str| found.mods.iter().find(|m| m.line == line).unwrap();
+    let recovery = by_line("Players have 39% less Recovery Rate of Life and Energy Shield");
+    assert!(
+        recovery.impact.as_ref().unwrap().problems[0].starts_with("life regeneration falls by 39%")
+    );
+    let enfeeble = by_line("Players are periodically Cursed with Enfeeble");
+    assert!(enfeeble.impact.as_ref().unwrap().dps_percent < -10.0);
+    let bonus = by_line("Monsters have +21% Critical Damage Bonus");
+    assert_eq!(bonus.reads, ["enemy CritMultiplier (base 21)"]);
+    assert!(found.together.dps_percent < -10.0);
+    assert!(found.changes.iter().any(|c| c.stat == "LifeRegenRecovery"));
+}
+
 /// `<PlayerStat stat="Life" value="1754"/>` entries from the build XML.
 fn player_stats(build_xml: &str) -> Vec<(String, f64)> {
     build_xml

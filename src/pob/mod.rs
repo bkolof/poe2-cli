@@ -17,10 +17,10 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep, Listing, ModInfo,
-    PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotUniques, SlotUpgrades,
-    TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep,
-    ValueRequest, Valued, WhatIf, WhatIfRequest,
+    BuildInfo, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep, Listing, MapMods,
+    ModInfo, PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotUniques,
+    SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo,
+    UnmetKeep, ValueRequest, Valued, WhatIf, WhatIfRequest,
 };
 
 unsafe extern "C-unwind" {
@@ -138,6 +138,11 @@ impl Pob {
     /// Every source of a mod matching a text for the item in a slot.
     pub fn craft(&self, slot: &str, query: &str) -> Result<Craft> {
         self.call("craft", (slot, query))
+    }
+
+    /// A waystone's mod lines measured in the build, each and together.
+    pub fn map_mods(&self, lines: &[String]) -> Result<MapMods> {
+        self.call("mapMods", lines.to_vec())
     }
 
     pub fn uniques_for_slot(&self, slot: &str) -> Result<SlotUniques> {
