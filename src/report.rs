@@ -1018,11 +1018,17 @@ fn search_additions(search: &Search) {
                 .map(|s| {
                     // A timeless jewel's stat spans lines.
                     let text = s.text.replace('\n', " / ");
-
-                    match (weighted, s.weight) {
+                    let mut line = match (weighted, s.weight) {
                         (true, Some(weight)) => format!("{text} x{weight}"),
                         _ => format!("{text} {}", s.range).trim_end().to_string(),
+                    };
+
+                    // The site words it the other way, so the values flip sign.
+                    if s.negated {
+                        line.push_str(" (the opposite wording, negated)");
                     }
+
+                    line
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -1109,8 +1115,9 @@ pub fn trade_stats(stats: &[TradeStat], limit: usize) {
     }
 
     for stat in stats.iter().take(limit) {
+        let negated = if stat.negated { " (negated)" } else { "" };
         println!(
-            "{:<9} {:<45} {}",
+            "{:<9} {:<45} {}{negated}",
             stat.kind,
             stat.id,
             stat.text.replace('\n', " / ")

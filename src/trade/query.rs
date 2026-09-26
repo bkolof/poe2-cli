@@ -77,6 +77,23 @@ impl Range {
 
         Value::Object(value)
     }
+
+    /// The range for a stat found by its opposite word, whose values are
+    /// negative: reduced by at least 20 is increased by at most -20, and
+    /// reduced by any amount is increased by at most 0.
+    fn negated(self) -> Self {
+        if self == Self::default() {
+            return Self {
+                min: None,
+                max: Some(0.0),
+            };
+        }
+
+        Self {
+            min: self.max.map(|max| -max),
+            max: self.min.map(|min| -min),
+        }
+    }
 }
 
 /// `--require "movement speed=25"`: a stat the item must have, within a range.
@@ -406,6 +423,10 @@ pub struct GroupStat {
     pub range: Range,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
+    /// Found by the opposite word of the text given, so the range and weight
+    /// are the given ones negated.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub negated: bool,
 }
 
 /// The finished query and what went into it.
@@ -503,7 +524,9 @@ impl Additions {
                     let stat = stats
                         .first()
                         .with_context(|| format!("no trade site stat matches '{text}'"))?;
-                    json!({ format!("stat.{}", stat.id): "desc" })
+                    // The most reduced is the lowest value of the increased stat.
+                    let order = if stat.negated { "asc" } else { "desc" };
+                    json!({ format!("stat.{}", stat.id): order })
                 }
             }
         };
@@ -529,12 +552,18 @@ impl Additions {
             let best = found
                 .next()
                 .with_context(|| format!("no trade site stat matches '{text}'"))?;
+            let (range, weight) = match (best.negated, weight) {
+                (false, _) => (range, weight),
+                (true, Some(weight)) => (range, Some(-weight)),
+                (true, None) => (range.negated(), None),
+            };
             Ok(GroupStat {
                 id: best.id,
                 alternatives: found.map(|s| s.id).collect(),
                 text: best.text,
                 range,
                 weight,
+                negated: best.negated,
             })
         };
         let mut groups = Vec::new();
@@ -610,7 +639,7 @@ impl Additions {
                     kind: "weight",
                     range: Range::default(),
                     stats: vec![GroupStat {
-                        weight: Some(1.0),
+                        weight: Some(if sorted.negated { -1.0 } else { 1.0 }),
                         ..sorted
                     }],
                 });
@@ -777,7 +806,16 @@ mod tests {
             id,
             text: text.into(),
             kind: "explicit".into(),
+            negated: false,
         };
+
+        // The site has only the increased stat; a reduction is negative.
+        if text == "reduced charges per use" {
+            return Ok(vec![TradeStat {
+                negated: true,
+                ..stat("explicit.stat_388617051".into())
+            }]);
+        }
 
         // Two stats share this text, as the two "+# to Spirit" stats do.
         if text == "spirit" {
@@ -1075,5 +1113,72 @@ mod tests {
             json!({ "option": "false" })
         );
         assert_eq!(search.query["sort"], json!({ "price": "asc" }));
+    }
+
+    #[test]
+    fn negates_the_range_of_an_opposite_stat() {
+        let range = |text: &str| text.parse::<Range>().unwrap().negated();
+        // Reduced by at least 20 is increased by at most -20.
+        assert_eq!(
+            range("20"),
+            Range {
+                min: None,
+                max: Some(-20.0)
+            }
+        );
+        assert_eq!(
+            range("..30"),
+            Range {
+                min: Some(-30.0),
+                max: None
+            }
+        );
+        assert_eq!(
+            range("10..20"),
+            Range {
+                min: Some(-20.0),
+                max: Some(-10.0)
+            }
+        );
+        // Any reduction at all.
+        assert_eq!(
+            Range::default().negated(),
+            Range {
+                min: None,
+                max: Some(0.0)
+            }
+        );
+    }
+
+    #[test]
+    fn searches_a_reduced_stat_as_negative_values() {
+        let text = "reduced charges per use";
+        let additions = Additions {
+            require: vec![format!("{text}=20").parse().unwrap()],
+            count: vec![format!("1: {text}").parse().unwrap()],
+            exclude: vec![text.into()],
+            sum: vec![format!("{text}=2").parse().unwrap()],
+            ..Default::default()
+        };
+        let search = additions.apply(POB_QUERY, weights(), resolve).unwrap();
+        let stats = &search.query["query"]["stats"];
+        let filter = |group: usize| &stats[group]["filters"][0];
+
+        assert_eq!(filter(1)["id"], "explicit.stat_388617051");
+        assert_eq!(filter(1)["value"], json!({ "max": -20.0 }));
+        assert_eq!(filter(2)["value"], json!({ "max": 0.0 }));
+        assert_eq!(filter(3)["value"], json!({ "max": 0.0 }));
+        assert_eq!(filter(4)["value"], json!({ "weight": -2.0 }));
+        assert!(search.groups[0].stats[0].negated);
+
+        let sorted = Additions {
+            sort: Some(Sort::Stat(text.into())),
+            ..Default::default()
+        };
+        let search = sorted.apply(POB_QUERY, weights(), resolve).unwrap();
+        assert_eq!(
+            search.query["sort"],
+            json!({ "stat.explicit.stat_388617051": "asc" })
+        );
     }
 }

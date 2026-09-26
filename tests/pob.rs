@@ -1232,6 +1232,17 @@ fn searches_game_data_and_build_sites() {
         pob.trade_stats("Tecrod").unwrap()[0].id,
         "explicit.stat_3418580811|27"
     );
+
+    // The site has only "increased Charges per use", and a reduction is a
+    // negative value of it; a text it words that way is not negated.
+    let reduced = pob.trade_stats("reduced charges per use").unwrap();
+    assert_eq!(reduced[0].id, "explicit.stat_388617051");
+    assert!(reduced.iter().all(|s| s.negated));
+    let explicit = pob.trade_stats("explicit reduced charges per use").unwrap();
+    assert_eq!(explicit[0].id, "explicit.stat_388617051");
+    assert!(explicit[0].negated);
+    assert!(!pob.trade_stats("increased charges per use").unwrap()[0].negated);
+    assert!(!stats[0].negated);
 }
 
 /// Price checks search what sets an item's price, the way traders do, for

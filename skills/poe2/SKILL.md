@@ -525,6 +525,15 @@ repeatable; a stat is a text to find it by or a trade id from `trade stats`):
   `desecrated`, `crafted`, `fractured`, `enchant`, `rune`) keeps to that
   kind: `--require "pseudo intelligence=15"`. Check with `trade stats` when a
   text is ambiguous.
+- The site words many stats one way only and lists the other way as negative
+  values: a 20% reduction is -20 on "#% increased Charges per use". A text
+  that finds no stat is tried with its opposite words (reduced and
+  increased, less and more, slower and faster, lower and higher, shorter and
+  longer), and its values are negated: `--require "reduced charges per
+  use=20"` searches increased Charges per use at most -20, a stat without a
+  range any negative value, and a `--sum` weight counts negative. The output
+  marks such stats "the opposite wording, negated" (`trade stats`:
+  "negated").
 - The site limits how costly a search is, and extra weighted sums cost the
   most. When it refuses a search, `poe2` retries with fewer of PoB's least
   important weights and says how many it left out.

@@ -937,6 +937,10 @@ pub struct TradeStat {
     pub text: String,
     /// The stat's category: pseudo, explicit, implicit, rune, ...
     pub kind: String,
+    /// Found by the opposite word ("reduced" for "increased"), so the text
+    /// asked for is this stat's negative values.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub negated: bool,
 }
 
 /// A trade listing as PoB calculates it in the searched slot.

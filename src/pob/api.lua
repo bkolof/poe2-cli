@@ -2287,33 +2287,13 @@ local function findTradeStats(words, kind)
 	return matches
 end
 
--- Trade site stats matching an id, or a text by its words. A first word
--- naming a kind (pseudo, explicit, implicit, desecrated, ...) keeps to that
--- kind, unless nothing there matches: "crafted modifiers" is still the
--- pseudo count of crafted mods.
-function poe2.tradeStats(query)
-	local stats = tradeHelpers.getTradeStats()
-
-	for _, category in ipairs(stats) do
-		for _, entry in ipairs(category.entries) do
-			if entry.id == query then
-				return { { id = entry.id, text = entry.text, kind = category.id } }
-			end
-		end
-	end
-
-	local words = {}
-
-	for word in query:lower():gmatch("%S+") do
-		table.insert(words, word)
-	end
-
-	if #words == 0 then
-		return {}
-	end
-
+-- Trade site stats matching words. A first word naming a kind (pseudo,
+-- explicit, implicit, desecrated, ...) keeps to that kind, unless nothing
+-- there matches: "crafted modifiers" is still the pseudo count of crafted
+-- mods.
+local function findTradeStatsOfKind(words)
 	if #words > 1 then
-		for _, category in ipairs(stats) do
+		for _, category in ipairs(tradeHelpers.getTradeStats()) do
 			if words[1] == category.id or words[1] == category.label:lower() then
 				local matches = findTradeStats({ select(2, unpack(words)) }, category.id)
 
@@ -2325,6 +2305,61 @@ function poe2.tradeStats(query)
 	end
 
 	return findTradeStats(words)
+end
+
+-- The site words many stats one way only and rolls the other way as a
+-- negative value: "#% increased Charges per use" is -20 for a 20% reduction.
+-- These are its opposite words, as phrasing rather than game data.
+local tradeStatOpposites = {
+	increased = "reduced",
+	reduced = "increased",
+	more = "less",
+	less = "more",
+	faster = "slower",
+	slower = "faster",
+	higher = "lower",
+	lower = "higher",
+	longer = "shorter",
+	shorter = "longer",
+}
+
+-- Trade site stats matching an id, or a text by its words. A text that finds
+-- nothing is tried with its opposite words, and those stats are `negated`:
+-- the text's values are theirs with the sign flipped.
+function poe2.tradeStats(query)
+	for _, category in ipairs(tradeHelpers.getTradeStats()) do
+		for _, entry in ipairs(category.entries) do
+			if entry.id == query then
+				return { { id = entry.id, text = entry.text, kind = category.id } }
+			end
+		end
+	end
+
+	local words, opposites, swapped = {}, {}, false
+
+	for word in query:lower():gmatch("%S+") do
+		table.insert(words, word)
+		table.insert(opposites, tradeStatOpposites[word] or word)
+		swapped = swapped or tradeStatOpposites[word] ~= nil
+	end
+
+	if #words == 0 then
+		return {}
+	end
+
+	local matches = findTradeStatsOfKind(words)
+
+	if #matches > 0 or not swapped then
+		return matches
+	end
+
+	matches = findTradeStatsOfKind(opposites)
+
+	for _, match in ipairs(matches) do
+		match.negated = true
+	end
+
+	return matches
 end
 
 local function tradeStatText(id)
