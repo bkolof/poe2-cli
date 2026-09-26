@@ -406,7 +406,7 @@ fn main() -> Result<()> {
                 };
 
                 if json {
-                    return print_json(item);
+                    return print_build_json(item, loaded.character.as_ref());
                 }
 
                 println!("{}", item.text);

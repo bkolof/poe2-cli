@@ -280,11 +280,11 @@ copy it, is always more reliable.
   `Rune:` line) and pass it to `whatif --slot SLOT --item FILE`.
 - For a poe.ninja character, every build command's header says how old
   poe.ninja's snapshot is ("updated 2h 14m ago, checked 5m ago"), and
-  `--json` of `stats`, `sheet`, `whatif`, `upgrades`, `price` and the trade
-  commands has a `snapshot` object. "Updated" is when poe.ninja last saw the
-  character change, "checked" when it last looked. If the user changed gear
-  since then, say the numbers may be behind; the game's character screen or
-  a fresh poe.ninja visit updates it.
+  `--json` of `stats`, `sheet`, `whatif`, `upgrades`, `price BUILD`,
+  `trade search --slot` and `trade scan` has a `snapshot` object (the array
+  outputs of `skills`, `tree` and `uniques-for` don't). "Updated" is when
+  poe.ninja last saw the character change, "checked" when it last looked. If
+  the user changed gear since then, say the numbers may be behind.
 
 - `whatif` lists only stats that change, PoB-formatted, with `[better]` or
   `[worse]`. Summarise the trade-off; do not just repeat the list.
