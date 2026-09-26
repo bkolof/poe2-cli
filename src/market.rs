@@ -1,6 +1,7 @@
-//! Market data from poe.ninja: the current league, currency exchange rates
-//! and unique item prices. Responses are cached on disk for an hour, about
-//! as often as poe.ninja refreshes them.
+//! Market data from poe.ninja: the current league, Currency Exchange prices
+//! (currency, runes, soul cores, gems, omens and more) and unique item
+//! prices. Responses are cached on disk for an hour, about as often as
+//! poe.ninja refreshes them.
 
 use std::collections::HashMap;
 use std::fs;
@@ -56,7 +57,7 @@ pub struct Rates {
     pub currencies: Vec<Currency>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Currency {
     pub id: String,
     pub name: String,
@@ -85,6 +86,109 @@ impl Rates {
 }
 
 pub fn currency_rates(league: &str) -> Result<Rates> {
+    let mut currencies = exchange_prices(league, &EXCHANGE_TYPES[0])?;
+
+    if currencies.is_empty() {
+        bail!("poe.ninja has no currency prices for league '{league}'");
+    }
+
+    // Divine is the unit, so poe.ninja does not list it as a line.
+    if !currencies.iter().any(|c| c.id == "divine") {
+        currencies.push(Currency {
+            id: "divine".into(),
+            name: "Divine Orb".into(),
+            divines: 1.0,
+        });
+        currencies.sort_by(|a, b| b.divines.total_cmp(&a.divines));
+    }
+
+    Ok(Rates {
+        league: league.to_string(),
+        currencies,
+    })
+}
+
+/// One of poe.ninja's Currency Exchange overviews, as its economy menu lists
+/// them.
+#[derive(Debug, PartialEq)]
+pub struct ExchangeType {
+    /// The overview's `type` in poe.ninja's API.
+    pub id: &'static str,
+    /// The page's name in poe.ninja's URLs.
+    pub slug: &'static str,
+    pub title: &'static str,
+}
+
+/// Every exchange overview, currency first, in poe.ninja's order.
+pub const EXCHANGE_TYPES: &[ExchangeType] = &[
+    exchange("Currency", "currency", "Currency"),
+    exchange("Fragments", "fragments", "Fragments"),
+    exchange("Abyss", "abyssal-bones", "Abyssal Bones"),
+    exchange("UncutGems", "uncut-gems", "Uncut Gems"),
+    exchange("LineageSupportGems", "lineage-support-gems", "Lineage Gems"),
+    exchange("Essences", "essences", "Essences"),
+    exchange("SoulCores", "soul-cores", "Soul Cores"),
+    exchange("Idols", "idols", "Idols"),
+    exchange("Runes", "runes", "Runes"),
+    exchange("Ritual", "omens", "Omens"),
+    exchange("Expedition", "expedition", "Expedition"),
+    exchange("Delirium", "liquid-emotions", "Liquid Emotions"),
+    exchange("Breach", "breach-catalyst", "Catalysts"),
+    exchange("Verisium", "verisium", "Verisium"),
+];
+
+const fn exchange(id: &'static str, slug: &'static str, title: &'static str) -> ExchangeType {
+    ExchangeType { id, slug, title }
+}
+
+impl ExchangeType {
+    /// The name to type: the title in lower case, with dashes.
+    pub fn name(&self) -> String {
+        self.title.to_lowercase().replace(' ', "-")
+    }
+
+    /// By poe.ninja's title, page name or API type, in any case, with or
+    /// without spaces, dashes and a plural `s`: `runes`, `soul cores`,
+    /// `omens`, `Ritual`, `catalyst`, `breach-catalyst`.
+    pub fn find(text: &str) -> Result<&'static Self, String> {
+        let squash = |text: &str| -> String {
+            text.chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+                .to_ascii_lowercase()
+        };
+        let wanted = squash(text);
+
+        EXCHANGE_TYPES
+            .iter()
+            .find(|t| {
+                [t.id, t.slug, t.title].iter().any(|name| {
+                    let name = squash(name);
+                    !wanted.is_empty() && (name == wanted || name == format!("{wanted}s"))
+                })
+            })
+            .ok_or_else(|| {
+                let names: Vec<String> = EXCHANGE_TYPES.iter().map(Self::name).collect();
+                format!("unknown type '{text}'; types: {}", names.join(", "))
+            })
+    }
+}
+
+/// Everything poe.ninja prices in one exchange overview, dearest first, in
+/// divines.
+pub fn exchange_prices(league: &str, kind: &ExchangeType) -> Result<Vec<Currency>> {
+    let url = format!(
+        "{BASE_URL}/economy/exchange/current/overview?league={}&type={}",
+        encode(league),
+        kind.id
+    );
+    let key = format!("{league}-{}", kind.id.to_lowercase());
+    parse_exchange(&cached_get(&key, &url)?)
+}
+
+/// An exchange overview's prices: `lines` hold the values by id, `items`
+/// the names.
+fn parse_exchange(body: &str) -> Result<Vec<Currency>> {
     #[derive(Deserialize)]
     struct Overview {
         lines: Vec<Line>,
@@ -104,23 +208,13 @@ pub fn currency_rates(league: &str) -> Result<Rates> {
         name: String,
     }
 
-    let url = format!(
-        "{BASE_URL}/economy/exchange/current/overview?league={}&type=Currency",
-        encode(league)
-    );
-    let overview: Overview =
-        serde_json::from_str(&cached_get(&format!("{league}-currency"), &url)?)?;
-
-    if overview.lines.is_empty() {
-        bail!("poe.ninja has no currency prices for league '{league}'");
-    }
-
+    let overview: Overview = serde_json::from_str(body)?;
     let names: HashMap<String, String> = overview
         .items
         .into_iter()
         .map(|item| (item.id, item.name))
         .collect();
-    let mut currencies: Vec<Currency> = overview
+    let mut prices: Vec<Currency> = overview
         .lines
         .into_iter()
         .map(|line| Currency {
@@ -132,21 +226,44 @@ pub fn currency_rates(league: &str) -> Result<Rates> {
             divines: line.primary_value,
         })
         .collect();
+    prices.sort_by(|a, b| b.divines.total_cmp(&a.divines));
+    Ok(prices)
+}
 
-    // Divine is the unit, so poe.ninja does not list it as a line.
-    if !currencies.iter().any(|c| c.id == "divine") {
-        currencies.push(Currency {
-            id: "divine".into(),
-            name: "Divine Orb".into(),
-            divines: 1.0,
-        });
+/// The exchange price of an item by its full name, from the first overview
+/// that has it.
+pub fn find_exchange(
+    league: &str,
+    name: &str,
+) -> Result<Option<(&'static ExchangeType, Currency)>> {
+    for kind in EXCHANGE_TYPES {
+        let found = exchange_prices(league, kind)?
+            .into_iter()
+            .find(|c| fold(&c.name) == fold(name));
+
+        if let Some(found) = found {
+            return Ok(Some((kind, found)));
+        }
     }
 
-    currencies.sort_by(|a, b| b.divines.total_cmp(&a.divines));
-    Ok(Rates {
-        league: league.to_string(),
-        currencies,
-    })
+    Ok(None)
+}
+
+/// A name in lower case without accents, so that "oisin" finds "Oisín".
+pub fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -291,6 +408,55 @@ mod tests {
         assert_eq!(price("20 c").currency, "chaos");
         assert!("ex".parse::<Price>().is_err());
         assert!("5 mirrors".parse::<Price>().is_err());
+    }
+
+    #[test]
+    fn finds_exchange_types_by_any_name() {
+        let id = |text: &str| ExchangeType::find(text).unwrap().id;
+
+        assert_eq!(id("runes"), "Runes");
+        assert_eq!(id("rune"), "Runes");
+        assert_eq!(id("Soul Cores"), "SoulCores");
+        assert_eq!(id("soul-core"), "SoulCores");
+        assert_eq!(id("omens"), "Ritual");
+        assert_eq!(id("ritual"), "Ritual");
+        assert_eq!(id("catalysts"), "Breach");
+        assert_eq!(id("breach-catalyst"), "Breach");
+        assert_eq!(id("lineage-gems"), "LineageSupportGems");
+        assert_eq!(id("lineage-support-gems"), "LineageSupportGems");
+        assert_eq!(id("abyssal bones"), "Abyss");
+        assert!(ExchangeType::find("").is_err());
+
+        let error = ExchangeType::find("maps").unwrap_err();
+        assert!(error.contains("soul-cores"), "{error}");
+        assert!(error.contains("liquid-emotions"), "{error}");
+    }
+
+    #[test]
+    fn parses_exchange_overviews() {
+        let body = r#"{
+            "core": { "primary": "divine" },
+            "lines": [
+                { "id": "adept-rune", "primaryValue": 0.05, "volumePrimaryValue": 1.0 },
+                { "id": "aldurs-legacy", "primaryValue": 396.5 },
+                { "id": "unnamed", "primaryValue": 1.5 }
+            ],
+            "items": [
+                { "id": "adept-rune", "name": "Adept Rune", "category": "Runes" },
+                { "id": "aldurs-legacy", "name": "Aldur's Legacy", "category": "Runes" }
+            ]
+        }"#;
+        let prices = parse_exchange(body).unwrap();
+        let names: Vec<&str> = prices.iter().map(|p| p.name.as_str()).collect();
+
+        assert_eq!(names, ["Aldur's Legacy", "unnamed", "Adept Rune"]);
+        assert_eq!(prices[0].divines, 396.5);
+    }
+
+    #[test]
+    fn folds_accents() {
+        assert_eq!(fold("Oisín's Oath"), "oisin's oath");
+        assert_eq!(fold("oisin's oath"), fold("OISÍN'S OATH"));
     }
 
     #[test]

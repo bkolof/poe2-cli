@@ -110,11 +110,14 @@ poe2 trade login                          # store your POESESSID (read from stdi
 poe2 trade search BUILD --slot Boots --budget 5 --require "movement speed=25" --open
 poe2 trade search BUILD --slot Boots --name "Atziri's Step"    # a unique, calculated
 poe2 trade search BUILD --slot jewel --jewel-type radius       # jewels for a socket
+poe2 trade search --name "Oisín's Oath" --status securable     # a gem, rune or unique, no build needed
 poe2 trade scan BUILD --budget 5          # the best upgrade in every gear slot
 poe2 trade stats "fire resistance"        # trade site stats, for --require and friends
 poe2 price --item item.txt                # price check an item, like Sidekick
 poe2 price BUILD                          # price every equipped item
 poe2 prices                               # currency rates from poe.ninja
+poe2 prices --type runes                  # Currency Exchange prices: runes, soul-cores, omens, ...
+poe2 prices "oisin"                       # an item's exchange price, in every type
 poe2 export BUILD                         # build code for PoB's "Import from code"
 poe2 chars 'Name#1234'                    # an account's public characters
 poe2 mods "movement speed" --base "Silk Slippers"
@@ -135,7 +138,9 @@ filter (`--filter ilvl=80`, `es=150..`, `corrupted=false`, ...), sort by price,
 a sum or a stat (`--sort`), and merge in raw query JSON (`--query`);
 `--show-query` prints the query without searching. `--name` and `--base`
 search for a unique or an item base instead of PoB's weights, and jewel
-sockets (`--slot jewel`) are searched for base or radius jewels. `trade scan` runs one
+sockets (`--slot jewel`) are searched for base or radius jewels. Without
+`--slot`, `--name` finds the cheapest listings of a unique, gem, rune or soul
+core, next to its poe.ninja price, without a build. `trade scan` runs one
 weighted search per gear slot and ranks the upgrades side by side.
 
 `price` checks what an item is worth the way traders do: a unique by name,

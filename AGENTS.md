@@ -76,13 +76,19 @@ Facts checked against the live services; recheck them when something breaks.
     a query has, not on a filter count: one sum passed with 89 filters, three
     failed with 14. Searches retry with fewer of PoB's weights.
   - Instant buyout listings carry a hideout token instead of a whisper.
+    Listings of offline sellers (status `any`) carry neither.
   - The price filter converts currencies at the site's own rates, which
     differ from poe.ninja's; budgets are enforced again after fetching.
 - **poe.ninja.** Unique prices come from
   `/poe2/api/economy/stash/current/item/overview?league=<name>&type=UniqueArmours`
   (also `UniqueWeapons`, `UniqueAccessories`, `UniqueJewels`, `UniqueFlasks`,
   `UniqueCharms`), with `primaryValue` in divines. Currency comes from
-  `/poe2/api/economy/exchange/current/overview?league=<name>&type=Currency`.
+  `/poe2/api/economy/exchange/current/overview?league=<name>&type=Currency`,
+  and the other exchange overviews the same way: `Fragments`, `Abyss`,
+  `UncutGems`, `LineageSupportGems`, `Essences`, `SoulCores`, `Idols`,
+  `Runes`, `Ritual` (omens), `Expedition`, `Delirium` (liquid emotions),
+  `Breach` (catalysts) and `Verisium`. The list is the site's economy menu,
+  in its frontend bundle (the pages with `availableViews: ["exchange"]`).
   League names match the trade site's.
 - **PoB internals in use.**
   - `CombinedDPS` is damage per use for skills with `skillData.showAverage`

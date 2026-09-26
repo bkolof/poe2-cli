@@ -59,12 +59,13 @@ names a character but not the account, ask for it.
 | Which uniques are worth buying? | `poe2 uniques-for BUILD --slot Boots [--budget 2]` |
 | Find the best items to buy | `poe2 trade search BUILD --slot Boots --budget 5 [--require "movement speed=25"] [--open]` |
 | Price a specific unique or base, calculated | `poe2 trade search BUILD --slot Boots --name "Atziri's Step"` or `--base "Silk Slippers"` |
+| Buy a gem, rune, soul core or unique (no build needed) | `poe2 trade search --name "Oisín's Oath" [--status securable]` |
 | Find a jewel | `poe2 trade search BUILD --slot jewel [--jewel-type radius]` |
 | Best upgrade in every slot | `poe2 trade scan BUILD --budget 5 [--slot Boots --slot Gloves]` |
 | Find a trade site stat | `poe2 trade stats "fire resistance"` |
 | What is this item worth? | `poe2 price --item -` with the item text on stdin |
 | What is my gear worth? | `poe2 price BUILD` |
-| Currency prices | `poe2 prices` |
+| Currency Exchange prices: currency, runes, soul cores, gems, omens, ... | `poe2 prices [--type runes] [NAME]` |
 | PoB code for the GUI | `poe2 export BUILD` |
 | Mods, gems, uniques | `poe2 mods "movement speed" [--base "Silk Slippers"]`, `poe2 gems NAME`, `poe2 uniques NAME` |
 
@@ -113,6 +114,29 @@ from poe.ninja, for the character's league.
   `--sort pob`.
 - In a jewel socket, `--jewel-type radius` searches radius jewels (Time-Lost)
   instead of base jewels. Search both: they weigh different mods.
+- Without `--slot`, `trade search --name NAME` lists the cheapest listings of
+  a unique, gem, rune, soul core or anything else by name (or `--base` for a
+  base), with nothing calculated, so no build is needed; a BUILD only sets
+  the league and caps the level to wear it. Names match poe.ninja's without
+  accents or case (`oisin's oath`). `--require`, `--filter` and the other
+  options above still apply.
+- `--status` picks the listings: `securable` is instant buyout only (bought
+  on the site, even from offline sellers), `available` (the default) adds
+  sellers who are online and trade in person, `online` is only those, and
+  `any` includes offline sellers, who cannot sell right now.
+
+#### Currency Exchange
+
+Runes, soul cores, lineage and uncut gems, omens, catalysts, essences,
+fragments and other stackables are traded on the in-game Currency Exchange,
+often for much less than trade site listings ask. `poe2 prices --type TYPE`
+lists poe.ninja's exchange prices (`currency` by default; also `runes`,
+`soul-cores`, `lineage-gems`, `uncut-gems`, `omens`, `catalysts`,
+`essences`, `fragments`, `idols`, `abyssal-bones`, `expedition`,
+`liquid-emotions`, `verisium`), and `poe2 prices NAME` finds an item in all of
+them. A slotless `trade search` shows the exchange price next to the
+listings and says when the exchange is cheaper; tell the user to buy there
+then.
 
 #### Advanced searches
 

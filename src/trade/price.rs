@@ -343,6 +343,10 @@ pub struct Offer {
     pub seller: Option<String>,
     /// When it was listed.
     pub indexed: Option<String>,
+    /// The message for the seller, when the seller trades in person.
+    pub whisper: Option<String>,
+    /// Whether it can be bought on the site right away.
+    pub instant_buyout: bool,
 }
 
 /// The priced listings in fetch responses, in the order fetched.
@@ -363,6 +367,9 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
         price: Option<PriceInfo>,
         account: Option<Account>,
         indexed: Option<String>,
+        whisper: Option<String>,
+        /// Instant buyout listings carry one instead of a whisper.
+        hideout_token: Option<String>,
     }
 
     #[derive(Deserialize)]
@@ -407,6 +414,8 @@ pub fn offers(bodies: &[String], rates: &Rates) -> Result<Vec<Offer>> {
                 currency: price.currency,
                 seller: entry.listing.account.map(|a| a.name),
                 indexed: entry.listing.indexed,
+                whisper: entry.listing.whisper,
+                instant_buyout: entry.listing.hideout_token.is_some(),
             });
         }
     }
@@ -735,13 +744,23 @@ mod tests {
         };
         let listing = |amount: f64, currency: &str| {
             json!({
-                "listing": { "price": { "amount": amount, "currency": currency }, "account": { "name": "x" } },
+                "listing": {
+                    "price": { "amount": amount, "currency": currency },
+                    "account": { "name": "x" },
+                    "hideout_token": "token",
+                },
                 "item": { "name": "", "typeLine": "Quickslip Shoes" }
             })
         };
         let body = json!({ "result": [
             listing(1.0, "exalted"),
-            listing(20.0, "exalted"),
+            {
+                "listing": {
+                    "price": { "amount": 20.0, "currency": "exalted" },
+                    "whisper": "@x Hi, I would like to buy your Quickslip Shoes",
+                },
+                "item": { "name": "", "typeLine": "Quickslip Shoes" }
+            },
             listing(30.0, "exalted"),
             listing(5.0, "unknown"),
             { "listing": { "price": null }, "item": { "typeLine": "Quickslip Shoes" } },
@@ -751,6 +770,9 @@ mod tests {
         let offers = offers(&[body], &rates).unwrap();
         assert_eq!(offers.len(), 4);
         assert_eq!(offers[0].name, "Quickslip Shoes");
+        assert!(offers[0].instant_buyout && offers[0].whisper.is_none());
+        assert!(!offers[1].instant_buyout);
+        assert!(offers[1].whisper.as_ref().unwrap().starts_with("@x Hi"));
         assert_eq!(estimate(&offers), Some(0.2));
         assert_eq!(estimate(&[]), None);
 
@@ -764,6 +786,8 @@ mod tests {
                 divines: Some(divines),
                 seller: None,
                 indexed: None,
+                whisper: None,
+                instant_buyout: false,
             })
             .collect();
         assert_eq!(estimate(&asks), Some(2.0));

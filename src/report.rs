@@ -7,10 +7,11 @@ use poe2::pob::model::{
 };
 
 use crate::Rank;
-use crate::shop::{PricedListing, PricedUnique, SlotSearch};
-use poe2::market::Rates;
+use crate::shop::{ItemSearch, NinjaPrice, PricedListing, PricedUnique, SlotSearch};
+use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::TradeStat;
 use poe2::trade::price::{ENOUGH_LISTINGS, ESTIMATE_FROM, Offer, PriceCheck};
+use poe2::trade::query::Search;
 
 pub fn header(info: &BuildInfo, character: Option<&Character>) {
     let class = info.ascendancy.as_deref().unwrap_or(&info.class);
@@ -390,35 +391,7 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         );
     }
 
-    for group in &search.groups {
-        let stats = |weighted: bool| -> String {
-            group
-                .stats
-                .iter()
-                .map(|s| match (weighted, s.weight) {
-                    (true, Some(weight)) => format!("{} x{weight}", s.text),
-                    _ => format!("{} {}", s.text, s.range).trim_end().to_string(),
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-
-        match group.kind {
-            "and" => println!("  requires {}", stats(false)),
-            "not" => println!("  excludes {}", stats(false)),
-            "count" => println!(
-                "  at least {} of: {}",
-                group.range.min.unwrap_or(1.0),
-                stats(false)
-            ),
-            "weight" => println!("  weighted sum {}: {}", group.range, stats(true)),
-            _ => {}
-        }
-    }
-
-    if !search.filters.is_empty() {
-        println!("  filters: {}", search.filters.join(", "));
-    }
+    search_additions(search);
 
     println!(
         "{} listings match, sorted by {}; calculated the best {} with PoB, ranked by {}.\n",
@@ -497,7 +470,102 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         );
     }
 
+    if let Some(ninja) = &found.ninja {
+        println!("\n{}", ninja_line(ninja, rates));
+    }
+
     println!("\nTrade site: {}", found.url);
+}
+
+/// The cheapest listings of an item searched for without a slot.
+pub fn item_search(found: &ItemSearch, league: &str, rates: &Rates) {
+    let item = &found.search.query["query"];
+    let wanted: Vec<&str> = [&item["name"], &item["type"]]
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    let status = match item["status"]["option"].as_str() {
+        Some("securable") => "instant buyout only",
+        Some("available") => "instant buyout or sellers online",
+        Some("online") => "sellers online",
+        _ => "every listing",
+    };
+    println!("{} in {league}, {status}", wanted.join(", "));
+    search_additions(&found.search);
+    let total = found.total.map_or("Some".into(), |t| t.to_string());
+
+    if found.offers.is_empty() {
+        println!("{total} listings match.");
+    } else {
+        println!("{total} listings match. The cheapest:\n");
+    }
+
+    for offer in &found.offers {
+        let listed = offer.indexed.as_deref().map_or(String::new(), |i| {
+            format!(", listed {}", i.split('T').next().unwrap_or(i))
+        });
+        println!("{:>10}  {}{listed}", offer_price(offer, rates), offer.name);
+
+        match (&offer.whisper, offer.instant_buyout) {
+            (Some(whisper), _) => println!("{:>12}{whisper}", ""),
+            (None, true) => println!("{:>12}instant buyout on the trade site", ""),
+            (None, false) => println!("{:>12}seller offline", ""),
+        }
+    }
+
+    if let Some(ninja) = &found.ninja {
+        println!("\n{}", ninja_line(ninja, rates));
+        let cheapest = found.offers.iter().filter_map(|o| o.divines).next();
+
+        if ninja.exchange.is_some() && cheapest.is_none_or(|c| ninja.divines < c) {
+            println!("Cheaper than any listing here: buy it on the Currency Exchange.");
+        }
+    }
+
+    println!("\nTrade site: {}", found.url);
+}
+
+fn ninja_line(ninja: &NinjaPrice, rates: &Rates) -> String {
+    match ninja.exchange {
+        Some(exchange) => format!(
+            "poe.ninja: {} on the Currency Exchange ({exchange}).",
+            rates.format(ninja.divines)
+        ),
+        None => format!("poe.ninja: {}.", rates.format(ninja.divines)),
+    }
+}
+
+/// The stat groups and filters the user added to a search.
+fn search_additions(search: &Search) {
+    for group in &search.groups {
+        let stats = |weighted: bool| -> String {
+            group
+                .stats
+                .iter()
+                .map(|s| match (weighted, s.weight) {
+                    (true, Some(weight)) => format!("{} x{weight}", s.text),
+                    _ => format!("{} {}", s.text, s.range).trim_end().to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
+        match group.kind {
+            "and" => println!("  requires {}", stats(false)),
+            "not" => println!("  excludes {}", stats(false)),
+            "count" => println!(
+                "  at least {} of: {}",
+                group.range.min.unwrap_or(1.0),
+                stats(false)
+            ),
+            "weight" => println!("  weighted sum {}: {}", group.range, stats(true)),
+            _ => {}
+        }
+    }
+
+    if !search.filters.is_empty() {
+        println!("  filters: {}", search.filters.join(", "));
+    }
 }
 
 /// Each slot's best value listings, the slots with the biggest upgrade first.
@@ -763,18 +831,49 @@ fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
     )
 }
 
-pub fn prices(rates: &Rates, limit: usize) {
-    println!("Currency in {}, from poe.ninja:\n", rates.league);
+pub fn prices(
+    league: &str,
+    groups: &[(&ExchangeType, Vec<Currency>)],
+    rates: &Rates,
+    name: Option<&str>,
+    limit: usize,
+) {
+    if groups.is_empty() {
+        println!(
+            "Nothing on poe.ninja's Currency Exchange in {league} is named like '{}'.",
+            name.unwrap_or_default()
+        );
+        return;
+    }
+
     let exalted = rates.divines("exalted");
 
-    for currency in rates.currencies.iter().take(limit) {
-        let in_exalted = exalted
-            .map(|e| format!("{:>12.2} ex", currency.divines / e))
-            .unwrap_or_default();
+    for (index, (kind, prices)) in groups.iter().enumerate() {
+        let separator = if index == 0 { "" } else { "\n" };
         println!(
-            "{:<32}{:>12.4} div{in_exalted}",
-            currency.name, currency.divines
+            "{separator}{} in {league}, from poe.ninja's Currency Exchange:\n",
+            kind.title
         );
+        let width = prices
+            .iter()
+            .map(|p| p.name.chars().count())
+            .max()
+            .unwrap_or(0)
+            + 2;
+
+        for price in prices.iter().take(limit) {
+            let in_exalted = exalted
+                .map(|e| format!("{:>12.2} ex", price.divines / e))
+                .unwrap_or_default();
+            println!(
+                "{:<width$}{:>12.4} div{in_exalted}",
+                price.name, price.divines
+            );
+        }
+
+        if prices.len() > limit {
+            println!("... and {} more (--limit).", prices.len() - limit);
+        }
     }
 }
 

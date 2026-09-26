@@ -615,14 +615,15 @@ impl Search {
     }
 }
 
-/// A search for a unique by name or for an item base, without PoB's weights:
-/// capped in price (exalted orb equivalents) and in the level to wear it.
+/// A search for a unique by name or for an item type (a base, gem, rune, ...),
+/// without PoB's weights: capped in price (exalted orb equivalents) and, for
+/// a build, in the level to wear it.
 pub fn item_query(
     status: &str,
     name: Option<&str>,
     base: Option<&str>,
     max_exalted: f64,
-    max_level: u32,
+    max_level: Option<u32>,
 ) -> String {
     let mut query = json!({
         "query": {
@@ -630,10 +631,13 @@ pub fn item_query(
             "stats": [],
             "filters": {
                 "trade_filters": { "filters": { "price": { "max": max_exalted } } },
-                "req_filters": { "filters": { "lvl": { "max": max_level } } },
             },
         },
     });
+
+    if let Some(level) = max_level {
+        query["query"]["filters"]["req_filters"]["filters"]["lvl"] = json!({ "max": level });
+    }
 
     if let Some(name) = name {
         query["query"]["name"] = json!(name);
@@ -951,7 +955,7 @@ mod tests {
             Some("Atziri's Step"),
             Some("Cinched Boots"),
             500.0,
-            80,
+            Some(80),
         );
         let additions = Additions {
             sum: vec!["fire=1".parse().unwrap()],
@@ -961,6 +965,10 @@ mod tests {
 
         assert_eq!(search.query["query"]["name"], "Atziri's Step");
         assert_eq!(search.query["query"]["type"], "Cinched Boots");
+        assert_eq!(
+            search.query["query"]["filters"]["req_filters"]["filters"]["lvl"],
+            json!({ "max": 80 })
+        );
         assert_eq!(search.query["sort"], json!({ "price": "asc" }));
         assert_eq!(search.min_weight, None);
 
@@ -981,5 +989,26 @@ mod tests {
             ..Default::default()
         };
         assert!(min_weight.apply(&query, Vec::new(), resolve).is_err());
+    }
+
+    #[test]
+    fn searches_a_type_without_a_build() {
+        let query = item_query("securable", None, Some("Oisín's Oath"), 1e7, None);
+        let additions = Additions {
+            filter: vec!["corrupted=false".parse().unwrap()],
+            ..Default::default()
+        };
+        let search = additions.apply(&query, Vec::new(), resolve).unwrap();
+        let q = &search.query["query"];
+
+        assert_eq!(q["type"], "Oisín's Oath");
+        assert!(q.get("name").is_none());
+        assert_eq!(q["status"]["option"], "securable");
+        assert!(q["filters"].get("req_filters").is_none());
+        assert_eq!(
+            q["filters"]["misc_filters"]["filters"]["corrupted"],
+            json!({ "option": "false" })
+        );
+        assert_eq!(search.query["sort"], json!({ "price": "asc" }));
     }
 }

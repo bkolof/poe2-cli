@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use poe2::market::{self, Price, Rates};
 use poe2::ninja::Character;
 use poe2::pob::model::{Listing, UniqueCandidate};
+use poe2::trade::price::Offer;
 use poe2::trade::query::Search;
 use serde::Serialize;
 
@@ -98,6 +99,32 @@ pub struct SlotSearch {
     #[serde(flatten)]
     pub search: Search,
     pub listings: Vec<PricedListing>,
+    /// poe.ninja's price for a unique searched by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ninja: Option<NinjaPrice>,
+}
+
+/// A search by name or base without a slot: the cheapest listings, with
+/// nothing for PoB to calculate.
+#[derive(Debug, Serialize)]
+pub struct ItemSearch {
+    pub url: String,
+    pub total: Option<u64>,
+    #[serde(flatten)]
+    pub search: Search,
+    /// Cheapest first, at poe.ninja's rates.
+    pub offers: Vec<Offer>,
+    pub ninja: Option<NinjaPrice>,
+}
+
+/// What poe.ninja says something costs.
+#[derive(Debug, Serialize)]
+pub struct NinjaPrice {
+    /// In divines.
+    pub divines: f64,
+    /// The Currency Exchange category it is priced in; none for a unique,
+    /// which poe.ninja prices from trade listings.
+    pub exchange: Option<&'static str>,
 }
 
 /// Price the listings and mark the best value ones: going up in price, each

@@ -6,7 +6,7 @@ use std::io::{self, IsTerminal, Read};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use poe2::market::{self, Price, Rates};
+use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
 use poe2::pob::model::{TradeQueryRequest, TradeStat, WhatIfRequest};
 use poe2::pob::{self, Pob};
@@ -15,7 +15,7 @@ use poe2::trade::price;
 use poe2::trade::query::{self, Additions, Count, Filter, Require, Search, Sort, Sum};
 use poe2::trade::{self, session};
 use serde::Serialize;
-use shop::SlotSearch;
+use shop::{ItemSearch, NinjaPrice, SlotSearch};
 
 /// Path of Exile 2 build analysis, backed by headless Path of Building.
 ///
@@ -164,11 +164,20 @@ enum Command {
         #[arg(long, requires = "item")]
         open: bool,
     },
-    /// Currency exchange rates from poe.ninja
+    /// Currency Exchange prices from poe.ninja: currency, runes, soul cores,
+    /// gems, omens and the rest
     Prices {
+        /// Only items whose name contains this; without --type, every type is searched
+        name: Option<String>,
+        /// What to price: currency (the default), fragments, abyssal-bones, uncut-gems,
+        /// lineage-gems, essences, soul-cores, idols, runes, omens, expedition,
+        /// liquid-emotions, catalysts or verisium
+        #[arg(long = "type", value_parser = ExchangeType::find)]
+        kind: Option<&'static ExchangeType>,
         /// The league (default: the current challenge league)
         #[arg(long)]
         league: Option<String>,
+        /// How many to show per type
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
@@ -186,17 +195,24 @@ enum TradeCommand {
     /// Find the best value items for a slot: PoB weights the search, then
     /// calculates every listing it fetches
     ///
+    /// Without --slot, finds the cheapest listings of a unique, gem, rune,
+    /// soul core or other item by --name (or a base by --base), with
+    /// poe.ninja's price next to them; the build is then optional and only
+    /// sets the league and the level to wear it.
+    ///
     /// Stats are given by their trade site text or id (see `trade stats`).
     Search {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
-        build: String,
+        #[arg(required_unless_present_any = ["name", "base"])]
+        build: Option<String>,
         /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"; a jewel socket as
         /// "Jewel <node id>", or "jewel" for an empty allocated one
-        #[arg(long)]
-        slot: String,
+        #[arg(long, requires = "build")]
+        slot: Option<String>,
         #[command(flatten)]
         trade: TradeArgs,
-        /// Search for a unique by name instead of PoB's weighted search
+        /// Search for a unique by name instead of PoB's weighted search; without
+        /// --slot, also a gem, rune, soul core or anything else by its name
         #[arg(long)]
         name: Option<String>,
         /// Search for an item base, e.g. "Silk Slippers", instead of PoB's weighted search
@@ -599,15 +615,58 @@ fn main() -> Result<()> {
 
             report::price_checks(&checks, &failed, &league, &rates);
         }
-        Command::Prices { league, limit } => {
+        Command::Prices {
+            name,
+            kind,
+            league,
+            limit,
+        } => {
             let league = league.map_or_else(market::current_league, Ok)?;
             let rates = market::currency_rates(&league)?;
+            let kinds = match (kind, &name) {
+                (Some(kind), _) => vec![kind],
+                (None, Some(_)) => market::EXCHANGE_TYPES.iter().collect(),
+                (None, None) => vec![&market::EXCHANGE_TYPES[0]],
+            };
+            let mut groups = Vec::new();
 
-            if json {
-                return print_json(&rates);
+            for kind in kinds {
+                // The rates also have the divine orb, which is the unit.
+                let mut prices = if *kind == market::EXCHANGE_TYPES[0] {
+                    rates.currencies.clone()
+                } else {
+                    market::exchange_prices(&league, kind)?
+                };
+
+                if let Some(name) = &name {
+                    prices.retain(|p| market::fold(&p.name).contains(&market::fold(name)));
+                }
+
+                if !prices.is_empty() {
+                    groups.push((kind, prices));
+                }
             }
 
-            report::prices(&rates, limit);
+            if json {
+                let currencies: Vec<_> = groups
+                    .iter()
+                    .flat_map(|(kind, prices)| {
+                        prices.iter().map(|price| {
+                            serde_json::json!({
+                                "type": kind.name(),
+                                "id": price.id,
+                                "name": price.name,
+                                "divines": price.divines,
+                            })
+                        })
+                    })
+                    .collect();
+                return print_json(
+                    &serde_json::json!({ "league": league, "currencies": currencies }),
+                );
+            }
+
+            report::prices(&league, &groups, &rates, name.as_deref(), limit);
         }
     }
 
@@ -685,6 +744,34 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
                 min_weight,
                 raw,
             };
+
+            // Without a slot there is nothing to calculate, so no build is needed.
+            let Some(slot) = slot else {
+                let (market, search, ninja) =
+                    item_search_query(build.as_deref(), name, base, &trade, &additions)?;
+
+                if show_query {
+                    return print_json(&search.query);
+                }
+
+                let client = trade::Client::new()?;
+                let found = market.find(&client, search, ninja, trade.fetch)?;
+
+                if open {
+                    open::that(&found.url).with_context(|| format!("cannot open {}", found.url))?;
+                }
+
+                if json {
+                    return print_json(
+                        &serde_json::json!({ "league": market.league, "search": found }),
+                    );
+                }
+
+                report::item_search(&found, &market.league, &market.rates);
+                return Ok(());
+            };
+
+            let build = build.context("a search for a slot needs a build")?;
             let (pob, loaded) = self::open(&build)?;
             let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
             let target = if name.is_some() || base.is_some() {
@@ -699,7 +786,15 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             }
 
             let client = trade::Client::new()?;
-            let found = market.search(&pob, &client, search, trade.by, trade.fetch)?;
+            let mut found = market.search(&pob, &client, search, trade.by, trade.fetch)?;
+
+            if let Target::Item { name: Some(_), .. } = &target {
+                let item = &found.search.query["query"];
+                found.ninja = market.unique_price(
+                    item["name"].as_str().unwrap_or_default(),
+                    item["type"].as_str().unwrap_or_default(),
+                )?;
+            }
 
             if open {
                 open::that(&found.url).with_context(|| format!("cannot open {}", found.url))?;
@@ -804,24 +899,8 @@ impl TradeMarket {
         additions: &Additions,
     ) -> Result<(String, Search)> {
         let slot = pob.trade_slot(slot)?;
-        let exalted = self
-            .rates
-            .divines("exalted")
-            .context("poe.ninja has no exalted orb rate")?;
-        // Without a budget, a very high cap still leaves out unpriced listings.
-        let max_exalted = self.budget.map_or(1e7, |divines| divines / exalted);
-        let resolve = |text: &str| -> Result<Vec<TradeStat>> {
-            let stats = pob.trade_stats(text)?;
-            let best = stats
-                .first()
-                .with_context(|| format!("no trade site stat matches '{text}'"))?;
-            // Stats can share a text: two "+# to Spirit" stats come from different mods.
-            Ok(stats
-                .iter()
-                .filter(|s| s.text == best.text && s.kind == best.kind)
-                .cloned()
-                .collect())
-        };
+        let max_exalted = self.max_exalted()?;
+        let resolve = |text: &str| resolve_stat(pob, text);
 
         let search = match target {
             Target::Weighted(jewel_type) => {
@@ -848,7 +927,7 @@ impl TradeMarket {
                     unique.as_ref().map(|u| u.name.as_str()),
                     unique.as_ref().map(|u| u.base.as_str()).or(base.as_deref()),
                     max_exalted,
-                    pob.info()?.level,
+                    Some(pob.info()?.level),
                 );
                 additions.apply(&query, Vec::new(), resolve)?
             }
@@ -896,8 +975,146 @@ impl TradeMarket {
             total: result.total,
             search,
             listings,
+            ninja: None,
         })
     }
+
+    /// Run a search without a slot and fetch its cheapest listings. The site
+    /// converts prices at its own rates, so listings over the budget at
+    /// poe.ninja's rates are left out here.
+    fn find(
+        &self,
+        client: &trade::Client,
+        search: Search,
+        ninja: Option<NinjaPrice>,
+        fetch: usize,
+    ) -> Result<ItemSearch> {
+        let result = client.search(&self.league, &search.query)?;
+        let ids: Vec<String> = result.result.iter().take(fetch).cloned().collect();
+        let mut offers = if ids.is_empty() {
+            Vec::new()
+        } else {
+            price::offers(&client.fetch(&result.id, &ids)?, &self.rates)?
+        };
+        offers.retain(|o| match (self.budget, o.divines) {
+            (Some(budget), Some(divines)) => divines <= budget,
+            (Some(_), None) => false,
+            (None, _) => true,
+        });
+        offers.sort_by(|a, b| {
+            let price = |o: &price::Offer| o.divines.unwrap_or(f64::INFINITY);
+            price(a).total_cmp(&price(b))
+        });
+        Ok(ItemSearch {
+            url: trade::search_url(&self.league, &result.id),
+            total: result.total,
+            search,
+            offers,
+            ninja,
+        })
+    }
+
+    /// The largest price to search for, in exalted orbs.
+    fn max_exalted(&self) -> Result<f64> {
+        let exalted = self
+            .rates
+            .divines("exalted")
+            .context("poe.ninja has no exalted orb rate")?;
+        // Without a budget, a very high cap still leaves out unpriced listings.
+        Ok(self.budget.map_or(1e7, |divines| divines / exalted))
+    }
+
+    /// poe.ninja's price for a unique, from its trade listings.
+    fn unique_price(&self, name: &str, base: &str) -> Result<Option<NinjaPrice>> {
+        let prices = market::unique_prices(&self.league)?;
+        Ok(
+            market::unique_price(&prices, name, base).map(|p| NinjaPrice {
+                divines: p.divines,
+                exchange: None,
+            }),
+        )
+    }
+}
+
+/// The query for a search by name or base without a slot, and poe.ninja's
+/// price for what it finds. A name is a unique's when PoB knows one, else
+/// an item poe.ninja prices on the Currency Exchange (a gem, rune, soul core,
+/// ...), whose exact name the site needs; else it is searched as written.
+fn item_search_query(
+    build: Option<&str>,
+    name: Option<String>,
+    base: Option<String>,
+    trade: &TradeArgs,
+    additions: &Additions,
+) -> Result<(TradeMarket, Search, Option<NinjaPrice>)> {
+    if name.is_none() && base.is_none() {
+        anyhow::bail!(
+            "pass --slot for PoB's weighted search, or --name or --base to search without one"
+        );
+    }
+
+    let (pob, character, level) = match build {
+        Some(build) => {
+            let (pob, loaded) = open(build)?;
+            let level = pob.info()?.level;
+            (pob, loaded.character, Some(level))
+        }
+        None => (Pob::start(&pob::ensure_installed()?)?, None, None),
+    };
+    let market = TradeMarket::new(trade, character.as_ref())?;
+    let unique = name.as_deref().and_then(|n| pob.find_unique(n).ok());
+    let (item_name, item_type, ninja) = match (unique, name) {
+        (Some(unique), _) => {
+            if let Some(base) = &base
+                && !unique.base.eq_ignore_ascii_case(base)
+            {
+                anyhow::bail!("{} is a {}, not a {base}", unique.name, unique.base);
+            }
+
+            let ninja = market.unique_price(&unique.name, &unique.base)?;
+            (Some(unique.name), Some(unique.base), ninja)
+        }
+        (None, Some(name)) => {
+            if base.is_some() {
+                anyhow::bail!("'{name}' is not a unique, so it has no base to search with");
+            }
+
+            match market::find_exchange(&market.league, &name)? {
+                Some((kind, price)) => {
+                    let ninja = NinjaPrice {
+                        divines: price.divines,
+                        exchange: Some(kind.title),
+                    };
+                    (None, Some(price.name), Some(ninja))
+                }
+                None => (None, Some(name), None),
+            }
+        }
+        (None, None) => (None, base, None),
+    };
+    let query = query::item_query(
+        status_id(trade.status),
+        item_name.as_deref(),
+        item_type.as_deref(),
+        market.max_exalted()?,
+        level,
+    );
+    let search = additions.apply(&query, Vec::new(), |text| resolve_stat(&pob, text))?;
+    Ok((market, search, ninja))
+}
+
+/// The trade stats a text finds. Stats can share a text: two "+# to Spirit"
+/// stats come from different mods, and an item with either will do.
+fn resolve_stat(pob: &Pob, text: &str) -> Result<Vec<TradeStat>> {
+    let stats = pob.trade_stats(text)?;
+    let best = stats
+        .first()
+        .with_context(|| format!("no trade site stat matches '{text}'"))?;
+    Ok(stats
+        .iter()
+        .filter(|s| s.text == best.text && s.kind == best.kind)
+        .cloned()
+        .collect())
 }
 
 fn rank_id(rank: Rank) -> &'static str {
@@ -947,4 +1164,50 @@ fn read_input(path: &str) -> Result<String> {
 fn print_json(value: &impl Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("poe2").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn searches_need_a_slot_and_build_or_a_name() {
+        let search = |args: &[&str]| match parse(args).map(|cli| cli.command) {
+            Ok(Command::Trade(TradeCommand::Search {
+                build, slot, name, ..
+            })) => Ok((build, slot, name)),
+            Ok(_) => unreachable!("not a search"),
+            Err(error) => Err(error.kind()),
+        };
+
+        assert_eq!(
+            search(&["trade", "search", "--name", "Oisín's Oath"]),
+            Ok((None, None, Some("Oisín's Oath".into())))
+        );
+        assert_eq!(
+            search(&["trade", "search", "b", "--slot", "Boots"]),
+            Ok((Some("b".into()), Some("Boots".into()), None))
+        );
+        assert!(search(&["trade", "search", "--slot", "Boots", "--name", "x"]).is_err());
+        assert!(search(&["trade", "search"]).is_err());
+    }
+
+    #[test]
+    fn prices_take_an_exchange_type() {
+        let Command::Prices { name, kind, .. } =
+            parse(&["prices", "--type", "soul cores", "atziri"])
+                .unwrap()
+                .command
+        else {
+            unreachable!("not prices");
+        };
+
+        assert_eq!(kind.map(|k| k.id), Some("SoulCores"));
+        assert_eq!(name.as_deref(), Some("atziri"));
+        assert!(parse(&["prices", "--type", "maps"]).is_err());
+    }
 }
