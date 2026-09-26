@@ -40,8 +40,42 @@ fn installed() -> Option<PathBuf> {
     dir
 }
 
+/// Stats the pinned PoB calculates differently from PoB v0.23.1, which
+/// poe.ninja stored the fixture's stats with, at their new values.
+const CHANGED_SINCE_STORED: &[(&str, f64)] = &[
+    // Patch 0.5.5 raised the staff's Soul Core of Topotante from 15% to 25%
+    // elemental penetration, and PoB now rebuilds socketed rune mods from its
+    // rune data rather than the item's rune lines (PoB-PoE2 #2505 and #2366):
+    // elemental hits deal 15% more.
+    ("AverageDamage", 12704.503478890707),
+    ("AverageBurstDamage", 12704.503478890707),
+    ("TotalDPS", 16977.28208891123),
+    ("WithBleedDPS", 16977.28208891123),
+    ("WithPoisonDPS", 16977.28208891123),
+    ("WithIgniteDPS", 16995.202164433293),
+    ("CombinedDPS", 16995.202164433293),
+    // Upfront costs are whole numbers after cost efficiency (PoB-PoE2 #2458).
+    ("ManaCost", 83.0),
+    ("ManaPerSecondCost", 110.91456),
+    // Runic Ward (PoB-PoE2 #2146): the quest rewards' increased Global
+    // Armour, Evasion and Energy Shield no longer raise the boots' Ward (50,
+    // was 72), so the hit pool is 22 smaller.
+    ("TotalEHP", 10762.207487443186),
+    ("PhysicalMaximumHitTaken", 3367.0),
+    ("FireMaximumHitTaken", 12904.0),
+    ("ColdMaximumHitTaken", 12426.0),
+    ("LightningMaximumHitTaken", 11982.0),
+    ("ChaosMaximumHitTaken", 3108.0),
+    // Damage conversion rounds its percentages instead of the converted
+    // damage (PoB-PoE2 #2477), which lowers the physical damage leeched from
+    // slightly.
+    ("LifeLeechGainRate", 140.61740823435315),
+    ("ManaLeechGainRate", 67.75664399041342),
+];
+
 /// poe.ninja stores PoB's own results as `PlayerStat` entries in its build
-/// export. Headless PoB at the pinned version must reproduce them exactly.
+/// export. Headless PoB at the pinned version must reproduce them exactly,
+/// apart from the stats it calculates differently from the PoB poe.ninja used.
 #[test]
 fn calculates_the_stats_poe_ninja_stored() {
     let Some(pob_dir) = installed() else { return };
@@ -67,7 +101,11 @@ fn calculates_the_stats_poe_ninja_stored() {
         compared.len()
     );
 
-    for (key, expected, actual) in compared {
+    for (key, stored, actual) in compared {
+        let expected = CHANGED_SINCE_STORED
+            .iter()
+            .find(|(stat, _)| stat == key)
+            .map_or(stored, |(_, value)| *value);
         let tolerance = expected.abs().max(1.0) * 1e-9;
         assert!(
             (expected - actual).abs() <= tolerance,

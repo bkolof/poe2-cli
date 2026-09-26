@@ -29,8 +29,8 @@ binary downloaded in a browser is blocked the first time: on macOS run
 `xattr -d com.apple.quarantine poe2` once, and on Windows choose "More info",
 then "Run anyway".
 
-The first calculation downloads the pinned Path of Building release (about
-390 MB, 65 MB unpacked) into `poe2/pob/<version>` under the local data
+The first calculation downloads the pinned Path of Building version (about
+430 MB, 78 MB unpacked) into `poe2/pob/<version>` under the local data
 directory: `~/.local/share` on Linux, `~/Library/Application Support` on
 macOS, `%LOCALAPPDATA%` on Windows.
 
@@ -164,10 +164,13 @@ runs.
    passive tooltips for every comparison, its sidebar for stats, and its data
    tables for searches. `report.rs` formats the results for people.
 
-The PoB version is pinned in `pob/install.rs`. To move to a new PoB release,
-bump `VERSION` and run the tests: `tests/pob.rs` checks that headless PoB
-reproduces the stats poe.ninja stored in a real build. It skips itself when
-the pinned PoB is not installed yet.
+The PoB version is pinned in `pob/install.rs` as a commit (`COMMIT`) and a
+name for it (`VERSION`): PoB's weekly beta of 2026-09-25, which has the game
+data of patch 0.5.5 that no release has yet. To move to another, change both
+and run the tests: `tests/pob.rs` checks that headless PoB reproduces the
+stats poe.ninja stored in a real build, apart from those it lists as
+calculated differently since. It skips itself when the pinned PoB is not
+installed yet.
 
 ## Development
 

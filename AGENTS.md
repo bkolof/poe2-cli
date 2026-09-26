@@ -24,8 +24,8 @@ local checkout links it into the agent's skills directory.
   - `api.lua` holds one Lua function per feature, and Rust calls them through
     `Pob::call` in `mod.rs`.
   - `model.rs` mirrors what `api.lua` returns, field for field.
-  - `install.rs` downloads the pinned PoB release (`VERSION`) into the local
-    data directory.
+  - `install.rs` downloads the pinned PoB commit (`COMMIT`, named by
+    `VERSION`) into the local data directory.
 - `src/source.rs` turns a BUILD argument into build XML.
 - `src/ninja.rs` is the poe.ninja profile API; `src/market.rs` is poe.ninja
   prices, cached on disk for an hour.
@@ -40,11 +40,13 @@ local checkout links it into the agent's skills directory.
   calculations. Examples: `build.calcsTab:GetMiscCalculator()` (the calculator
   behind PoB's tooltips) for comparisons, `build.displayStats` for stat lists,
   PoB's `TradeQueryGenerator` and `TradeQueryRequests` for trade.
-- The PoB source to read is in `~/.local/share/poe2/pob/v0.23.1/src`.
+- The PoB source to read is in `~/.local/share/poe2/pob/beta-2026-09-25/src`.
 - For quick Lua experiments, the Podman image `localhost/poe2-pob:v0.23.1`
   runs a script against that directory:
-  `podman run --rm --network=none --entrypoint luajit -v ~/.local/share/poe2/pob/v0.23.1:/pob:ro,z -v <dir>:/work:ro,z -w /pob/src localhost/poe2-pob:v0.23.1 /work/x.lua`,
-  where the script `dofile`s copies of `boot.lua` and `api.lua`.
+  `podman run --rm --network=none --entrypoint luajit -v ~/.local/share/poe2/pob/beta-2026-09-25:/pob:ro,z -v <dir>:/work:ro,z -w /pob/src localhost/poe2-pob:v0.23.1 /work/x.lua`,
+  where the script `dofile`s copies of `boot.lua` and `api.lua`. The image
+  only provides LuaJIT and lua-utf8: its tag names the PoB it was built with,
+  which the mount replaces.
 - Gotchas:
   - Raise user-facing Lua errors with `error(msg, 0)`.
   - Serialise requests to Lua with `serialize_none_to_null(false)`, or
@@ -52,6 +54,8 @@ local checkout links it into the agent's skills directory.
   - `Pob::start` changes the working directory, so read user files before it.
   - PoB reports load errors via `launch.promptMsg`; `poe2.load` turns that
     into an error.
+  - PoB classes are constructed as `new("Item"):Item(raw)`; `new` refuses
+    constructor arguments.
 - Verify changes against the real build, not only the tests:
   `poe2 stats tests/fixtures/koftespies.pob`, or a live character as
   `'Account#1234/Character'` (ask the user for theirs; trade and price checks
@@ -94,7 +98,18 @@ Facts checked against the live services; recheck them when something breaks.
 - **PoB internals in use.**
   - `CombinedDPS` is damage per use for skills with `skillData.showAverage`
     (the "per use" skills).
-  - Skills granted by the tree carry `group.source = "Tree:<id>"`.
+  - Skills granted by the tree carry `group.source = "Tree:<id>"`. Weapons'
+    default attacks are generated groups with `group.source = "Default Attack"`,
+    bound to their weapon's set.
+  - Skill groups can be bound to one weapon set (`set1`, `set2`). PoB
+    calculates the main skill's set; groups on both follow the Items tab's
+    active set. A recalculation binds a group the active set's weapons cannot
+    use to the other set, and it stays bound.
+  - PoB rebuilds socketed rune and soul core mods from the item's `Rune:`
+    names with its current rune data (inferring the names from `{rune}` lines
+    when missing), so rune values follow the data, not the item text.
+  - The trade query generator keeps only as many weights as fit the site's
+    complexity limit (about 31), and adds empty `and` and `not` groups.
   - The weighted-search defaults are `FullDPS` 1.0 and `TotalEHP` 0.5.
   - `output.CharmLimit` is only set in breakdowns; the charm count comes from
     the `CharmLimit` mods, which include quest rewards.

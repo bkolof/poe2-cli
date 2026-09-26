@@ -1,4 +1,4 @@
-//! Downloads the pinned PoB-PoE2 release into the user's local data directory.
+//! Downloads the pinned PoB-PoE2 commit into the user's local data directory.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -7,11 +7,16 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use flate2::read::GzDecoder;
 
-/// The PoB-PoE2 release this binary is tested against. Bumping it means
-/// running the stats regression test in `tests/pob.rs`.
-pub const VERSION: &str = "v0.23.1";
+/// The PoB-PoE2 version this binary is tested against, as the install
+/// directory and messages name it. Bumping it (and `COMMIT`) means running the
+/// stats regression test in `tests/pob.rs`.
+pub const VERSION: &str = "beta-2026-09-25";
 
-/// Where the pinned release lives, if it is fully installed.
+/// The commit `VERSION` names: PoB's weekly `beta` build of 2026-09-25. It has
+/// the game data of patch 0.5.5, which no PoB release has yet.
+const COMMIT: &str = "d36a2e171779fa4a82cd40a87d4b10dd5990c6f4";
+
+/// Where the pinned version lives, if it is fully installed.
 pub fn installed_dir() -> Option<PathBuf> {
     let dir = release_dir().ok()?;
     dir.join("src/HeadlessWrapper.lua").is_file().then_some(dir)
@@ -29,9 +34,9 @@ pub fn ensure_installed() -> Result<PathBuf> {
         fs::remove_dir_all(&staging)?;
     }
 
-    eprintln!("Downloading Path of Building {VERSION} (about 390 MB, once per version)...");
+    eprintln!("Downloading Path of Building {VERSION} (about 430 MB, once per version)...");
     let url = format!(
-        "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/archive/refs/tags/{VERSION}.tar.gz"
+        "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/archive/{COMMIT}.tar.gz"
     );
     // The download itself can take a while, so only its start is time-limited.
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -65,7 +70,7 @@ fn unpack(archive: impl std::io::Read, target: &Path) -> Result<()> {
     for entry in archive.entries()? {
         let mut entry = entry?;
         let path = entry.path()?.into_owned();
-        // Drop the archive's top-level `PathOfBuilding-PoE2-<version>/` directory.
+        // Drop the archive's top-level `PathOfBuilding-PoE2-<commit>/` directory.
         let relative: PathBuf = path.components().skip(1).collect();
 
         if !is_needed(&relative) || !entry.header().entry_type().is_file() {

@@ -70,7 +70,7 @@ names a character but not the account, ask for it.
 | Mods, gems, uniques | `poe2 mods "movement speed" [--base "Silk Slippers"]`, `poe2 gems NAME`, `poe2 uniques NAME` |
 
 Every command takes `--json`. Build commands take a few seconds each; the very
-first run downloads PoB (about 390 MB), so tell the user when that happens.
+first run downloads PoB (about 430 MB), so tell the user when that happens.
 
 Slots are named `Weapon 1`, `Weapon 2`, `Helmet`, `Body Armour`, `Gloves`,
 `Boots`, `Amulet`, `Ring 1`, `Ring 2`, `Belt`, `Charm 1` to `3`, `Flask 1`

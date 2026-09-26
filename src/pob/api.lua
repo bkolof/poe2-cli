@@ -359,7 +359,7 @@ function poe2.whatIf(request)
 		return { points = points, passives = passives, results = { { changes = compare(baseOutput, output), problems = problems(baseOutput, output) } } }
 	end
 
-	local item = new("Item", request.item)
+	local item = new("Item"):Item(request.item)
 
 	if not item.base then
 		error("PoB does not recognise this item; paste the full text copied in game with Ctrl+C", 0)
@@ -571,7 +571,7 @@ function poe2.slotUpgrades(slotName)
 	local upgrades = {}
 
 	for _, tier in pairs(bestTier) do
-		local testItem = new("Item", raw)
+		local testItem = new("Item"):Item(raw)
 		local lines = {}
 
 		for _, line in ipairs(tier.mod) do
@@ -609,7 +609,7 @@ function poe2.uniquesForSlot(slotName)
 
 	for _, list in pairs(data.uniques) do
 		for _, raw in ipairs(list) do
-			local item = new("Item", raw)
+			local item = new("Item"):Item(raw)
 
 			if item.base and build.itemsTab:IsItemValidForSlot(item, name) then
 				local result = impact(baseOutput, calcFunc({ repSlotName = name, repItem = item }), 1)
@@ -633,7 +633,7 @@ function poe2.searchMods(query, baseName)
 	local testItem
 
 	if baseName then
-		testItem = new("Item", "Rarity: RARE\nTest\n" .. baseName)
+		testItem = new("Item"):Item("Rarity: RARE\nTest\n" .. baseName)
 
 		if not testItem.base then
 			error("no item base named '" .. baseName .. "'", 0)
@@ -861,7 +861,7 @@ function poe2.findUnique(query)
 	for _, list in pairs(data.uniques) do
 		for _, raw in ipairs(list) do
 			if raw:match("^[^\n]+"):lower() == query:lower() then
-				local item = new("Item", raw)
+				local item = new("Item"):Item(raw)
 				return { name = item.title, base = item.baseName }
 			end
 		end
@@ -890,7 +890,7 @@ function poe2.tradeQuery(request)
 		error("unknown status or ranking", 0)
 	end
 
-	local generator = new("TradeQueryGenerator", { itemsTab = build.itemsTab })
+	local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab })
 	local generated = {}
 	generator.requesterCallback = function(_, json, err)
 		generated.json, generated.err = json, err
@@ -1218,7 +1218,7 @@ local function describeForPrice(item, slotName)
 	local full = item
 
 	if (item.quality or 0) < 20 then
-		full = new("Item", item:BuildRaw())
+		full = new("Item"):Item(item:BuildRaw())
 		full.quality = 20
 		full:BuildModList()
 	end
@@ -1239,7 +1239,7 @@ local function describeForPrice(item, slotName)
 		-- Search for the gloves as they were, on any base: the original base and
 		-- its defences are not known.
 		local original, untraced = untransformFistsOfStone(item)
-		searched = new("Item", "Rarity: RARE\nPrice Check\nStocky Mitts\nImplicits: 0\n" .. table.concat(original, "\n"))
+		searched = new("Item"):Item("Rarity: RARE\nPrice Check\nStocky Mitts\nImplicits: 0\n" .. table.concat(original, "\n"))
 		note = "Fists of Stone gloves are priced as the gloves they were, on any base, with each mod turned back into the one it came from"
 
 		for _, line in ipairs(untraced) do
@@ -1317,7 +1317,7 @@ end
 
 -- A pasted item, described for a price check.
 function poe2.priceItem(text)
-	local item = new("Item", text)
+	local item = new("Item"):Item(text)
 
 	if not item.base then
 		error("PoB does not recognise this item; paste the full text copied in game with Ctrl+C", 0)
@@ -1350,7 +1350,7 @@ end
 -- own trade window does it, and calculated in a slot.
 function poe2.evaluateListings(slotName, bodies)
 	local name = findSlot(slotName)
-	local requests = new("TradeQueryRequests")
+	local requests = new("TradeQueryRequests"):TradeQueryRequests()
 	local listings = {}
 
 	for _, body in ipairs(bodies) do
@@ -1370,7 +1370,7 @@ function poe2.evaluateListings(slotName, bodies)
 	local results = {}
 
 	for _, listing in ipairs(listings) do
-		local item = new("Item", listing.item_string)
+		local item = new("Item"):Item(listing.item_string)
 
 		if item.base then
 			local output = calcFunc({ repSlotName = name, repItem = item })
