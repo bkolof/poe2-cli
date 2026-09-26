@@ -154,10 +154,28 @@ local function impact(baseOutput, output, points)
 		return old ~= 0 and (total(output, stat) / old * 100 - 100) or 0
 	end
 
+	-- The hit the build survives worst, of PoB's max hit per damage type.
+	local function lowestMaxHit(o)
+		local lowest
+
+		for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+			local hit = o[kind .. "MaximumHitTaken"]
+
+			if hit and (not lowest or hit < lowest) then
+				lowest = hit
+			end
+		end
+
+		return lowest
+	end
+
+	local oldMaxHit, newMaxHit = lowestMaxHit(baseOutput), lowestMaxHit(output)
+
 	return {
 		points = points,
 		dpsPercent = percent("CombinedDPS"),
 		ehpPercent = percent("TotalEHP"),
+		maxHitPercent = oldMaxHit and newMaxHit and oldMaxHit ~= 0 and (newMaxHit / oldMaxHit * 100 - 100) or nil,
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
 		problems = problems(baseOutput, output),

@@ -240,6 +240,37 @@ fn parse_utc(text: &str) -> Option<u64> {
     u64::try_from(days * 86_400 + hour * 3_600 + minute * 60 + second).ok()
 }
 
+/// A time as poe.ninja writes it, to the whole second: `parse_utc` in
+/// reverse (Howard Hinnant's civil_from_days), so that saved results carry
+/// times in the same form as the snapshots they come with.
+pub fn format_utc(time: SystemTime) -> String {
+    let seconds = time
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let (days, second_of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    let days = days + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        second_of_day / 3_600,
+        second_of_day / 60 % 60,
+        second_of_day % 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +307,20 @@ mod tests {
         assert_eq!(parse_utc("2000-03-01T00:00:59Z"), Some(951_868_859));
         assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_utc("2026-09-25 23:26:13"), None);
+    }
+
+    #[test]
+    fn formats_utc_times() {
+        for text in [
+            "2026-09-25T23:26:13Z",
+            "2024-02-29T12:00:00Z",
+            "2000-03-01T00:00:59Z",
+            "1970-01-01T00:00:00Z",
+            "2023-12-31T23:59:59Z",
+        ] {
+            let time = UNIX_EPOCH + Duration::from_secs(parse_utc(text).unwrap());
+            assert_eq!(format_utc(time), text);
+        }
     }
 
     #[test]

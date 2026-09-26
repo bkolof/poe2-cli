@@ -1,0 +1,839 @@
+{
+ "league": "Forbidden Rites",
+ "budget": 2.0,
+ "fetched": "2026-09-26T08:24:23Z",
+ "searches": [
+  {
+   "droppedWeights": 0,
+   "filters": [],
+   "groups": [],
+   "listings": [
+    {
+     "amount": 50.0,
+     "bestValue": false,
+     "currency": "exalted",
+     "divines": 0.09945,
+     "dpsPercent": -1.6013339155786923,
+     "ehpPercent": -12.124076259140438,
+     "energyShield": -276.0,
+     "id": "86276f70c35e63f5dda5f1ae46a2e82e3958cc16452472c0c5b1c51653ca0b63",
+     "itemText": "Rarity: Rare\nWoe Hold\nFeathered Mitts\nArmour: 289\nItem Level: 82\nQuality: 20\nSockets: S\nLevelReq: 59\nImplicits: 1\n{enchant}Damage Penetrates 14% Lightning Resistance\n+92 to Armour\nAdds 23 to 35 Fire damage to Attacks\nAdds 10 to 16 Cold damage to Attacks\n+2 to Level of all Melee Skills\n+31% to Fire Resistance\n{desecrated}+9 to Strength and Dexterity\nCorrupted",
+     "life": 19.0,
+     "maxHitPercent": -3.5352286773794788,
+     "meetsRequirements": true,
+     "name": "Woe Hold, Feathered Mitts",
+     "points": 1,
+     "problems": [],
+     "score": -13.72541017471913,
+     "seller": "Seller#0001",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-1",
+     "whisper": null
+    },
+    {
+     "amount": 6.0,
+     "bestValue": false,
+     "currency": "chaos",
+     "divines": 0.7853999999999999,
+     "dpsPercent": 0.950110218074542,
+     "ehpPercent": -14.694240538012394,
+     "energyShield": -276.0,
+     "id": "28e6506d56336fd6bb978480f27ec234c0934d6d158295c1e8ed1c41d82f2676",
+     "itemText": "Rarity: Rare\nRift Touch\nKnightly Mitts\nArmour: 194\nItem Level: 76\nQuality: 20\nSockets: S\nLevelReq: 65\nImplicits: 4\n{enchant}Damage Penetrates 13% Lightning Resistance\n{enchant}{rune}+18% to Lightning Resistance\n{enchant}{rune}Bonded: +20 to maximum Life\n{enchant}{rune}Bonded: +20 to maximum Mana\nAdds 12 to 23 Fire damage to Attacks\nAdds 2 to 35 Lightning damage to Attacks\n+104 to Accuracy Rating\n+2 to Level of all Melee Skills\n23% increased Critical Damage Bonus\nGain 31 Mana per enemy killed\nCorrupted",
+     "life": 0.0,
+     "maxHitPercent": -4.103831891223734,
+     "meetsRequirements": false,
+     "name": "Rift Touch, Knightly Mitts",
+     "points": 1,
+     "problems": [
+      "Rift Touch, Knightly Mitts needs 80 Strength, the build would have 79"
+     ],
+     "score": -13.744130319937852,
+     "seller": "Seller#0002",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-2",
+     "whisper": null
+    },
+    {
+     "amount": 1.0,
+     "bestValue": false,
+     "currency": "divine",
+     "divines": 1.0,
+     "dpsPercent": 0.5786025952187401,
+     "ehpPercent": -10.409189689376277,
+     "energyShield": -276.0,
+     "id": "b3717f300a3268d162ae09e95ad59264f0b1cb444679fbd8440c1d5c2f92a296",
+     "itemText": "Rarity: Rare\nViper Knuckle\nOrnate Mitts\nArmour: 205\nItem Level: 81\nQuality: 20\nSockets: S\nLevelReq: 70\nImplicits: 1\n{enchant}Damage Penetrates 13% Lightning Resistance\nAdds 26 to 43 Fire damage to Attacks\nAdds 15 to 24 Cold damage to Attacks\n+53 to maximum Mana\n+2 to Level of all Melee Skills\nGain 16 Mana per enemy killed\n{desecrated}+16% to Cold and Chaos Resistances\nCorrupted",
+     "life": 0.0,
+     "maxHitPercent": 13.770086526576037,
+     "meetsRequirements": false,
+     "name": "Viper Knuckle, Ornate Mitts",
+     "points": 1,
+     "problems": [
+      "Viper Knuckle, Ornate Mitts needs 87 Strength, the build would have 79"
+     ],
+     "score": -9.830587094157536,
+     "seller": "Seller#0003",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-3",
+     "whisper": null
+    }
+   ],
+   "minWeight": 156.02497294096,
+   "query": {
+    "engine": "new",
+    "query": {
+     "filters": {
+      "misc_filters": {
+       "disabled": false,
+       "filters": {
+        "mirrored": false
+       }
+      },
+      "req_filters": {
+       "disabled": false,
+       "filters": {
+        "lvl": {
+         "max": 82
+        }
+       }
+      },
+      "trade_filters": {
+       "filters": {
+        "price": {
+         "max": 1005.5304172951
+        }
+       }
+      },
+      "type_filters": {
+       "filters": {
+        "category": {
+         "option": "armour.gloves"
+        },
+        "rarity": {
+         "option": "nonunique"
+        }
+       }
+      }
+     },
+     "stats": [
+      {
+       "filters": [
+        {
+         "id": "explicit.stat_9187492",
+         "value": {
+          "weight": 39.553680710812
+         }
+        },
+        {
+         "id": "enchant.stat_2653955271",
+         "value": {
+          "weight": 5.1067589506551
+         }
+        },
+        {
+         "id": "enchant.stat_818778753",
+         "value": {
+          "weight": 3.1410523429121
+         }
+        },
+        {
+         "id": "enchant.stat_9187492",
+         "value": {
+          "weight": 39.501853930678
+         }
+        },
+        {
+         "id": "explicit.stat_1573130764",
+         "value": {
+          "weight": 1.9349964071198
+         }
+        },
+        {
+         "id": "explicit.stat_1754445556",
+         "value": {
+          "weight": 1.9000587212547
+         }
+        },
+        {
+         "id": "explicit.stat_587431675",
+         "value": {
+          "weight": 1.3522942148593
+         }
+        },
+        {
+         "id": "explicit.stat_681332047",
+         "value": {
+          "weight": 2.9995330372919
+         }
+        },
+        {
+         "id": "explicit.stat_378817135",
+         "value": {
+          "weight": 2.0407673326338
+         }
+        },
+        {
+         "id": "explicit.stat_4067062424",
+         "value": {
+          "weight": 1.8953899246614
+         }
+        },
+        {
+         "id": "explicit.stat_3313255158",
+         "value": {
+          "weight": 2.9995330372919
+         }
+        },
+        {
+         "id": "explicit.stat_3556824919",
+         "value": {
+          "weight": 1.2694253607125
+         }
+        },
+        {
+         "id": "explicit.stat_3032590688",
+         "value": {
+          "weight": 1.606465981128
+         }
+        },
+        {
+         "id": "explicit.stat_2923486259",
+         "value": {
+          "weight": 1.2253267045472
+         }
+        },
+        {
+         "id": "explicit.stat_3393628375",
+         "value": {
+          "weight": 1.2031484905328
+         }
+        },
+        {
+         "id": "explicit.stat_3465022881",
+         "value": {
+          "weight": 1.2031484905328
+         }
+        },
+        {
+         "id": "explicit.stat_3033371881",
+         "value": {
+          "weight": 0.70791879944044
+         }
+        },
+        {
+         "id": "enchant.stat_3417711605",
+         "value": {
+          "weight": 0.7748636005626
+         }
+        },
+        {
+         "id": "explicit.stat_3372524247",
+         "value": {
+          "weight": 0.34372917993683
+         }
+        },
+        {
+         "id": "explicit.stat_3299347043",
+         "value": {
+          "weight": 0.1100372825751
+         }
+        },
+        {
+         "id": "explicit.stat_53045048",
+         "value": {
+          "weight": 0.081941079482606
+         }
+        },
+        {
+         "id": "explicit.stat_4052037485",
+         "value": {
+          "weight": 0.21117208031178
+         }
+        },
+        {
+         "id": "explicit.stat_4080418644",
+         "value": {
+          "weight": 0.22035707421972
+         }
+        },
+        {
+         "id": "explicit.stat_3484657501",
+         "value": {
+          "weight": 0.029248720349092
+         }
+        },
+        {
+         "id": "explicit.stat_1535626285",
+         "value": {
+          "weight": 0.21806168802993
+         }
+        },
+        {
+         "id": "explicit.stat_538848803",
+         "value": {
+          "weight": 0.21806168802993
+         }
+        },
+        {
+         "id": "explicit.stat_3791899485",
+         "value": {
+          "weight": 0.043627446097207
+         }
+        },
+        {
+         "id": "explicit.stat_1303248024",
+         "value": {
+          "weight": 0.043627446097205
+         }
+        },
+        {
+         "id": "explicit.stat_1829102168",
+         "value": {
+          "weight": 0.043627446097207
+         }
+        }
+       ],
+       "type": "weight",
+       "value": {
+        "min": 156.02497294096
+       }
+      }
+     ],
+     "status": {
+      "option": "available"
+     }
+    },
+    "sort": {
+     "statgroup.0": "desc"
+    }
+   },
+   "slot": "Gloves",
+   "sort": "PoB's weighted sum",
+   "total": 2734,
+   "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites/H4sIAAAAAAAAA6VW2W7bQAz8Fz0bAs89_CtFEaiOmgpQ7ESW0wSB_70j94ANiG2Avq0hcnY4HNL73nwdxrmfjs32vXkcjru7q9_3w7H7Mvb3zfZrNx77zW3sNB2mP9_O500z9c8fzR5fxgtI99psi5yX7Hnq7vvr_Kvj0zTs-j8JTOStKxlnqc4_s9-eouRdN_cPh-ltOR-e5uGwb7ZNNz0eTlP7MB5e-mOzkO-mYb6N2R_2p_3wfOqb8-WO49zNQPx0hY7zgAKb_vVpHHbD3C4xd5VLtirNpnnpxtOF-Pd-ePg2N1utrbumQpmpMCrf_EbY7751-18Aklyru2Rew_CWKWUv1Sn5Uv8qRgGJXLLrKo2WjclFTSpLBPGPOogLaCq4lCuAGyXYs7JSTrYGwm1VqzUZ1OAag2Q3M3dPAQjBECULi1uOQBBgypBtHUNdpJqwFa8aYaTCqkKW1zCkrbW6KilcyTXC0FwKZ9ZVHtIStEgZtyTVUBCD5JTEJFAVztBSq1hKbCERNEZgHy__Uw2aUsQQsc5EEkSF39Fg8RCEQKRSKqtMuE2ULHktzBJKIhVeLgk4ARGwEKhmsIjEklRNUjQyiZDCIFYJWCETBVcSQZf_B4RUNXMAQm2mvAxnrWZkFoyvYkFisBKtlgOQDMXQG_IkKdYkiy9WWzU9tWoXh4AKtlo4OSr4bpB_dRtRy9jpwCni-Wah3Y4wVr6TrbqEWqzTip2WqxWBY-LZcXQAlQeiCDP-VqigSxzvNUOAcUm2OoFAwR2OJmGj1L_4DT5IqJiCLhNcbVhshC1JNYRh16WDEpdUKDHGi5YuxOqWYogJOvQxEF1sCVdGVGCAJNksEWShcFnzshIMVwXy3sKEi4ULnEkC1h9k8_nnQwJAv4Ku0h4HvAnYE7piCK9GNV0ylqtOx9vXxUs3jMvjBy-HHzsWtMliCQAA",
+   "weights": [
+    {
+     "id": "explicit.stat_9187492",
+     "text": "# to Level of all Melee Skills",
+     "weight": 39.553680710812
+    },
+    {
+     "id": "enchant.stat_2653955271",
+     "text": "Damage Penetrates #% Fire Resistance",
+     "weight": 5.1067589506551
+    },
+    {
+     "id": "enchant.stat_818778753",
+     "text": "Damage Penetrates #% Lightning Resistance",
+     "weight": 3.1410523429121
+    },
+    {
+     "id": "enchant.stat_9187492",
+     "text": "# to Level of all Melee Skills",
+     "weight": 39.501853930678
+    },
+    {
+     "id": "explicit.stat_1573130764",
+     "text": "Adds # to # Fire damage to Attacks",
+     "weight": 1.9349964071198
+    },
+    {
+     "id": "explicit.stat_1754445556",
+     "text": "Adds # to # Lightning damage to Attacks",
+     "weight": 1.9000587212547
+    },
+    {
+     "id": "explicit.stat_587431675",
+     "text": "#% increased Critical Hit Chance",
+     "weight": 1.3522942148593
+    },
+    {
+     "id": "explicit.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "weight": 2.9995330372919
+    },
+    {
+     "id": "explicit.stat_378817135",
+     "text": "#% to Fire and Chaos Resistances",
+     "weight": 2.0407673326338
+    },
+    {
+     "id": "explicit.stat_4067062424",
+     "text": "Adds # to # Cold damage to Attacks",
+     "weight": 1.8953899246614
+    },
+    {
+     "id": "explicit.stat_3313255158",
+     "text": "#% increased Skill Speed if you've consumed a Frenzy Charge Recently",
+     "weight": 2.9995330372919
+    },
+    {
+     "id": "explicit.stat_3556824919",
+     "text": "#% increased Critical Damage Bonus",
+     "weight": 1.2694253607125
+    },
+    {
+     "id": "explicit.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "weight": 1.606465981128
+    },
+    {
+     "id": "explicit.stat_2923486259",
+     "text": "#% to Chaos Resistance",
+     "weight": 1.2253267045472
+    },
+    {
+     "id": "explicit.stat_3393628375",
+     "text": "#% to Cold and Chaos Resistances",
+     "weight": 1.2031484905328
+    },
+    {
+     "id": "explicit.stat_3465022881",
+     "text": "#% to Lightning and Chaos Resistances",
+     "weight": 1.2031484905328
+    },
+    {
+     "id": "explicit.stat_3033371881",
+     "text": "Gain Deflection Rating equal to #% of Evasion Rating",
+     "weight": 0.70791879944044
+    },
+    {
+     "id": "enchant.stat_3417711605",
+     "text": "Damage Penetrates #% Cold Resistance",
+     "weight": 0.7748636005626
+    },
+    {
+     "id": "explicit.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "weight": 0.34372917993683
+    },
+    {
+     "id": "explicit.stat_3299347043",
+     "text": "# to maximum Life",
+     "weight": 0.1100372825751
+    },
+    {
+     "id": "explicit.stat_53045048",
+     "text": "# to Evasion Rating (Local)",
+     "weight": 0.081941079482606
+    },
+    {
+     "id": "explicit.stat_4052037485",
+     "text": "# to maximum Energy Shield (Local)",
+     "weight": 0.21117208031178
+    },
+    {
+     "id": "explicit.stat_4080418644",
+     "text": "# to Strength",
+     "weight": 0.22035707421972
+    },
+    {
+     "id": "explicit.stat_3484657501",
+     "text": "# to Armour (Local)",
+     "weight": 0.029248720349092
+    },
+    {
+     "id": "explicit.stat_1535626285",
+     "text": "# to Strength and Intelligence",
+     "weight": 0.21806168802993
+    },
+    {
+     "id": "explicit.stat_538848803",
+     "text": "# to Strength and Dexterity",
+     "weight": 0.21806168802993
+    },
+    {
+     "id": "explicit.stat_3791899485",
+     "text": "#% increased Ignite Magnitude",
+     "weight": 0.043627446097207
+    },
+    {
+     "id": "explicit.stat_1303248024",
+     "text": "#% increased Magnitude of Ailments you inflict",
+     "weight": 0.043627446097205
+    },
+    {
+     "id": "explicit.stat_1829102168",
+     "text": "#% increased Duration of Damaging Ailments on Enemies",
+     "weight": 0.043627446097207
+    }
+   ]
+  },
+  {
+   "droppedWeights": 0,
+   "filters": [],
+   "groups": [],
+   "listings": [
+    {
+     "amount": 4.0,
+     "bestValue": true,
+     "currency": "exalted",
+     "divines": 0.007956,
+     "dpsPercent": 0.0,
+     "ehpPercent": 10.484655256702851,
+     "energyShield": 0.0,
+     "id": "12065ae81f3a52c47b07a7009292de6aa888aa410d4116b1a940bf0ad9c0578d",
+     "itemText": "Rarity: Rare\nTempest Pace\nNoble Sabatons\nArmour: 231\nEvasion: 210\nItem Level: 77\nLevelReq: 70\nImplicits: 0\n64% increased Armour and Evasion\n+70 to maximum Life\n+23% to Chaos Resistance\nGain Deflection Rating equal to 23% of Evasion Rating\n18.9 Life Regeneration per second",
+     "life": -129.0,
+     "maxHitPercent": 16.24227441285538,
+     "meetsRequirements": true,
+     "name": "Tempest Pace, Noble Sabatons",
+     "points": 1,
+     "problems": [],
+     "score": 10.484655256702851,
+     "seller": "Seller#0004",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-4",
+     "whisper": null
+    },
+    {
+     "amount": 50.0,
+     "bestValue": true,
+     "currency": "exalted",
+     "divines": 0.09945,
+     "dpsPercent": 0.0,
+     "ehpPercent": 14.510212909159947,
+     "energyShield": 0.0,
+     "id": "ddc5ebfeffdd8894bf36b8483a752ee6d432d714b4838e722ca1ece27f3cc5d5",
+     "itemText": "Rarity: Rare\nDamnation Track\nStudded Boots\nEvasion: 509\nItem Level: 61\nLevelReq: 54\nImplicits: 0\n+103 to Evasion Rating\n76% increased Evasion Rating\n+43 to maximum Life\n+20 to Dexterity\n+19% to Chaos Resistance\nGain Deflection Rating equal to 18% of Evasion Rating",
+     "life": -157.0,
+     "maxHitPercent": 14.734239802224963,
+     "meetsRequirements": true,
+     "name": "Damnation Track, Studded Boots",
+     "points": 1,
+     "problems": [],
+     "score": 14.510212909159947,
+     "seller": "Seller#0005",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-5",
+     "whisper": null
+    },
+    {
+     "amount": 1.0,
+     "bestValue": true,
+     "currency": "chaos",
+     "divines": 0.1309,
+     "dpsPercent": 0.0,
+     "ehpPercent": 17.72827849817935,
+     "energyShield": 0.0,
+     "id": "7fceb2867d4f87e3f7de07212d20edc3e8f193d59bb6fd4d3ebab72fcfa89784",
+     "itemText": "Rarity: Rare\nAgony Track\nFlared Boots\nEvasion: 523\nItem Level: 81\nLevelReq: 54\nImplicits: 0\n15% increased Movement Speed\n+111 to Evasion Rating\n95% increased Evasion Rating\n+23% to Chaos Resistance\nGain Deflection Rating equal to 20% of Evasion Rating\n2.4 Life Regeneration per second",
+     "life": -203.0,
+     "maxHitPercent": 13.597033374536466,
+     "meetsRequirements": true,
+     "name": "Agony Track, Flared Boots",
+     "points": 1,
+     "problems": [],
+     "score": 17.72827849817935,
+     "seller": "Seller#0006",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-6",
+     "whisper": null
+    },
+    {
+     "amount": 1.0,
+     "bestValue": false,
+     "currency": "chaos",
+     "divines": 0.1309,
+     "dpsPercent": 0.0,
+     "ehpPercent": 17.282104289426698,
+     "energyShield": 0.0,
+     "id": "e490b1f6c002ba70603c82ad69e91ce0f39178ff3bcdc09414f70753cbb0ad69",
+     "itemText": "Rarity: Rare\nVengeance Stride\nDrakeskin Boots\nEvasion: 597\nItem Level: 80\nLevelReq: 80\nImplicits: 0\n134% increased Evasion Rating\n+142 to maximum Life\n20% reduced Attribute Requirements\n+23% to Chaos Resistance\n+85 to Stun Threshold",
+     "life": -53.0,
+     "maxHitPercent": 17.3053152039555,
+     "meetsRequirements": true,
+     "name": "Vengeance Stride, Drakeskin Boots",
+     "points": 1,
+     "problems": [],
+     "score": 17.282104289426698,
+     "seller": "Seller#0007",
+     "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites?q=listing-7",
+     "whisper": null
+    }
+   ],
+   "minWeight": 8.0562808086975,
+   "query": {
+    "engine": "new",
+    "query": {
+     "filters": {
+      "misc_filters": {
+       "disabled": false,
+       "filters": {
+        "mirrored": false
+       }
+      },
+      "req_filters": {
+       "disabled": false,
+       "filters": {
+        "lvl": {
+         "max": 82
+        }
+       }
+      },
+      "trade_filters": {
+       "filters": {
+        "price": {
+         "max": 1005.5304172951
+        }
+       }
+      },
+      "type_filters": {
+       "filters": {
+        "category": {
+         "option": "armour.boots"
+        },
+        "rarity": {
+         "option": "nonunique"
+        }
+       }
+      }
+     },
+     "stats": [
+      {
+       "filters": [
+        {
+         "id": "explicit.stat_2923486259",
+         "value": {
+          "weight": 1.7190581865837
+         }
+        },
+        {
+         "id": "explicit.stat_3465022881",
+         "value": {
+          "weight": 1.7157395414358
+         }
+        },
+        {
+         "id": "explicit.stat_378817135",
+         "value": {
+          "weight": 1.7157395414358
+         }
+        },
+        {
+         "id": "explicit.stat_3393628375",
+         "value": {
+          "weight": 1.7157395414358
+         }
+        },
+        {
+         "id": "explicit.stat_3033371881",
+         "value": {
+          "weight": 1.4037183069705
+         }
+        },
+        {
+         "id": "explicit.stat_1999113824",
+         "value": {
+          "weight": 0.33527881780993
+         }
+        },
+        {
+         "id": "explicit.stat_124859000",
+         "value": {
+          "weight": 0.33527881780993
+         }
+        },
+        {
+         "id": "explicit.stat_2451402625",
+         "value": {
+          "weight": 0.33527881780993
+         }
+        },
+        {
+         "id": "explicit.stat_3523867985",
+         "value": {
+          "weight": 0.2820599578401
+         }
+        },
+        {
+         "id": "explicit.stat_53045048",
+         "value": {
+          "weight": 0.19527227850469
+         }
+        },
+        {
+         "id": "explicit.stat_4052037485",
+         "value": {
+          "weight": 0.38711998691143
+         }
+        },
+        {
+         "id": "explicit.stat_3299347043",
+         "value": {
+          "weight": 0.12084421213046
+         }
+        },
+        {
+         "id": "enchant.stat_2451402625",
+         "value": {
+          "weight": 0.43601708458477
+         }
+        },
+        {
+         "id": "enchant.stat_1999113824",
+         "value": {
+          "weight": 0.43601708458477
+         }
+        },
+        {
+         "id": "enchant.stat_124859000",
+         "value": {
+          "weight": 0.43601708458477
+         }
+        },
+        {
+         "id": "explicit.stat_4080418644",
+         "value": {
+          "weight": 0.24229415966008
+         }
+        },
+        {
+         "id": "enchant.stat_1011760251",
+         "value": {
+          "weight": 2.2090073081148
+         }
+        },
+        {
+         "id": "explicit.stat_3484657501",
+         "value": {
+          "weight": 0.044180146162296
+         }
+        },
+        {
+         "id": "explicit.stat_1535626285",
+         "value": {
+          "weight": 0.24936107265016
+         }
+        },
+        {
+         "id": "explicit.stat_538848803",
+         "value": {
+          "weight": 0.24936107265016
+         }
+        }
+       ],
+       "type": "weight",
+       "value": {
+        "min": 8.0562808086975
+       }
+      }
+     ],
+     "status": {
+      "option": "available"
+     }
+    },
+    "sort": {
+     "statgroup.0": "desc"
+    }
+   },
+   "slot": "Boots",
+   "sort": "PoB's weighted sum",
+   "total": 10000,
+   "url": "https://www.pathofexile.com/trade2/search/poe2/Forbidden%20Rites/H4sIAAAAAAAAA6WVYWvjMAyG_4s_lyDJki33rxxjZG22GdKkS9Lexuh_P6U7Rjrqu0K_OVjv41eyrHy659xOzTC69afb5XHzuPje5rF-aputWz_X7disLmOHoR--906nlRuat1vV7bE9Q-p3t1Y6zeppqLfNUr9Y7oe8ab4FCCCVeGCMlAS_1B_7knhTT81LP3zM634_5b5za1cPu_4wVE99P41u9l4PeboM6fru0OW3Q-NO5yPGqbbY9a8F3NbZ8nPN-77NmzxVc8wjJfKsgSS5lTvW7eFs_XeTX14nc19FTCCKGkR9NPJViOcgQKSKJYhEn4SRvWgREk0f0cs9DJ98IHN6FwS89xGL2TDMux5CiiAlCKaUEL0SX4NA5b3QOWGFlHyRQqySAOAeCLEgA9kd30OxIK8hJi1QSAkkJYnKgCXI_BAEWK8jMJkRMi8WElKJwSBkN8AlI14jWvU1WP25nA5ZrhyBfcELgTITEprlsKB0m9e6u7Gy7ANgNJAox1iA_K9TboP8u1GKjB-VVZtTGrjghJgoMUoKAUBLTgAxBiC5-nqoIjCb0YPa7ZSfIKuNlChwFQIVsPkE5IDBLIXi8xEvwa6n2LNs4wIhko0vLFLEq7IqFDrlJ-Tha8Ab5m_MQrXLNqy1AnOlVmzr0ShnxXzQYbyc-sc6t_NPyUb6HwuidM_6BgAA",
+   "weights": [
+    {
+     "id": "explicit.stat_2923486259",
+     "text": "#% to Chaos Resistance",
+     "weight": 1.7190581865837
+    },
+    {
+     "id": "explicit.stat_3465022881",
+     "text": "#% to Lightning and Chaos Resistances",
+     "weight": 1.7157395414358
+    },
+    {
+     "id": "explicit.stat_378817135",
+     "text": "#% to Fire and Chaos Resistances",
+     "weight": 1.7157395414358
+    },
+    {
+     "id": "explicit.stat_3393628375",
+     "text": "#% to Cold and Chaos Resistances",
+     "weight": 1.7157395414358
+    },
+    {
+     "id": "explicit.stat_3033371881",
+     "text": "Gain Deflection Rating equal to #% of Evasion Rating",
+     "weight": 1.4037183069705
+    },
+    {
+     "id": "explicit.stat_1999113824",
+     "text": "#% increased Evasion and Energy Shield",
+     "weight": 0.33527881780993
+    },
+    {
+     "id": "explicit.stat_124859000",
+     "text": "#% increased Evasion Rating (Local)",
+     "weight": 0.33527881780993
+    },
+    {
+     "id": "explicit.stat_2451402625",
+     "text": "#% increased Armour and Evasion",
+     "weight": 0.33527881780993
+    },
+    {
+     "id": "explicit.stat_3523867985",
+     "text": "#% increased Armour, Evasion and Energy Shield",
+     "weight": 0.2820599578401
+    },
+    {
+     "id": "explicit.stat_53045048",
+     "text": "# to Evasion Rating (Local)",
+     "weight": 0.19527227850469
+    },
+    {
+     "id": "explicit.stat_4052037485",
+     "text": "# to maximum Energy Shield (Local)",
+     "weight": 0.38711998691143
+    },
+    {
+     "id": "explicit.stat_3299347043",
+     "text": "# to maximum Life",
+     "weight": 0.12084421213046
+    },
+    {
+     "id": "enchant.stat_2451402625",
+     "text": "#% increased Armour and Evasion",
+     "weight": 0.43601708458477
+    },
+    {
+     "id": "enchant.stat_1999113824",
+     "text": "#% increased Evasion and Energy Shield",
+     "weight": 0.43601708458477
+    },
+    {
+     "id": "enchant.stat_124859000",
+     "text": "#% increased Evasion Rating (Local)",
+     "weight": 0.43601708458477
+    },
+    {
+     "id": "explicit.stat_4080418644",
+     "text": "# to Strength",
+     "weight": 0.24229415966008
+    },
+    {
+     "id": "enchant.stat_1011760251",
+     "text": "#% to Maximum Lightning Resistance",
+     "weight": 2.2090073081148
+    },
+    {
+     "id": "explicit.stat_3484657501",
+     "text": "# to Armour (Local)",
+     "weight": 0.044180146162296
+    },
+    {
+     "id": "explicit.stat_1535626285",
+     "text": "# to Strength and Intelligence",
+     "weight": 0.24936107265016
+    },
+    {
+     "id": "explicit.stat_538848803",
+     "text": "# to Strength and Dexterity",
+     "weight": 0.24936107265016
+    }
+   ]
+  }
+ ],
+ "skipped": [
+  {
+   "slot": "Belt",
+   "reason": "an example of a slot the scan skipped"
+  }
+ ]
+}

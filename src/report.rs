@@ -317,7 +317,7 @@ fn passives(passives: &Passives) {
 
 /// A config value as the config tab reads: a question or setting alone when
 /// it is on, else followed by the value.
-fn config_value(value: &ConfigValue) -> String {
+pub fn config_value(value: &ConfigValue) -> String {
     let shown = match (&value.value, &value.choice) {
         (serde_json::Value::Bool(true), _) => return value.label.clone(),
         (serde_json::Value::Bool(false), _) => "no".to_string(),
@@ -1418,7 +1418,7 @@ fn total_dps(skill: &SkillDps) -> f64 {
     skill.combined_dps.max(skill.minion_dps)
 }
 
-fn signed(value: f64) -> String {
+pub fn signed(value: f64) -> String {
     let rounded = value.round() as i64;
     if rounded > 0 {
         format!("+{}", thousands(value))
@@ -1435,7 +1435,7 @@ fn thousands_or_dash(value: f64) -> String {
     }
 }
 
-fn thousands(value: f64) -> String {
+pub fn thousands(value: f64) -> String {
     let rounded = value.round() as i64;
     let digits = rounded.unsigned_abs().to_string();
     let mut grouped = String::new();
@@ -1539,6 +1539,7 @@ mod tests {
             points: 2,
             dps_percent: 10.0,
             ehp_percent: -4.0,
+            max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             problems: Vec::new(),

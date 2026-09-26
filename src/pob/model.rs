@@ -307,6 +307,9 @@ pub struct Impact {
     pub points: u32,
     pub dps_percent: f64,
     pub ehp_percent: f64,
+    /// The change in the lowest of PoB's max hits per damage type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_hit_percent: Option<f64>,
     pub life: f64,
     pub energy_shield: f64,
     /// What the change breaks that PoB still counts and the game would not:

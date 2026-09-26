@@ -7,7 +7,7 @@ use poe2::pob::model::{Listing, UniqueCandidate};
 use poe2::trade::Total;
 use poe2::trade::price::Offer;
 use poe2::trade::query::Search;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::Rank;
 use crate::report::score;
@@ -77,7 +77,7 @@ pub fn rank_uniques(
     priced
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PricedListing {
     #[serde(flatten)]
@@ -202,6 +202,7 @@ mod tests {
                 points: 1,
                 dps_percent,
                 ehp_percent: 0.0,
+                max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
                 problems: Vec::new(),

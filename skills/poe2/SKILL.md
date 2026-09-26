@@ -70,6 +70,7 @@ names a character but not the account, ask for it.
 | What is this item worth? | `poe2 price --item -` with the item text on stdin |
 | What is my gear worth? | `poe2 price BUILD` |
 | Currency Exchange prices: currency, runes, soul cores, gems, omens, ... | `poe2 prices [--type runes] [NAME]` |
+| A page to share with the plan | `poe2 report BUILD --budget 5 [--slot Boots ...] [--scan scan.json] --notes notes.md -o page.html` |
 | PoB code for the GUI | `poe2 export BUILD` |
 | Mods, gems, uniques | `poe2 mods "movement speed" [--base "Silk Slippers"]`, `poe2 gems NAME`, `poe2 uniques NAME` |
 
@@ -374,7 +375,9 @@ copy it, is always more reliable.
   `[worse]`. Summarise the trade-off; do not just repeat the list.
 - `tree` totals include the path to each passive, and ranks per point spent.
   `balanced` adds DPS % and EHP %. Passives can share a name; use the node id
-  from the output with `whatif --allocate` to check a specific one.
+  from the output with `whatif --allocate` to check a specific one. In
+  `--json`, `maxHitPercent` next to `dpsPercent` and `ehpPercent` is the
+  change in the lowest of PoB's max hits per damage type.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes (recognised from
   its mod text). Mods marked "needs a free slot" mean replacing a mod, so check
@@ -384,6 +387,18 @@ copy it, is always more reliable.
   skills (cooldowns, combos) by damage per use rather than per second; those
   show "per use" and must not be compared with DPS figures. DPS in `stats`,
   `whatif`, `tree` and `upgrades` is for the main skill only; say so.
+- Asked for a page, report or something to send someone, run `poe2 report`;
+  do not write HTML yourself. It lays out the top moves by gain per cost
+  (passives for unspent points first, then one listing per slot) with PoB's
+  before and after, key stats and the config PoB assumes, warnings, the
+  upgrade plan per slot with trade links, the best passives, a "Copy PoB
+  code" button and the sources with when the listings were fetched. Write
+  only the notes, in markdown (`--notes FILE` or `-`): the why, what to do
+  first, what to skip and what PoB does not model, from what the commands
+  showed. Raw HTML in notes shows as text. Without `--scan` it runs a
+  `trade scan` (minutes, needs the login); reuse a saved
+  `trade scan --json > scan.json` with `--scan scan.json`, or pass
+  `--no-scan` for a page without listings. Tell the user where the page is.
 - With `--json`, extract what you need with `jq` rather than reading it all:
   `poe2 stats BUILD --json | jq '.stats | {Life, EnergyShield, TotalEHP}'`.
 

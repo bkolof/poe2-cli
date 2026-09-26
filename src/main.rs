@@ -1,8 +1,10 @@
+mod page;
 mod report;
 mod shop;
 
 use std::fs;
 use std::io::{self, IsTerminal, Read};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
@@ -227,6 +229,33 @@ enum Command {
         /// How many to show per type
         #[arg(long, default_value_t = 20)]
         limit: usize,
+    },
+    /// A shareable HTML page: top moves, key stats and PoB's assumptions,
+    /// warnings, the upgrade plan from a trade scan, passives and your notes
+    ///
+    /// Everything on it comes from PoB, the trade site and poe.ninja; only
+    /// --notes comes from you. Without --scan, it runs `trade scan` first,
+    /// which takes minutes and needs `trade login`.
+    Report {
+        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        build: String,
+        /// Where to write the page
+        #[arg(short, long)]
+        output: PathBuf,
+        /// A saved `trade scan --json` to take the listings from, instead of scanning
+        #[arg(long, conflicts_with_all = ["slot", "no_scan"])]
+        scan: Option<String>,
+        /// Leave out the trade scan: no listings, only passives among the moves
+        #[arg(long)]
+        no_scan: bool,
+        /// A slot to scan (repeatable; default: the ones `trade scan` searches)
+        #[arg(long, visible_alias = "slots")]
+        slot: Vec<String>,
+        /// Notes in markdown for the page: a file, or `-` for stdin
+        #[arg(long)]
+        notes: Option<String>,
+        #[command(flatten)]
+        trade: TradeArgs,
     },
 }
 
@@ -792,6 +821,53 @@ fn main() -> Result<()> {
 
             report::prices(&league, &groups, &rates, name.as_deref(), limit);
         }
+        Command::Report {
+            build,
+            output,
+            scan,
+            no_scan,
+            slot,
+            notes,
+            trade,
+        } => {
+            // Read and resolve files before PoB starts, which changes the
+            // working directory.
+            let notes = notes.map(|path| read_input(&path)).transpose()?;
+            let saved = scan.map(|path| page::Scan::read(&path)).transpose()?;
+            let output = std::path::absolute(&output)
+                .with_context(|| format!("cannot write to {}", output.display()))?;
+            let (pob, loaded) = open(&build, &calc)?;
+            report::header(&pob.info()?, loaded.character.as_ref());
+
+            let scan = match (saved, no_scan) {
+                (_, true) => None,
+                (Some(mut scan), false) => {
+                    if trade.budget.is_some() {
+                        let rates = market::currency_rates(&scan.league)?;
+                        let budget = shop::budget_in_divines(trade.budget.as_ref(), &rates)?;
+                        scan.limit_to(budget.expect("a budget was given"));
+                    }
+
+                    Some(scan)
+                }
+                (None, false) => {
+                    let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+                    let slots = scan_slots(slot);
+                    let (found, skipped) = market.scan(&pob, &slots, &trade)?;
+                    Some(page::Scan::from_searches(
+                        market.league,
+                        market.budget,
+                        found,
+                        skipped,
+                        SystemTime::now(),
+                    ))
+                }
+            };
+            let html = page::gather(&pob, &build, &loaded, scan, notes, trade.by)?.render();
+            fs::write(&output, html)
+                .with_context(|| format!("cannot write {}", output.display()))?;
+            println!("Wrote {}", output.display());
+        }
     }
 
     Ok(())
@@ -939,11 +1015,7 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
             report::trade_search(&found, &market.league, &market.rates, trade.by);
         }
         TradeCommand::Scan { build, slot, trade } => {
-            let slots = if slot.is_empty() {
-                SCAN_SLOTS.iter().map(|s| s.to_string()).collect()
-            } else {
-                slot
-            };
+            let slots = scan_slots(slot);
             let (pob, loaded) = open(&build, calc)?;
             let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
 
@@ -952,36 +1024,20 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
                 report::header(&pob.info()?, loaded.character.as_ref());
             }
 
-            let client = trade::Client::new()?;
-            let mut found = Vec::new();
-            let mut skipped = Vec::new();
-            let started = Instant::now();
-
-            for (done, slot) in slots.iter().enumerate() {
-                // The rate limits make a scan take minutes.
-                eprintln!(
-                    "{}",
-                    scan_progress(slot, done, slots.len(), started.elapsed())
-                );
-                // A slot PoB cannot search is skipped; a failing search stops the scan.
-                let target = Target::Weighted(JewelType::Base);
-
-                match market.query(&pob, slot, &trade, &target, &Additions::default()) {
-                    Ok(search) => {
-                        found.push(market.search(&pob, &client, search, trade.by, trade.fetch)?)
-                    }
-                    Err(error) => skipped.push((slot.clone(), error.to_string())),
-                }
-            }
+            let (found, skipped) = market.scan(&pob, &slots, &trade)?;
 
             if json {
                 let skipped: Vec<_> = skipped
                     .iter()
                     .map(|(slot, reason)| serde_json::json!({ "slot": slot, "reason": reason }))
                     .collect();
+                // `report --scan` shows when the listings were fetched and
+                // the budget they were found within.
                 return print_build_json(
                     &serde_json::json!({
                         "league": market.league,
+                        "budget": market.budget,
+                        "fetched": ninja::format_utc(SystemTime::now()),
                         "searches": found,
                         "skipped": skipped,
                     }),
@@ -1078,6 +1134,39 @@ impl TradeMarket {
             }
         };
         Ok((slot, search))
+    }
+
+    /// PoB's weighted search for each slot, calculated. A slot PoB cannot
+    /// search is skipped with the reason; a failing search stops the scan.
+    #[allow(clippy::type_complexity)]
+    fn scan(
+        &self,
+        pob: &Pob,
+        slots: &[String],
+        trade: &TradeArgs,
+    ) -> Result<(Vec<SlotSearch>, Vec<(String, String)>)> {
+        let client = trade::Client::new()?;
+        let mut found = Vec::new();
+        let mut skipped = Vec::new();
+        let started = Instant::now();
+
+        for (done, slot) in slots.iter().enumerate() {
+            // The rate limits make a scan take minutes.
+            eprintln!(
+                "{}",
+                scan_progress(slot, done, slots.len(), started.elapsed())
+            );
+            let target = Target::Weighted(JewelType::Base);
+
+            match self.query(pob, slot, trade, &target, &Additions::default()) {
+                Ok(search) => {
+                    found.push(self.search(pob, &client, search, trade.by, trade.fetch)?)
+                }
+                Err(error) => skipped.push((slot.clone(), error.to_string())),
+            }
+        }
+
+        Ok((found, skipped))
     }
 
     /// Run a search, then calculate and rank the best matches it finds.
@@ -1267,6 +1356,15 @@ fn resolve_stat(pob: &Pob, text: &str) -> Result<Vec<TradeStat>> {
         .filter(|s| s.text == best.text && s.kind == best.kind)
         .cloned()
         .collect())
+}
+
+/// The slots to scan: the ones given, else the gear slots.
+fn scan_slots(given: Vec<String>) -> Vec<String> {
+    if given.is_empty() {
+        SCAN_SLOTS.iter().map(|s| s.to_string()).collect()
+    } else {
+        given
+    }
 }
 
 /// Where a `trade scan` is: the slot it searches, and the time left judged by

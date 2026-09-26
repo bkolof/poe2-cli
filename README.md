@@ -123,6 +123,8 @@ poe2 price BUILD                          # price every equipped item
 poe2 prices                               # currency rates from poe.ninja
 poe2 prices --type runes                  # Currency Exchange prices: runes, soul-cores, omens, ...
 poe2 prices "oisin"                       # an item's exchange price, in every type
+poe2 report BUILD --budget 5 --notes notes.md -o page.html   # a shareable page, scan included
+poe2 report BUILD --scan scan.json -o page.html   # the same from a saved `trade scan --json`
 poe2 export BUILD                         # build code for PoB's "Import from code"
 poe2 chars 'Name#1234'                    # an account's public characters
 poe2 mods "movement speed" --base "Silk Slippers"
@@ -154,6 +156,13 @@ sockets (`--slot jewel`) are searched for base or radius jewels. Without
 `--slot`, `--name` finds the cheapest listings of a unique, gem, rune or soul
 core, next to its poe.ninja price, without a build. `trade scan` runs one
 weighted search per gear slot and ranks the upgrades side by side.
+
+`report` writes one self-contained HTML page to share: the top moves by gain
+per cost (listings, and passives for unspent points) with PoB's before and
+after, key stats and the configuration PoB assumes, its warnings, the
+upgrade plan per slot with links to each listing and search, the best
+passives, a "Copy PoB code" button, and notes in markdown from `--notes`. It
+runs a `trade scan` unless given a saved one (`--scan`) or `--no-scan`.
 
 `price` checks what an item is worth the way traders do: a unique by name,
 anything else by the stats that set its price (pseudo totals, defences and

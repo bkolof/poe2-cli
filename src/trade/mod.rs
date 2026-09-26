@@ -74,6 +74,37 @@ impl serde::Serialize for Total {
     }
 }
 
+/// A saved total: a number, or "10000+" when the site stopped counting.
+impl<'de> serde::Deserialize<'de> for Total {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Saved {
+            Count(u64),
+            Text(String),
+        }
+
+        match Saved::deserialize(deserializer)? {
+            Saved::Count(count) => Ok(Self {
+                count,
+                capped: false,
+            }),
+            Saved::Text(text) => {
+                let count = text
+                    .trim_end_matches('+')
+                    .parse()
+                    .map_err(serde::de::Error::custom)?;
+                Ok(Self {
+                    count,
+                    capped: text.ends_with('+'),
+                })
+            }
+        }
+    }
+}
+
 /// The site refuses searches whose stats cost too much to run. The cost
 /// depends on the stats (a pseudo total covers many mods), so it cannot be
 /// known before searching.
@@ -245,12 +276,21 @@ fn listing_url(league: &str, entry: &Value) -> Option<String> {
         query["stats"] = json!([{ "type": "and", "filters": stats }]);
     }
 
-    let query = json!({ "query": query, "sort": { "price": "asc" } });
-    Some(format!(
+    Some(query_url(
+        league,
+        &json!({ "query": query, "sort": { "price": "asc" } }),
+    ))
+}
+
+/// A trade site link that runs a query when opened. Unlike a search id,
+/// which the site forgets, it keeps working, and runs under the login of
+/// whoever opens it.
+pub fn query_url(league: &str, query: &Value) -> String {
+    format!(
         "{SITE}/trade2/search/poe2/{}?q={}",
         encode(league),
         encode(&query.to_string())
-    ))
+    )
 }
 
 /// Two stat filters an item matches: its mods' trade stats (explicit ones
@@ -363,6 +403,30 @@ fn encode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_saved_total() {
+        let total = |json: &str| serde_json::from_str::<Total>(json).unwrap();
+
+        assert_eq!(
+            total("1520"),
+            Total {
+                count: 1520,
+                capped: false
+            }
+        );
+        assert_eq!(
+            total("\"10000+\""),
+            Total {
+                count: 10000,
+                capped: true
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&total("\"10000+\"")).unwrap(),
+            "\"10000+\""
+        );
+    }
 
     /// The query a listing's link carries.
     fn link_query(url: &str) -> Value {
