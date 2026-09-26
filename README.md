@@ -107,6 +107,8 @@ poe2 sheet BUILD --slot Gloves            # one item's text, for whatif --item
 poe2 skills BUILD                         # DPS of every active skill
 poe2 whatif BUILD --item item.txt         # item text copied with Ctrl+C; `-` reads stdin
 poe2 whatif BUILD --allocate "Imbibed Power" --unallocate "For the Jugular"
+poe2 whatif BUILD --item "Ring 1=ring.txt" --item "Amulet=amulet.txt"    # several changes together
+poe2 whatif BUILD --rune "Weapon 1=Soul Core of Topotante" --gem "Falling Thunder: +Brutality I"
 poe2 tree BUILD --by balanced|dps|ehp     # best passives within reach, per point
 poe2 upgrades BUILD --slot Boots          # best mods to add to a slot's item
 poe2 uniques-for BUILD --slot Boots --budget 2   # uniques that help, priced by poe.ninja
@@ -136,7 +138,11 @@ Every build command takes `--skill NAME` (the main skill PoB calculates, by
 name or a unique prefix) and `--config OPTION=VALUE` (a PoB config option by
 its label or var, e.g. `--config "Total Resonance Count=300"`; repeatable).
 Its header warns when the main skill deals no damage, and when a skill reads
-a config number that is unset.
+a config number that is unset. `--keep STAT>=N` (repeatable, e.g.
+`--keep "CritChance>=100"`) names a stat of PoB's output the build depends
+on: changes that break it get a warning, and trade searches leave such items
+out of the best value list, as they do for capped resistances, 100% crit
+chance, Spirit and attributes lost.
 
 Every command takes `--json`. Budgets are in divines unless marked: `5`,
 `5div`, `300ex`, `20c`.

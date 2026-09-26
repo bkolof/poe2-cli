@@ -4,14 +4,17 @@ mod shop;
 
 use std::fs;
 use std::io::{self, IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
-use poe2::pob::model::{ConfigSetting, TradeQueryRequest, TradeStat, WhatIfRequest};
+use poe2::pob::model::{
+    ConfigSetting, GemChange, Keep, SlotItem, SlotRunes, TradeQueryRequest, TradeStat,
+    WhatIfRequest,
+};
 use poe2::pob::{self, Pob};
 use poe2::source::{LoadedBuild, Source};
 use poe2::trade::price;
@@ -49,6 +52,12 @@ struct Calc {
     /// `option=value`, e.g. "Total Resonance Count=300" (repeatable)
     #[arg(long, global = true, value_name = "OPTION=VALUE")]
     config: Vec<ConfigSetting>,
+    /// A stat of PoB's output the build depends on, e.g. "CritChance>=100" or
+    /// "SpiritUnreserved>=0" (>=, <=, >, <); a change that breaks it is
+    /// flagged, and trade searches leave such items out of the best value
+    /// (repeatable)
+    #[arg(long, global = true, value_name = "STAT>=N")]
+    keep: Vec<Keep>,
 }
 
 impl Calc {
@@ -64,6 +73,17 @@ impl Calc {
 
         if let Some(skill) = &self.skill {
             pob.select_skill(skill)?;
+        }
+
+        // After the skill and config, which the thresholds are measured with.
+        if !self.keep.is_empty() {
+            for unmet in pob.set_keep(&self.keep)? {
+                eprintln!(
+                    "Note: the build does not meet --keep {} as it is ({}), so it is not checked",
+                    unmet.keep,
+                    (unmet.value * 100.0).round() / 100.0
+                );
+            }
         }
 
         Ok(())
@@ -94,18 +114,33 @@ enum Command {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
         build: String,
     },
-    /// Stat changes from equipping an item or (un)allocating passives
+    /// Stat changes from equipping items, changing runes and gems, or
+    /// (un)allocating passives
+    ///
+    /// Several changes are compared together with the unchanged build: give
+    /// each item its slot as `SLOT=FILE`.
     #[command(visible_alias = "what-if")]
     Whatif {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
         build: String,
         /// Item text as copied in game with Ctrl+C, or a listing's `itemText` from
-        /// `trade search --json`: a file, or `-` for stdin
-        #[arg(long)]
-        item: Option<String>,
+        /// `trade search --json`: a file, or `-` for stdin; `SLOT=FILE` puts it in that
+        /// slot, e.g. "Ring 1=ring.txt" (repeatable)
+        #[arg(long, value_name = "[SLOT=]FILE")]
+        item: Vec<String>,
         /// Only compare the item in this slot (e.g. "Ring 1"), not every slot it fits
         #[arg(long, requires = "item")]
         slot: Option<String>,
+        /// The runes and soul cores for the item in a slot, socket by socket, as
+        /// `SLOT=NAME, NAME, ...`; "None" empties a socket, later sockets keep
+        /// theirs (repeatable)
+        #[arg(long, value_name = "SLOT=NAMES")]
+        rune: Vec<SlotRunes>,
+        /// A gem change in the group with a skill: "SKILL: +SUPPORT", "SKILL: -GEM",
+        /// "SKILL: [GEM] level=N quality=N", "SKILL: disable" or "SKILL: enable"
+        /// (repeatable)
+        #[arg(long, value_name = "SKILL: CHANGE")]
+        gem: Vec<GemChange>,
         /// Allocate a passive and the path to it, by name or node id (repeatable)
         #[arg(long)]
         allocate: Vec<String>,
@@ -441,16 +476,18 @@ fn main() -> Result<()> {
         Command::Stats { build } => {
             let (pob, loaded) = open(&build, &calc)?;
             let info = pob.info()?;
+            let warnings = pob.warnings()?;
 
             if json {
                 let stats = pob.output()?;
                 return print_build_json(
-                    &serde_json::json!({ "build": info, "stats": stats }),
+                    &serde_json::json!({ "build": info, "warnings": warnings, "stats": stats }),
                     loaded.character.as_ref(),
                 );
             }
 
             report::header(&info, loaded.character.as_ref());
+            report::warnings(&warnings);
             report::sidebar(&pob.sidebar()?);
         }
         Command::Sheet { build, slot } => {
@@ -504,26 +541,66 @@ fn main() -> Result<()> {
             slot,
             allocate,
             unallocate,
+            rune,
+            gem,
         } => {
-            if build == "-" && item.as_deref() == Some("-") {
-                anyhow::bail!("the build and the item cannot both come from stdin");
+            let items: Vec<(Option<String>, String)> =
+                item.iter().map(|arg| slot_and_file(arg)).collect();
+            let stdin =
+                items.iter().filter(|(_, path)| path == "-").count() + usize::from(build == "-");
+
+            if stdin > 1 {
+                anyhow::bail!("only one of the build and the items can come from stdin");
             }
 
-            let item = item
-                .map(|path| read_input(&path).map(item_text))
-                .transpose()?;
-            let request = WhatIfRequest {
-                item,
-                slot,
+            let mut items = items
+                .into_iter()
+                .map(|(slot, path)| Ok((slot, read_input(&path).map(item_text)?)))
+                .collect::<Result<Vec<_>>>()?;
+            let mut request = WhatIfRequest {
+                runes: rune,
+                gems: gem,
                 allocate,
                 unallocate,
+                ..Default::default()
             };
 
+            // One item alone is compared in every slot it fits, or in the one
+            // given; with other changes, each item needs its slot.
+            if items.len() == 1 && request.runes.is_empty() && request.gems.is_empty() {
+                let (item_slot, text) = items.remove(0);
+
+                if item_slot.is_some() && slot.is_some() {
+                    anyhow::bail!("give the item's slot once, with --slot or as SLOT=FILE");
+                }
+
+                request.item = Some(text);
+                request.slot = item_slot.or(slot);
+            } else {
+                if slot.is_some() {
+                    anyhow::bail!(
+                        "--slot goes with a single --item; with other changes, give each item as SLOT=FILE"
+                    );
+                }
+
+                for (item_slot, item) in items {
+                    let slot = item_slot.context(
+                        "with other changes, give each item its slot as --item \"SLOT=FILE\"",
+                    )?;
+                    request.items.push(SlotItem { slot, item });
+                }
+            }
+
             if request.item.is_none()
+                && request.items.is_empty()
+                && request.runes.is_empty()
+                && request.gems.is_empty()
                 && request.allocate.is_empty()
                 && request.unallocate.is_empty()
             {
-                anyhow::bail!("nothing to compare: pass --item, --allocate or --unallocate");
+                anyhow::bail!(
+                    "nothing to compare: pass --item, --rune, --gem, --allocate or --unallocate"
+                );
             }
 
             let (pob, loaded) = open(&build, &calc)?;
@@ -1431,6 +1508,19 @@ fn read_input(path: &str) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("cannot read {path}"))
 }
 
+/// An `--item` as its slot, if it names one as `SLOT=FILE`, and its file. A
+/// file that exists is taken whole, even when its name has a `=`.
+fn slot_and_file(arg: &str) -> (Option<String>, String) {
+    if arg != "-"
+        && !Path::new(arg).exists()
+        && let Some((slot, path)) = arg.split_once('=')
+    {
+        return (Some(slot.trim().into()), path.trim().into());
+    }
+
+    (None, arg.into())
+}
+
 /// Item text as given, or out of the JSON a script may hand over instead:
 /// `jq` without `-r` writes a listing's `itemText` as a JSON string, and a
 /// listing from `trade search --json` holds it as `itemText`.
@@ -1564,6 +1654,16 @@ mod tests {
         );
         assert!(from_ninja["snapshot"]["updatedMinutesAgo"].is_u64());
         assert_eq!(json(None), stats);
+    }
+
+    #[test]
+    fn items_name_their_slot_unless_they_are_a_file() {
+        assert_eq!(
+            slot_and_file("Ring 1 = ring.txt"),
+            (Some("Ring 1".into()), "ring.txt".into())
+        );
+        assert_eq!(slot_and_file("ring.txt"), (None, "ring.txt".into()));
+        assert_eq!(slot_and_file("-"), (None, "-".into()));
     }
 
     #[test]

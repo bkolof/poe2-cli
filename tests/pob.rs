@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use poe2::pob::model::{TradeQueryRequest, WhatIfRequest};
+use poe2::pob::model::{SlotItem, TradeQueryRequest, WhatIfRequest};
 use poe2::pob::{self, Pob};
 use poe2::trade::price;
 
@@ -251,7 +251,8 @@ fn analyses_a_build() {
         })
     };
 
-    // PoB counts gems whose requirements a change breaks; whatif warns.
+    // PoB counts gems whose requirements a change breaks; whatif warns, and
+    // also when a capped resistance is no longer.
     let plain = pob
         .what_if(&WhatIfRequest {
             item: Some("Rarity: Rare\nTest Charm\nLunar Amulet\n+50 to maximum Life".into()),
@@ -260,7 +261,10 @@ fn analyses_a_build() {
         .unwrap();
     assert_eq!(
         plain.results[0].problems,
-        ["the support gems need 35 Strength, the build would have 17"]
+        [
+            "Lightning resistance falls below its cap: 56%, 19% short",
+            "the support gems need 35 Strength, the build would have 17"
+        ]
     );
 
     // The belt has one charm slot and a quest grants another.
@@ -645,6 +649,160 @@ fn describes_a_build_on_a_sheet() {
             .changes
             .iter()
             .any(|c| c.stat == "Life" && !c.better)
+    );
+}
+
+/// Several changes compared together, and thresholds the build depends on.
+#[test]
+fn compares_several_changes_and_keeps_thresholds() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let before = pob.output().unwrap();
+    let together = |request: WhatIfRequest| pob.what_if(&request);
+    let diff = |result: &poe2::pob::model::WhatIf, stat: &str| {
+        let change = result.results[0].changes.iter().find(|c| c.stat == stat)?;
+        change.diff.replace([',', '+'], "").parse::<f64>().ok()
+    };
+    let amulet = "Rarity: Rare\nTest Charm\nLunar Amulet\n+50 to maximum Life";
+
+    // Two items at once, each in its slot. The amulet takes the lightning
+    // resistance and Strength the build relied on.
+    let items = together(WhatIfRequest {
+        items: vec![
+            SlotItem {
+                slot: "Weapon 1".into(),
+                item: STAFF.into(),
+            },
+            SlotItem {
+                slot: "Amulet".into(),
+                item: amulet.into(),
+            },
+        ],
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(items.actions.len(), 2);
+    assert!(items.actions[0].starts_with("equipping Armageddon Mast"));
+    assert!(diff(&items, "TotalDPS").unwrap() < 0.0);
+    assert!(diff(&items, "Life").unwrap() < 0.0);
+    let problems = &items.results[0].problems;
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.starts_with("Lightning resistance falls below its cap")),
+        "{problems:?}"
+    );
+    assert!(problems.iter().any(|p| p.contains("35 Strength")));
+
+    // A second Soul Core of Topotante in the staff: PoB counts both and warns
+    // that the augment's limit is one.
+    let runes = together(WhatIfRequest {
+        runes: vec![
+            "Weapon 1=Soul Core of Topotante, Soul Core of Topotante"
+                .parse()
+                .unwrap(),
+        ],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(diff(&runes, "TotalDPS").unwrap() > 3000.0);
+    assert_eq!(
+        runes.results[0].problems,
+        ["You are exceeding augment limit with: Soul Core of Topotante"]
+    );
+    let rune_error = |runes: &str| {
+        together(WhatIfRequest {
+            runes: vec![runes.parse().unwrap()],
+            ..Default::default()
+        })
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(
+        rune_error("Weapon 1=Some Rune"),
+        "Some Rune cannot be socketed in Sol Spire, Lunar Quarterstaff"
+    );
+    assert!(rune_error("Weapon 1=None, None, None").contains("has 2 sockets"));
+
+    // Gem changes, with PoB's own messages for names it cannot resolve.
+    let gems = together(WhatIfRequest {
+        gems: vec![
+            "Falling Thunder: -Lightning Attunement".parse().unwrap(),
+            "Falling Thunder: +Spell Echo".parse().unwrap(),
+        ],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!((diff(&gems, "TotalDPS").unwrap() - 1125.0).abs() < 0.1);
+    assert_eq!(
+        gems.notes,
+        ["Spell Echo does not support Falling Thunder, so it changes nothing"]
+    );
+    let gem_error = |change: &str| {
+        together(WhatIfRequest {
+            gems: vec![change.parse().unwrap()],
+            ..Default::default()
+        })
+        .unwrap_err()
+        .to_string()
+    };
+    // PoB names two of the matches, in no fixed order.
+    assert!(
+        gem_error("Falling Thunder: +Brutality")
+            .starts_with("Ambiguous gem name 'Brutality': matches 'Brutality I")
+    );
+    assert!(gem_error("Falling Thunder: -Nothing").contains("no single gem 'Nothing'"));
+    let level = together(WhatIfRequest {
+        gems: vec!["falling: level=20 quality=20".parse().unwrap()],
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(
+        level.actions,
+        ["setting Falling Thunder to level 20, quality 20"]
+    );
+
+    // Every change was undone.
+    assert_eq!(pob.output().unwrap(), before);
+
+    // A kept threshold the build meets is a problem once broken, in whatif
+    // and in the listings a trade search ranks; one it does not meet is not
+    // checked.
+    let spirit = before["Spirit"].as_f64().unwrap();
+    let unmet = pob
+        .set_keep(&[
+            format!("Spirit>={spirit}").parse().unwrap(),
+            "critchance>=50".parse().unwrap(),
+        ])
+        .unwrap();
+    assert_eq!(unmet.len(), 1);
+    assert_eq!(unmet[0].keep, "CritChance>=50");
+    let kept = format!("Spirit breaks --keep Spirit>={spirit}: ");
+    let listing = &pob.evaluate_listings("Amulet", &[LISTING.into()]).unwrap()[0];
+    assert!(
+        listing.impact.problems.iter().any(|p| p.starts_with(&kept)),
+        "{:?}",
+        listing.impact.problems
+    );
+    let with_keep = together(WhatIfRequest {
+        item: Some(amulet.into()),
+        slot: Some("Amulet".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(
+        with_keep.results[0]
+            .problems
+            .iter()
+            .any(|p| p.starts_with(&kept))
+    );
+    assert!(
+        pob.set_keep(&["NoSuchStat>=1".parse().unwrap()])
+            .unwrap_err()
+            .to_string()
+            .contains("no number 'NoSuchStat'")
     );
 }
 

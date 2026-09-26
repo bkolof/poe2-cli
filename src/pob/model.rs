@@ -56,6 +56,157 @@ impl FromStr for ConfigSetting {
     }
 }
 
+/// `--keep "CritChance>=100"`: a stat of PoB's output the build depends on,
+/// which a change must not break. PoB checks the stat once the build is loaded.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Keep {
+    pub stat: String,
+    pub op: String,
+    pub value: f64,
+}
+
+impl FromStr for Keep {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> anyhow::Result<Self> {
+        let usage = || format!("'{text}' is not `stat>=number` (or <=, >, <)");
+        // The two-character operators first, so `>=` is not read as `>`.
+        let (stat, op, value) = [">=", "<=", ">", "<"]
+            .iter()
+            .find_map(|op| {
+                text.split_once(op)
+                    .map(|(stat, value)| (stat.trim(), *op, value.trim()))
+            })
+            .with_context(usage)?;
+        let value = value.parse::<f64>().ok().with_context(usage)?;
+
+        if stat.is_empty() {
+            bail!(usage());
+        }
+
+        Ok(Self {
+            stat: stat.into(),
+            op: op.into(),
+            value,
+        })
+    }
+}
+
+/// A --keep threshold the build does not meet as it is.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct UnmetKeep {
+    pub keep: String,
+    pub value: f64,
+}
+
+/// An item to equip in a slot, as its text.
+#[derive(Debug, Clone, Serialize)]
+pub struct SlotItem {
+    pub slot: String,
+    pub item: String,
+}
+
+/// `--rune "Weapon 1=Soul Core of Topotante, None"`: the augments for the
+/// item in a slot, socket by socket.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SlotRunes {
+    pub slot: String,
+    pub runes: Vec<String>,
+}
+
+impl FromStr for SlotRunes {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> anyhow::Result<Self> {
+        let usage = || format!("'{text}' is not `slot=augment, augment, ...`");
+        let (slot, runes) = text.split_once('=').with_context(usage)?;
+        let runes: Vec<String> = runes.split(',').map(|r| r.trim().to_string()).collect();
+
+        if slot.trim().is_empty() || runes.iter().any(String::is_empty) {
+            bail!(usage());
+        }
+
+        Ok(Self {
+            slot: slot.trim().into(),
+            runes,
+        })
+    }
+}
+
+/// `--gem "SKILL: CHANGE"`: a change to the socket group with a skill. One
+/// of `add`, `remove` or `enabled` is set, or else a level and/or quality
+/// for `gem` (the skill's own gem when absent).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct GemChange {
+    pub skill: String,
+    pub add: Option<String>,
+    pub remove: Option<String>,
+    pub enabled: Option<bool>,
+    pub gem: Option<String>,
+    pub level: Option<u32>,
+    pub quality: Option<u32>,
+}
+
+impl FromStr for GemChange {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> anyhow::Result<Self> {
+        let usage = || {
+            format!(
+                "'{text}' is not `skill: +support`, `skill: -gem`, `skill: [gem] level=N quality=N`, \
+                 `skill: disable` or `skill: enable`"
+            )
+        };
+        let (skill, change) = text.split_once(':').with_context(usage)?;
+        let (skill, change) = (skill.trim(), change.trim());
+        let mut parsed = Self {
+            skill: skill.into(),
+            ..Default::default()
+        };
+
+        if skill.is_empty() || change.is_empty() {
+            bail!(usage());
+        }
+
+        if let Some(gem) = change.strip_prefix('+') {
+            parsed.add = Some(gem.trim().into());
+        } else if let Some(gem) = change.strip_prefix('-') {
+            parsed.remove = Some(gem.trim().into());
+        } else if change.eq_ignore_ascii_case("disable") || change.eq_ignore_ascii_case("enable") {
+            parsed.enabled = Some(change.eq_ignore_ascii_case("enable"));
+        } else {
+            let mut name = Vec::new();
+
+            for word in change.split_whitespace() {
+                let number = |value: &str| value.parse::<u32>().ok().with_context(usage);
+
+                match word.split_once('=') {
+                    Some(("level", value)) => parsed.level = Some(number(value)?),
+                    Some(("quality", value)) => parsed.quality = Some(number(value)?),
+                    Some(_) => bail!(usage()),
+                    None => name.push(word),
+                }
+            }
+
+            if parsed.level.is_none() && parsed.quality.is_none() {
+                bail!(usage());
+            }
+
+            parsed.gem = (!name.is_empty()).then(|| name.join(" "));
+        }
+
+        if [&parsed.add, &parsed.remove]
+            .into_iter()
+            .flatten()
+            .any(String::is_empty)
+        {
+            bail!(usage());
+        }
+
+        Ok(parsed)
+    }
+}
+
 /// A row of PoB's sidebar. A row without a label is a section break.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SidebarRow {
@@ -246,11 +397,22 @@ pub struct WhatIfRequest {
     pub slot: Option<String>,
     pub allocate: Vec<String>,
     pub unallocate: Vec<String>,
+    /// Items per slot, compared together with the runes and gem changes.
+    pub items: Vec<SlotItem>,
+    pub runes: Vec<SlotRunes>,
+    pub gems: Vec<GemChange>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct WhatIf {
     pub item: Option<String>,
+    /// What several changes compared together did, e.g. "equipping X in
+    /// Amulet, replacing Y".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<String>,
+    /// What else to know, e.g. an added support that supports nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// Passive points allocated (paths included) and unallocated (dependents included).
     pub points: PassivePoints,
     /// The passives the requested names or ids resolved to.
@@ -312,8 +474,10 @@ pub struct Impact {
     pub max_hit_percent: Option<f64>,
     pub life: f64,
     pub energy_shield: f64,
-    /// What the change breaks that PoB still counts and the game would not:
-    /// Spirit short of reservations, unmet attribute requirements.
+    /// What the change breaks that the build depends on: Spirit short of
+    /// reservations and unmet attribute requirements (which PoB still counts
+    /// and the game would not), capped resistances and 100% crit chance lost,
+    /// --keep thresholds, and PoB's new item warnings (augment limits).
     #[serde(default)]
     pub problems: Vec<String>,
 }
@@ -592,5 +756,88 @@ mod tests {
         assert!("conditionEnemyShocked".parse::<ConfigSetting>().is_err());
         assert!("=1".parse::<ConfigSetting>().is_err());
         assert!("enemyLevel=".parse::<ConfigSetting>().is_err());
+    }
+
+    #[test]
+    fn keeps_are_stat_operator_and_number() {
+        let keep = |text: &str| text.parse::<Keep>().map(|k| (k.stat, k.op, k.value)).ok();
+
+        assert_eq!(
+            keep("CritChance >= 100"),
+            Some(("CritChance".into(), ">=".into(), 100.0))
+        );
+        assert_eq!(
+            keep("Minion.Life<2.5"),
+            Some(("Minion.Life".into(), "<".into(), 2.5))
+        );
+        assert!(keep("CritChance=100").is_none());
+        assert!(keep(">=100").is_none());
+        assert!(keep("CritChance>=lots").is_none());
+    }
+
+    #[test]
+    fn rune_changes_list_a_slots_augments() {
+        assert_eq!(
+            "Weapon 1 = Soul Core of Topotante, None"
+                .parse::<SlotRunes>()
+                .unwrap(),
+            SlotRunes {
+                slot: "Weapon 1".into(),
+                runes: vec!["Soul Core of Topotante".into(), "None".into()],
+            }
+        );
+        assert!("Weapon 1".parse::<SlotRunes>().is_err());
+        assert!("Weapon 1=a,,b".parse::<SlotRunes>().is_err());
+    }
+
+    #[test]
+    fn gem_changes_name_a_skill_and_a_change() {
+        let gem = |text: &str| text.parse::<GemChange>().unwrap();
+        let skill = |change: GemChange| GemChange {
+            skill: "Falling Thunder".into(),
+            ..change
+        };
+
+        assert_eq!(
+            gem("Falling Thunder: +Brutality I"),
+            skill(GemChange {
+                add: Some("Brutality I".into()),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            gem("Falling Thunder: -Lightning Attunement"),
+            skill(GemChange {
+                remove: Some("Lightning Attunement".into()),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            gem("Falling Thunder: level=20 quality=20"),
+            skill(GemChange {
+                level: Some(20),
+                quality: Some(20),
+                ..Default::default()
+            })
+        );
+        assert_eq!(
+            gem("Falling Thunder: Lightning Attunement level=3"),
+            skill(GemChange {
+                gem: Some("Lightning Attunement".into()),
+                level: Some(3),
+                ..Default::default()
+            })
+        );
+        assert_eq!(gem("Herald of Ice: disable").enabled, Some(false));
+
+        for bad in [
+            "Falling Thunder",
+            "Falling Thunder: +",
+            "Falling Thunder: Lightning Attunement",
+            "Falling Thunder: level=high",
+            "Falling Thunder: tier=2",
+        ] {
+            assert!(bad.parse::<GemChange>().is_err(), "{bad}");
+        }
     }
 }

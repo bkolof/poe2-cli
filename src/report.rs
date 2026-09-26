@@ -358,6 +358,19 @@ fn print_wrapped(lead: &str, items: &[String], separator: &str, indent: usize) {
     println!("{line}");
 }
 
+/// The build's warnings, before its stats.
+pub fn warnings(warnings: &[String]) {
+    if warnings.is_empty() {
+        return;
+    }
+
+    for warning in warnings {
+        println!("Warning: {warning}");
+    }
+
+    println!();
+}
+
 pub fn sidebar(rows: &[SidebarRow]) {
     for row in rows {
         match (&row.label, &row.value) {
@@ -459,7 +472,7 @@ pub fn what_if(result: &WhatIf) {
             println!();
         }
 
-        let mut action = Vec::new();
+        let mut action = result.actions.clone();
 
         if let (Some(item), Some(slot)) = (&result.item, &entry.slot) {
             let replacing = entry
@@ -471,14 +484,29 @@ pub fn what_if(result: &WhatIf) {
         }
 
         action.extend(passives.iter().cloned());
-        println!("{}:", capitalise(&action.join(" and ")));
+
+        // Several changes read better one per line.
+        let joined = match action.split_last() {
+            Some((last, rest)) if rest.len() > 1 => format!("{},\nand {last}", rest.join(",\n")),
+            _ => action.join(" and "),
+        };
+        println!("{}:", capitalise(&joined));
 
         if entry.changes.is_empty() {
             println!("  no stat changes");
         }
 
+        for note in &result.notes {
+            println!("  Note: {note}");
+        }
+
         for problem in &entry.problems {
-            println!("  Warning: {problem}; PoB still counts it, the game would not.");
+            let counted = if still_counted(problem) {
+                "; PoB still counts it, the game would not."
+            } else {
+                ""
+            };
+            println!("  Warning: {problem}{counted}");
         }
 
         for change in &entry.changes {
@@ -801,19 +829,24 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
 
     if !broken.is_empty() {
         println!(
-            "{} more would break something PoB still counts but the game would not:",
+            "{} more would break something the build depends on:",
             broken.len()
         );
-        // The same problem with different numbers counts once.
+        // The same problem with different numbers counts once: the numbers
+        // follow ", the build would have" or the last ": " (PoB's own item
+        // warnings excepted, which name what they are about there).
         let kind = |problem: &str| -> String {
-            if problem.contains("Spirit") {
+            if problem.contains("Spirit than the build has") {
                 "too little Spirit for the build's reservations".into()
+            } else if let Some((kind, _)) = problem.split_once(", the build would have") {
+                kind.into()
+            } else if let Some((kind, _)) = problem
+                .rsplit_once(": ")
+                .filter(|_| !problem.starts_with("You "))
+            {
+                kind.into()
             } else {
-                problem
-                    .split(", the build would have")
-                    .next()
-                    .unwrap_or(problem)
-                    .into()
+                problem.into()
             }
         };
         let mut problems: Vec<(String, usize)> = Vec::new();
@@ -1461,6 +1494,12 @@ fn plural(count: u32, noun: &str) -> String {
     } else {
         format!("{count} {noun}s")
     }
+}
+
+/// Whether a problem is one PoB calculates past, as the game would not let
+/// it be: Spirit short of reservations, unmet attribute requirements.
+fn still_counted(problem: &str) -> bool {
+    problem.contains("Spirit than the build has") || problem.contains(", the build would have")
 }
 
 fn capitalise(text: &str) -> String {

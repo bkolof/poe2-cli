@@ -68,6 +68,49 @@ local function equip(slotName, item)
 	slot:SetSelItemId(item.id)
 end
 
+-- The item warnings PoB raises for one calculation (augment and jewel limits,
+-- too many gems in a group), in its own words. Every calculation adds to the
+-- main calculation's table and none clears it, so it is swapped out meanwhile.
+local function withItemWarnings(calc)
+	local env = build.calcsTab.mainEnv
+	local saved = env.itemWarnings
+	env.itemWarnings = {}
+	local ok, output = pcall(calc)
+	local lines = {}
+
+	if ok then
+		local shown = build.controls.warnings.lines
+		build.controls.warnings.lines = lines
+		build:InsertItemWarnings()
+		build.controls.warnings.lines = shown
+	end
+
+	env.itemWarnings = saved
+
+	if not ok then
+		error(output, 0)
+	end
+
+	return output, lines
+end
+
+-- The warnings in after that base does not have.
+local function newWarnings(base, after)
+	local known, found = {}, {}
+
+	for _, line in ipairs(base) do
+		known[line] = true
+	end
+
+	for _, line in ipairs(after) do
+		if not known[line] then
+			table.insert(found, line)
+		end
+	end
+
+	return found
+end
+
 local function formatStat(fmt, value, signed)
 	return formatNumSep(string.format("%" .. (signed and "+" or "") .. fmt, value))
 end
@@ -92,7 +135,8 @@ local function compare(baseOutput, output)
 					local scale = (statData.pc or statData.mod) and 100 or 1
 					table.insert(changes, {
 						stat = statData.stat,
-						label = prefix .. statData.label,
+						-- PoB labels a pool's unreserved share like its unreserved amount.
+						label = prefix .. statData.label .. (statData.stat:match("UnreservedPercent$") and " (of total)" or ""),
 						before = formatStat(statData.fmt, old * scale),
 						after = formatStat(statData.fmt, new * scale),
 						diff = formatStat(statData.fmt, diff * scale, true),
@@ -112,16 +156,123 @@ local function compare(baseOutput, output)
 	return changes
 end
 
--- What a change breaks that PoB still counts, as the game would not: skills
--- reserving more Spirit than the build has, and items and gems whose
--- attribute requirements it no longer meets. Only new problems are listed.
+-- The thresholds the user says the build depends on (--keep), as
+-- { stat, op, value }. A stat is an output key, or "Minion.<key>".
+local keeps = {}
+
+local keepTests = {
+	[">="] = function(a, b) return a >= b end,
+	["<="] = function(a, b) return a <= b end,
+	[">"] = function(a, b) return a > b end,
+	["<"] = function(a, b) return a < b end,
+}
+
+local function keptValue(output, stat)
+	local minionStat = stat:match("^Minion%.(.+)")
+
+	if minionStat then
+		return output.Minion and output.Minion[minionStat]
+	end
+
+	return output[stat]
+end
+
+local function formatKept(value)
+	return (string.format("%.2f", value):gsub("%.?0+$", ""))
+end
+
+-- Set the --keep thresholds, with stat names matched case-insensitively
+-- against PoB's output. Returns the ones the build does not meet now, which
+-- no change can break.
+function poe2.setKeep(thresholds)
+	local output = build.calcsTab.mainOutput
+	local unmet = {}
+	keeps = {}
+
+	for _, keep in ipairs(thresholds) do
+		local lower = keep.stat:lower():gsub("^minion%.", "")
+		local minion = keep.stat:lower():match("^minion%.") ~= nil
+		local stats = minion and (output.Minion or {}) or output
+		local stat, similar = nil, {}
+
+		for key, value in pairs(stats) do
+			if type(value) == "number" then
+				if key:lower() == lower then
+					stat = key
+				elseif key:lower():find(lower, 1, true) then
+					table.insert(similar, key)
+				end
+			end
+		end
+
+		if not stat then
+			table.sort(similar)
+			local hint = #similar > 0 and ("; similar: " .. table.concat(similar, ", ", 1, math.min(#similar, 10)))
+				or "; `poe2 stats --json` lists them"
+			error("PoB's output has no number '" .. keep.stat .. "'" .. hint, 0)
+		end
+
+		local kept = { stat = (minion and "Minion." or "") .. stat, op = keep.op, value = keep.value }
+		local value = keptValue(output, kept.stat)
+		table.insert(keeps, kept)
+
+		if not keepTests[kept.op](value, kept.value) then
+			table.insert(unmet, { keep = kept.stat .. kept.op .. formatKept(kept.value), value = value })
+		end
+	end
+
+	return #unmet > 0 and unmet or nil
+end
+
+-- What a change breaks that the build depends on. Skills reserving more
+-- Spirit than the build has, and items and gems whose attribute requirements
+-- it no longer meets, which PoB still counts and the game would not; capped
+-- resistances and 100% crit chance that no longer are; the --keep thresholds;
+-- and new item warnings from PoB (warnings), such as an augment limit. Only
+-- new problems are listed.
 local attributeNames = { Str = "Strength", Dex = "Dexterity", Int = "Intelligence" }
 
-local function problems(baseOutput, output)
+local function problems(baseOutput, output, warnings)
 	local found = {}
+	local keptStats = {}
 
 	if (output.SpiritUnreserved or 0) < 0 and (baseOutput.SpiritUnreserved or 0) >= 0 then
 		table.insert(found, string.format("reserves %d more Spirit than the build has", -output.SpiritUnreserved))
+	end
+
+	for _, keep in ipairs(keeps) do
+		local test = keepTests[keep.op]
+		local before, after = keptValue(baseOutput, keep.stat) or 0, keptValue(output, keep.stat) or 0
+		keptStats[keep.stat] = true
+
+		if test(before, keep.value) and not test(after, keep.value) then
+			table.insert(found, string.format("%s breaks --keep %s%s%s: %s",
+				keep.stat, keep.stat, keep.op, formatKept(keep.value), formatKept(after)))
+		end
+	end
+
+	for _, elem in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+		local key = "Missing" .. elem .. "Resist"
+
+		if (baseOutput[key] or 0) == 0 and (output[key] or 0) > 0 then
+			table.insert(found, string.format("%s resistance falls below its cap: %d%%, %d%% short",
+				elem, output[elem .. "Resist"] or 0, output[key]))
+		end
+	end
+
+	-- The sidebar's crit chance, or the effective one where they differ,
+	-- unless a --keep already watches it.
+	local critKept = keptStats.PreEffectiveCritChance or keptStats.CritChance
+
+	for _, stat in ipairs({ "PreEffectiveCritChance", "CritChance" }) do
+		if not critKept and (baseOutput[stat] or 0) >= 100 and (output[stat] or 0) < 100 then
+			table.insert(found, string.format("crit chance falls below 100%%: %s%%", formatKept(output[stat] or 0)))
+			break
+		end
+	end
+
+	for _, warning in ipairs(warnings or {}) do
+		table.insert(found, warning)
 	end
 
 	for _, attr in ipairs({ "Str", "Dex", "Int" }) do
@@ -144,7 +295,7 @@ local function problems(baseOutput, output)
 end
 
 -- The headline numbers used to rank passives and mods against each other.
-local function impact(baseOutput, output, points)
+local function impact(baseOutput, output, points, warnings)
 	local function total(o, stat)
 		return (o[stat] or 0) + (o.Minion and o.Minion[stat] or 0)
 	end
@@ -178,7 +329,7 @@ local function impact(baseOutput, output, points)
 		maxHitPercent = oldMaxHit and newMaxHit and oldMaxHit ~= 0 and (newMaxHit / oldMaxHit * 100 - 100) or nil,
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
-		problems = problems(baseOutput, output),
+		problems = problems(baseOutput, output, warnings),
 	}
 end
 
@@ -353,6 +504,13 @@ function poe2.sidebar()
 		local label = entry[1] and stripColors(entry[1]):gsub(":$", "")
 		local value = entry[2] and stripColors(entry[2])
 
+		local previous = rows[#rows]
+
+		-- PoB labels a pool's unreserved share like the pool's unreserved amount.
+		if previous and previous.label == label and value and value:match("%%$") then
+			label = label .. " (of total)"
+		end
+
 		if label and label ~= "" then
 			table.insert(rows, { label = label, value = value })
 		elseif rows[#rows] and rows[#rows].label then
@@ -361,6 +519,30 @@ function poe2.sidebar()
 	end
 
 	return rows
+end
+
+-- The build's warnings: PoB's own (such as negative unreserved Spirit and
+-- unmet requirements) and elemental resistances below their caps, which PoB
+-- shows without a warning.
+function poe2.warnings()
+	build:RefreshStatList()
+	local output = build.calcsTab.mainOutput
+	local warnings = {}
+
+	for _, line in ipairs(build.controls.warnings.lines) do
+		table.insert(warnings, stripColors(line))
+	end
+
+	for _, elem in ipairs({ "Fire", "Cold", "Lightning" }) do
+		local missing = output["Missing" .. elem .. "Resist"] or 0
+
+		if missing > 0 then
+			table.insert(warnings, string.format("%s resistance is %d%%, %d%% below its cap",
+				elem, output[elem .. "Resist"] or 0, missing))
+		end
+	end
+
+	return #warnings > 0 and warnings or nil
 end
 
 -- Every number in PoB's main output. Non-finite numbers are dropped because
@@ -586,6 +768,230 @@ end
 -- whose mod matching it uses.
 local parseItem
 
+-- Replace the augments in a slot's item, as PoB's item editor does, and
+-- equip the result. runeNames[i] goes in socket i ("None" empties it); later
+-- sockets keep theirs. PoB rebuilds the augment mods from these names with
+-- its current data, and applies an augment past its limit with a warning.
+local function socketAugments(slotName, runeNames)
+	local name, slot = findSlot(slotName)
+	local item = build.itemsTab.items[slot.selItemId] or error("nothing is equipped in " .. name, 0)
+	local sockets = math.max(item.itemSocketCount or 0, #item.runes)
+
+	if #runeNames > sockets then
+		error(string.format("%s in %s has %d socket%s; an Artificer's Orb adds one, up to %d",
+			item.name, name, sockets, sockets == 1 and "" or "s", item.base.socketLimit or 0), 0)
+	end
+
+	local copy = new("Item"):Item(item:BuildRaw())
+	local valid = {}
+
+	for _, rune in ipairs(build.itemsTab:GetValidRunesForItem(copy)) do
+		valid[rune.name:lower()] = rune
+	end
+
+	for i, runeName in ipairs(runeNames) do
+		local rune = valid[runeName:lower()] or error(runeName .. " cannot be socketed in " .. item.name, 0)
+		copy.runes[i] = rune.name
+	end
+
+	copy:UpdateRunes()
+	copy:BuildAndParseRaw()
+	equip(name, copy)
+	return string.format("socketing %s in %s", table.concat(copy.runes, ", "), name)
+end
+
+-- The socket group with a skill, by the skill's name whole or by a unique
+-- prefix, as for --skill. The main skill's group wins when several have it.
+local function findSkillGroup(query)
+	local lower = query:lower()
+	local exact, prefix, names = {}, {}, {}
+
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		for _, gem in ipairs(group.gemList) do
+			local grantedEffect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+
+			if grantedEffect and not grantedEffect.support then
+				local entry = { index = index, name = grantedEffect.name }
+				table.insert(names, grantedEffect.name)
+
+				if grantedEffect.name:lower() == lower then
+					table.insert(exact, entry)
+				elseif grantedEffect.name:lower():sub(1, #lower) == lower then
+					table.insert(prefix, entry)
+				end
+			end
+		end
+	end
+
+	local matches = #exact > 0 and exact or prefix
+	local distinct = {}
+
+	for _, entry in ipairs(matches) do
+		distinct[entry.name] = true
+	end
+
+	if next(distinct) == nil or next(distinct, next(distinct)) ~= nil then
+		error("no single skill matches '" .. query .. "'; the build's skills: " .. table.concat(names, ", "), 0)
+	end
+
+	local found = matches[1]
+
+	for _, entry in ipairs(matches) do
+		if entry.index == build.mainSocketGroup then
+			found = entry
+		end
+	end
+
+	return build.skillsTab.socketGroupList[found.index], found.name
+end
+
+-- A gem in a group by its name, whole or by a unique prefix.
+local function findGem(group, skill, query)
+	local lower = query:lower()
+	local prefix, names = {}, {}
+
+	for index, gem in ipairs(group.gemList) do
+		local name = gem.gemData and gem.gemData.name or gem.nameSpec
+
+		if name:lower() == lower then
+			return index, gem, name
+		end
+
+		if name:lower():sub(1, #lower) == lower then
+			table.insert(prefix, { index = index, gem = gem, name = name })
+		end
+
+		table.insert(names, name)
+	end
+
+	if #prefix == 1 then
+		return prefix[1].index, prefix[1].gem, prefix[1].name
+	end
+
+	error("no single gem '" .. query .. "' in the group with " .. skill .. "; it has " .. table.concat(names, ", "), 0)
+end
+
+-- Change the gems of a socket group as PoB's skills tab does. Returns what
+-- was done, and an added support to check once the build is calculated.
+local function changeGems(change)
+	local group, skill = findSkillGroup(change.skill)
+	local skillsTab = build.skillsTab
+
+	if change.add then
+		-- `new` makes PoB give the gem its natural maximum level, as the GUI does.
+		local gem = { nameSpec = change.add, level = 1, quality = 0, enabled = true, enableGlobal1 = true,
+			enableGlobal2 = true, count = 1, new = true }
+		table.insert(group.gemList, gem)
+		skillsTab:ProcessSocketGroup(group)
+
+		if not gem.gemData then
+			error(gem.errMsg or ("Unrecognised gem name '" .. change.add .. "'"), 0)
+		end
+
+		if not gem.gemData.grantedEffect.support then
+			error(gem.gemData.name .. " is not a support gem", 0)
+		end
+
+		return string.format("adding %s to %s", gem.gemData.name, skill), { gem = gem, group = group, skill = skill }
+	end
+
+	if change.remove then
+		local index, _, name = findGem(group, skill, change.remove)
+
+		if index == 1 and group.source then
+			error(name .. " comes from the " .. grantedBy(group) .. "; disable its group instead", 0)
+		end
+
+		table.remove(group.gemList, index)
+		skillsTab:ProcessSocketGroup(group)
+		return string.format("removing %s from %s", name, skill)
+	end
+
+	if change.enabled ~= nil then
+		group.enabled = change.enabled
+		return string.format("%s the group with %s", change.enabled and "enabling" or "disabling", skill)
+	end
+
+	local _, gem, name = findGem(group, skill, change.gem or skill)
+	gem.level = change.level or gem.level
+	gem.quality = change.quality or gem.quality
+	-- This also clamps the level to what the gem has.
+	skillsTab:ProcessSocketGroup(group)
+	return string.format("setting %s to level %d, quality %d", name, gem.level, gem.quality)
+end
+
+-- Several changes at once, made for real and compared with the unchanged
+-- build: items per slot, then the augments in them, then gem changes, with
+-- passives through the calculator as usual.
+local function whatIfTogether(request, override)
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
+	local actions, notes, supports = {}, {}, {}
+
+	local measured = withChanges(function()
+		local itemsTab = build.itemsTab
+
+		for _, change in ipairs(request.items or {}) do
+			local name, slot = findSlot(change.slot)
+			local item = parseItem(change.item)
+			local current = itemsTab.items[slot.selItemId]
+			local socket = slot.nodeId and build.spec.nodes[slot.nodeId]
+
+			if socket and not socket.alloc and not (override.addNodes and override.addNodes[socket]) then
+				error(name .. " is not allocated; add --allocate " .. slot.nodeId, 0)
+			end
+
+			if not itemsTab:IsItemValidForSlot(item, name) then
+				error(item.name .. " cannot go in " .. name, 0)
+			end
+
+			equip(name, item)
+			table.insert(actions, string.format("equipping %s in %s%s", item.name, name,
+				current and (", replacing " .. current.name) or ""))
+		end
+
+		for _, change in ipairs(request.runes or {}) do
+			table.insert(actions, socketAugments(change.slot, change.runes))
+		end
+
+		for _, change in ipairs(request.gems or {}) do
+			local action, support = changeGems(change)
+			table.insert(actions, action)
+			table.insert(supports, support)
+		end
+	end, function()
+		-- A support applies when a skill of its group has it in its effect list.
+		for _, support in ipairs(supports) do
+			local applied = false
+
+			for _, activeSkill in ipairs(support.group.displaySkillList or {}) do
+				for _, effect in ipairs(activeSkill.effectList or {}) do
+					applied = applied or effect.srcInstance == support.gem
+				end
+			end
+
+			if not applied then
+				table.insert(notes, string.format("%s does not support %s, so it changes nothing",
+					support.gem.gemData.name, support.skill))
+			end
+		end
+
+		local output, warnings = withItemWarnings(function()
+			return build.calcsTab:GetMiscCalculator()(override)
+		end)
+		return { output = output, warnings = warnings }
+	end)
+
+	return {
+		actions = actions,
+		notes = #notes > 0 and notes or nil,
+		results = { {
+			changes = compare(baseOutput, measured.output),
+			problems = problems(baseOutput, measured.output, newWarnings(baseWarnings, measured.warnings)),
+		} },
+	}
+end
+
 -- Stat changes from equipping an item (in every slot it fits, or one slot)
 -- and/or allocating and unallocating passives. Allocating includes the path
 -- to the node; unallocating includes the nodes that depend on it.
@@ -645,6 +1051,13 @@ function poe2.whatIf(request)
 
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 
+	if #(request.items or {}) > 0 or #(request.runes or {}) > 0 or #(request.gems or {}) > 0 then
+		local together = whatIfTogether(request, override)
+		together.points = points
+		together.passives = passives
+		return together
+	end
+
 	if not request.item then
 		local output = calcFunc(override)
 		return { points = points, passives = passives, results = { { changes = compare(baseOutput, output), problems = problems(baseOutput, output) } } }
@@ -687,12 +1100,13 @@ function poe2.whatIf(request)
 	end
 
 	local results = {}
+	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 
 	local function compareIn(slotNames, calc, base)
 		for _, slotName in ipairs(slotNames) do
 			local slot = itemsTab.slots[slotName]
 			local current = itemsTab.items[slot.selItemId]
-			local output
+			local output, warnings
 
 			-- A timeless jewel conquers the passives in its radius, which PoB
 			-- applies to the tree when the jewel is socketed, never through a
@@ -705,14 +1119,14 @@ function poe2.whatIf(request)
 			else
 				override.repSlotName = slotName
 				override.repItem = item
-				output = calc(override)
+				output, warnings = withItemWarnings(function() return calc(override) end)
 			end
 
 			table.insert(results, {
 				slot = slotName,
 				replacing = current and current.name,
 				changes = compare(base, output),
-				problems = problems(base, output),
+				problems = problems(base, output, warnings and newWarnings(baseWarnings, warnings)),
 			})
 		end
 	end
@@ -2105,15 +2519,16 @@ function poe2.evaluateListings(slotName, bodies)
 	end
 
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 	local results = {}
 
 	for _, listing in ipairs(listings) do
 		local item = new("Item"):Item(listing.item_string)
 
 		if item.base then
-			local output = calcFunc({ repSlotName = name, repItem = item })
+			local output, warnings = withItemWarnings(function() return calcFunc({ repSlotName = name, repItem = item }) end)
 			local requirements = item.requirements or {}
-			local result = impact(baseOutput, output, 1)
+			local result = impact(baseOutput, output, 1, newWarnings(baseWarnings, warnings))
 			result.id = listing.id
 			result.name = item.name
 			result.amount = listing.amount

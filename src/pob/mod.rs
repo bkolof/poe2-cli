@@ -17,9 +17,9 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, ConfigSetting, GemInfo, Listing, ModInfo, PriceItem, Sheet, SidebarRow, SkillDps,
-    SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion,
-    UniqueBase, UniqueInfo, WhatIf, WhatIfRequest,
+    BuildInfo, ConfigSetting, GemInfo, Keep, Listing, ModInfo, PriceItem, Sheet, SidebarRow,
+    SkillDps, SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion,
+    UniqueBase, UniqueInfo, UnmetKeep, WhatIf, WhatIfRequest,
 };
 
 unsafe extern "C-unwind" {
@@ -79,6 +79,22 @@ impl Pob {
     pub fn set_config(&self, settings: &[ConfigSetting]) -> Result<()> {
         let settings = self.lua.to_value(settings)?;
         self.call("setConfig", settings)
+    }
+
+    /// Set the thresholds a change must not break, and return the ones the
+    /// build does not meet as it is.
+    pub fn set_keep(&self, keep: &[Keep]) -> Result<Vec<UnmetKeep>> {
+        let keep = self.lua.to_value(keep)?;
+        Ok(self
+            .call::<Option<Vec<UnmetKeep>>>("setKeep", keep)?
+            .unwrap_or_default())
+    }
+
+    /// The build's warnings: PoB's own and uncapped elemental resistances.
+    pub fn warnings(&self) -> Result<Vec<String>> {
+        Ok(self
+            .call::<Option<Vec<String>>>("warnings", ())?
+            .unwrap_or_default())
     }
 
     /// The loaded build as PoB saves it, with any changes made since.

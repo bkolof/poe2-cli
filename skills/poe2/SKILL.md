@@ -58,6 +58,8 @@ names a character but not the account, ask for it.
 | Change PoB's config (enemy, buffs, skill counters) | any build command with `--config "Total Resonance Count=300"` (repeatable) |
 | Is this item an upgrade? | `poe2 whatif BUILD --item - [--slot "Ring 1"]` with the item text on stdin |
 | What if I (un)allocate a passive? | `poe2 whatif BUILD --allocate NAME --unallocate NAME` (repeatable, names or node ids) |
+| Several changes together (items, runes, gems, passives) | `poe2 whatif BUILD --item "Weapon 1=staff.txt" --item "Amulet=amulet.txt" --rune "Weapon 1=Soul Core of Topotante" --gem "Spark: +Brutality I"` |
+| Does a change break what the build needs? | any build command with `--keep "CritChance>=100"` (repeatable) |
 | Which passives next? | `poe2 tree BUILD [--by balanced\|dps\|ehp] [--distance 4] [--limit 15]` |
 | What should I craft or buy for a slot? | `poe2 upgrades BUILD --slot Boots [--by ...]` |
 | Which uniques are worth buying? | `poe2 uniques-for BUILD --slot Boots [--budget 2]` |
@@ -106,6 +108,13 @@ from poe.ninja, for the character's league.
   and `uniques-for` names the problem. When the current item gives Spirit or
   attributes the build needs, add `--require "spirit=N"` (or
   `"intelligence=N"`) to search items that keep enough.
+- The same goes for thresholds the build met before: a capped resistance
+  that falls below its cap, crit chance that falls below 100%, an augment
+  past its limit (PoB's "exceeding augment limit" warning), and every
+  `--keep` threshold. Check the thresholds a build depends on for every
+  candidate: pass them as `--keep` to `trade search` and `trade scan`, such
+  as `--keep "CritChance>=100"` for a build with Cast on Critical, or
+  `--keep "LifeRegenRecovery>=50"` for one that needs its regeneration.
 - A stat text several trade stats share (the two "+# to Spirit" stats) matches
   any of them.
 - `--open` opens the search on the trade site in the user's default browser,
@@ -297,6 +306,41 @@ keystones PoB uses only the conqueror, not the seed: any Tecrod jewel gives
 the same keystone. Its text needs its `Radius:` line; when a hand-typed text
 leaves it out, poe2 takes it from PoB's unique of that name.
 
+#### Several changes at once
+
+`whatif` compares a set of changes together with the unchanged build, in one
+result:
+
+```sh
+poe2 whatif BUILD \
+  --item "Weapon 1=staff.txt" --item "Amulet=amulet.txt" \
+  --rune "Weapon 1=Soul Core of Topotante, Greater Iron Rune" \
+  --gem "Falling Thunder: -Lightning Attunement" \
+  --gem "Falling Thunder: +Brutality I" \
+  --gem "Herald of Ice: disable" \
+  --allocate "Imbibed Power"
+```
+
+- Items: `--item "SLOT=FILE"` (repeatable). With other changes every item
+  needs its slot; one item alone still takes `--item FILE [--slot SLOT]`.
+- Runes and soul cores: `--rune "SLOT=NAME, NAME"` sets the augments of the
+  item in the slot (after any `--item` for that slot), socket by socket;
+  `None` empties a socket, and sockets not listed keep theirs. PoB rebuilds
+  the rune mods from the names with its current data, as its item editor
+  does. The item needs the sockets already (the error says so; an
+  Artificer's Orb adds one). PoB applies an augment past its limit (most soul
+  cores are limited to one on the whole character) but `whatif` warns.
+- Gems, in the socket group with a skill (by name or a unique prefix):
+  `"SKILL: +SUPPORT"` adds a support at its natural max level,
+  `"SKILL: -GEM"` removes a gem, `"SKILL: [GEM] level=N quality=N"` sets a
+  gem's level or quality (the skill's own gem without GEM), and
+  `"SKILL: disable"` or `"SKILL: enable"` the whole group. Support names
+  are resolved as PoB does, so pass the tier: "Brutality I", not
+  "Brutality" (PoB then says the name is ambiguous). A note says when an
+  added support does not support the skill.
+- Passives with `--allocate` and `--unallocate`, as for a single change.
+- A jewel socket that is not allocated needs `--allocate <node id>` too.
+
 Items from a build export or `sheet` carry their catalyst as `Catalyst:` and
 `CatalystQuality:` lines with unscaled values, and `whatif` and `price` scale
 the matching mods by it. An export whose values already include the catalyst
@@ -337,6 +381,13 @@ copy it, is always more reliable.
   label ("Is the enemy a Boss=Standard Boss"), counts a whole number. An
   unknown name lists similar options. `sheet` shows the config the build
   already sets.
+- `--keep STAT>=N` (repeatable; also `<=`, `>`, `<`) names a stat of PoB's
+  output the build depends on, by its key in `poe2 stats BUILD --json`
+  (`CritChance`, `SpiritUnreserved`, `FireResist`, `LifeRegenRecovery`,
+  `Minion.Life`, ...; case does not matter). Any change that breaks it gets a
+  warning in `whatif`, `tree`, `upgrades` and `uniques-for`, and trade
+  searches leave such items out of the best value list. A threshold the
+  build does not meet as it is gets a note and is not checked.
 - Trinity: ask the user their usual resonance count (up to 300) and pass
   `--config "Total Resonance Count=N"`; without it, Trinity builds look
   weaker than they are. The same goes for the other unset options the header
@@ -368,6 +419,10 @@ copy it, is always more reliable.
   Resonance Count", which does nothing until it is set, and nothing else
   says so.
 
+- `stats` starts with the build's warnings: PoB's own (negative unreserved
+  Spirit, unmet requirements, augment limits, ...) and elemental
+  resistances below their caps. `--json` has them as `warnings`. The second
+  "Unreserved Spirit" row, "(of total)", is the unreserved share in percent.
 - `gems` shows a gem's requirements at its max level (character level and
   attributes) and each attribute it needs per gem level; `--json` has the
   character level per gem level too. Support gems need no attributes.
