@@ -44,17 +44,26 @@ pub fn skills(mut skills: Vec<SkillDps>) {
             .cmp(&b.per_use)
             .then(total_dps(b).total_cmp(&total_dps(a)))
     });
+    let name = |skill: &SkillDps| match &skill.granted_by {
+        Some(source) => format!("{} ({source})", skill.name),
+        None => skill.name.clone(),
+    };
+    // Weapons' default attacks carry long names, such as "Quarterstaff Strike
+    // (default attack)".
+    let width = skills
+        .iter()
+        .map(|s| name(s).chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(32);
     println!(
-        "  {:<32}{:>12}{:>12}{:>10}{:>12}{:>9}",
+        "  {:<width$}{:>12}{:>12}{:>10}{:>12}{:>9}",
         "Skill", "DPS", "Hit DPS", "DoT DPS", "Avg damage", "Speed"
     );
 
     for skill in &skills {
         let marker = if skill.main { "*" } else { " " };
-        let name = match &skill.granted_by {
-            Some(source) => format!("{} ({source})", skill.name),
-            None => skill.name.clone(),
-        };
+        let name = name(skill);
         let (dps, hit_dps) = if skill.per_use {
             ("per use".to_string(), "-".to_string())
         } else if skill.minion_dps > 0.0 {
@@ -70,7 +79,7 @@ pub fn skills(mut skills: Vec<SkillDps>) {
         };
 
         println!(
-            "{marker} {name:<32}{dps:>12}{hit_dps:>12}{:>10}{:>12}{:>9}",
+            "{marker} {name:<width$}{dps:>12}{hit_dps:>12}{:>10}{:>12}{:>9}",
             thousands_or_dash(skill.dot_dps),
             thousands_or_dash(skill.average_damage),
             if skill.speed > 0.0 {

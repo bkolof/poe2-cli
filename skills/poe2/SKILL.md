@@ -276,7 +276,8 @@ copy it, is always more reliable.
   middle roll, and shows the item's free prefixes and suffixes (recognised from
   its mod text). Mods marked "needs a free slot" mean replacing a mod, so check
   with `whatif` against the item as it would be.
-- `skills` calculates each skill as if it were the main skill. PoB rates some
+- `skills` calculates each skill as if it were the main skill, including the
+  weapons' default attacks, marked `(default attack)`. PoB rates some
   skills (cooldowns, combos) by damage per use rather than per second; those
   show "per use" and must not be compared with DPS figures. DPS in `stats`,
   `whatif`, `tree` and `upgrades` is for the main skill only; say so.
