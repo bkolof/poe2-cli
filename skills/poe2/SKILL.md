@@ -98,8 +98,10 @@ runes, craft, trade search and scan, report, export, ...).
 
 - Every header names the main skill PoB calculates. It warns when that skill
   deals no damage (a herald, a buff, a disabled skill), and when a skill in
-  the build reads a number option in PoB's config that is unset, which PoB
-  counts as 0. poe.ninja's choice of main skill can differ from the one the
+  the build reads a number option in PoB's config that is unset, or the
+  build has a resource PoB counts as none until it is set: Rage (with the
+  build's maximum), and charges a mod in the build scales with. PoB counts
+  them as 0. poe.ninja's choice of main skill can differ from the one the
   user plays: check the header.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
@@ -114,7 +116,10 @@ runes, craft, trade search and scan, report, export, ...).
 - Ask the user about the unset options the header names. Trinity's damage
   bonus does nothing until "Total Resonance Count" is set: ask their usual
   count (up to 300) and pass `--config "Total Resonance Count=N"`, or Trinity
-  builds look weaker than they are.
+  builds look weaker than they are. Rage is more attack damage (1% per
+  point at base): ask how much the user usually has in fights (often the
+  maximum the header names) and pass `--config "Rage=N"`, or every attack
+  looks about that much weaker than in the game.
 - Check the thresholds a build depends on for every candidate. Some are
   automatic: a capped resistance that falls below its cap, crit chance that
   falls below 100%, an augment past its limit, Spirit or attributes the build

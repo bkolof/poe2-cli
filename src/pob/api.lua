@@ -454,31 +454,67 @@ local function mainSkillProblem()
 	end
 end
 
--- The number options the config tab shows for a skill in the build that are
--- still unset. PoB counts them as 0, so a skill that scales with one (Trinity's
--- resonance) silently loses that part of its damage. Checks and lists are left
--- out: their defaults are real choices.
+-- The most a still unset option could be, when it is a resource the build
+-- has and PoB counts it as none: Rage ("multiplierRage") up to MaximumRage,
+-- and charges ("usePowerCharges") up to PowerChargesMax when a mod in the
+-- build scales with them. Everyone has charge maximums, so without such a
+-- mod they are not worth a warning.
+local function unsetResourceMaximum(option)
+	local output = build.calcsTab.mainOutput
+	local env = build.calcsTab.mainEnv
+	local minionResource = option.var:match("^multiplierMinion(%u%a*)$")
+	local resource = option.var:match("^multiplier(%u%a*)$")
+
+	if option.type == "count" and minionResource then
+		return output.Minion and output.Minion["Maximum" .. minionResource]
+	elseif option.type == "count" and resource then
+		return output["Maximum" .. resource]
+	end
+
+	local charge = option.type == "check" and option.var:match("^use(%u%a*)Charges$")
+
+	if charge and (env.multipliersUsed[charge .. "Charge"] or env.multipliersUsed["Removable" .. charge .. "Charge"]) then
+		return output[charge .. "ChargesMax"]
+	end
+end
+
+-- The options the config tab shows that are still unset while the build
+-- depends on them: numbers a skill in the build reads, and resources the
+-- build has (Rage, charges). PoB counts them as 0, so a skill that scales
+-- with one (Trinity's resonance, Rage's more attack damage) silently loses
+-- that part of its damage. Other checks and lists are left out: their
+-- defaults are real choices.
 local function unsetSkillConfig()
 	local configTab = build.configTab
 	local unset, seen = {}, {}
 
 	for _, option in ipairs(configOptions) do
-		local control = option.var and option.ifSkill and not seen[option.var] and configTab.varControls[option.var]
+		local control = option.var and not seen[option.var] and configTab.varControls[option.var]
+		local shownUnset = control and control.shown() and configTab.input[option.var] == nil and configTab.placeholder[option.var] == nil
 		local number = option.type == "count" or option.type == "countAllowZero" or option.type == "integer" or option.type == "float"
+		local maximum = shownUnset and unsetResourceMaximum(option)
+		local entry
 
-		if control and number and control.shown() and configTab.input[option.var] == nil and configTab.placeholder[option.var] == nil then
-			seen[option.var] = true
+		if maximum and maximum > 0 then
+			entry = { maximum = maximum }
+		elseif shownUnset and option.ifSkill and number then
 			local skills = type(option.ifSkill) == "table" and option.ifSkill or { option.ifSkill }
-			local skill = skills[1]
+			entry = { skill = skills[1] }
 
 			for _, name in ipairs(skills) do
 				if build.calcsTab.mainEnv.skillsUsed[name] then
-					skill = name
+					entry.skill = name
 					break
 				end
 			end
+		end
 
-			table.insert(unset, { var = option.var, label = (stripColors(option.label):gsub("[:?]%s*$", "")), skill = skill })
+		if entry then
+			seen[option.var] = true
+			entry.var = option.var
+			entry.label = (stripColors(option.label):gsub("[:?]%s*$", ""))
+			entry.check = option.type == "check" or nil
+			table.insert(unset, entry)
 		end
 	end
 

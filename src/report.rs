@@ -13,7 +13,9 @@ use crate::shop::{ItemSearch, NinjaPrice, PricedListing, PricedUnique, SlotSearc
 use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
-use poe2::pob::model::{ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup};
+use poe2::pob::model::{
+    ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, UnsetConfig,
+};
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
 
@@ -37,17 +39,45 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
     }
 
     if let Some(unset) = &info.unset_config {
-        let options: Vec<String> = unset
-            .iter()
-            .map(|o| format!("{} ({})", o.label, o.skill))
-            .collect();
-        println!(
-            "Unset config, counted as 0: {}; set with --config \"<option>=N\"",
-            options.join(", ")
-        );
+        println!("{}", unset_config_line(unset));
     }
 
     println!();
+}
+
+/// "Unset config, counted as 0: Total Resonance Count (Trinity), Rage (up to
+/// 30); set with --config ...", with an example for each kind of option.
+fn unset_config_line(unset: &[UnsetConfig]) -> String {
+    let options: Vec<String> = unset
+        .iter()
+        .map(|o| match (&o.skill, o.maximum) {
+            (Some(skill), _) => format!("{} ({skill})", o.label),
+            (None, Some(maximum)) => format!("{} (up to {maximum})", o.label),
+            (None, None) => o.label.clone(),
+        })
+        .collect();
+    let mut examples = Vec::new();
+
+    // A resource's own maximum makes the best example.
+    let numbers = || unset.iter().filter(|o| !o.check);
+
+    if let Some(option) = numbers()
+        .find(|o| o.maximum.is_some())
+        .or_else(|| numbers().next())
+    {
+        let value = option.maximum.map_or("N".into(), |m| m.to_string());
+        examples.push(format!("--config \"{}={value}\"", option.label));
+    }
+
+    if let Some(option) = unset.iter().find(|o| o.check) {
+        examples.push(format!("--config \"{}=true\"", option.var));
+    }
+
+    format!(
+        "Unset config, counted as 0: {}; set with {}",
+        options.join(", "),
+        examples.join(" or ")
+    )
 }
 
 /// How old poe.ninja's copy of a character is, e.g. "poe.ninja snapshot:
@@ -1525,6 +1555,38 @@ mod tests {
         assert_eq!(thousands(999.4), "999");
         assert_eq!(thousands(15106.07), "15,106");
         assert_eq!(thousands(-1234567.0), "-1,234,567");
+    }
+
+    #[test]
+    fn names_unset_config_with_an_example() {
+        let option = |label: &str, skill: Option<&str>, maximum: Option<f64>, check| UnsetConfig {
+            var: format!("var{}", label.len()),
+            label: label.into(),
+            skill: skill.map(Into::into),
+            maximum,
+            check,
+        };
+
+        assert_eq!(
+            unset_config_line(&[
+                option("Total Resonance Count", Some("Trinity"), None, false),
+                option("Rage", None, Some(30.0), false),
+                option("Do you use Power Charges", None, Some(5.0), true),
+            ]),
+            "Unset config, counted as 0: Total Resonance Count (Trinity), Rage (up to 30), \
+             Do you use Power Charges (up to 5); set with --config \"Rage=30\" or \
+             --config \"var24=true\""
+        );
+        assert_eq!(
+            unset_config_line(&[option(
+                "Overkill damage",
+                Some("Herald of Ash"),
+                None,
+                false
+            )]),
+            "Unset config, counted as 0: Overkill damage (Herald of Ash); set with \
+             --config \"Overkill damage=N\""
+        );
     }
 
     #[test]

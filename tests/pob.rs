@@ -942,7 +942,36 @@ fn chooses_the_main_skill_and_config() {
         .into_iter()
         .map(|o| (o.var, o.skill))
         .collect();
-    assert!(unset.contains(&("configResonanceCount".into(), "Trinity".into())));
+    assert!(unset.contains(&("configResonanceCount".into(), Some("Trinity".into()))));
+
+    // Rage counts as none until it is set, up to the build's maximum.
+    let rage = pob
+        .info()
+        .unwrap()
+        .unset_config
+        .unwrap()
+        .into_iter()
+        .find(|o| o.var == "multiplierRage")
+        .unwrap();
+    assert_eq!((rage.label.as_str(), rage.maximum), ("Rage", Some(30.0)));
+    pob.set_config(&["Rage=30".parse().unwrap()]).unwrap();
+    assert!(dps() > falling_thunder * 1.2, "{}", dps());
+
+    // Charges a skill consumes, when the build does not say it uses them.
+    pob.load(&xml.replacen(r#"<Input boolean="true" name="usePowerCharges"/>"#, "", 1))
+        .unwrap();
+    let power = pob
+        .info()
+        .unwrap()
+        .unset_config
+        .unwrap()
+        .into_iter()
+        .find(|o| o.var == "usePowerCharges")
+        .unwrap();
+    assert!(power.check && power.maximum > Some(0.0));
+    pob.load(&xml).unwrap();
+    let unset = pob.info().unwrap().unset_config.unwrap();
+    assert!(!unset.iter().any(|o| o.var.starts_with("use")));
 
     // Trinity's bonus reads the resonance count, which stays 0 until set.
     pob.set_config(&["Total Resonance Count=300".parse().unwrap()])

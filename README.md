@@ -145,7 +145,8 @@ Every build command takes `--skill NAME` (the main skill PoB calculates, by
 name or a unique prefix) and `--config OPTION=VALUE` (a PoB config option by
 its label or var, e.g. `--config "Total Resonance Count=300"`; repeatable).
 Its header warns when the main skill deals no damage, and when a skill reads
-a config number that is unset. `--keep STAT>=N` (repeatable, e.g.
+a config number that is unset, or the build has Rage or charges PoB counts
+as none until they are set. `--keep STAT>=N` (repeatable, e.g.
 `--keep "CritChance>=100"`) names a stat of PoB's output the build depends
 on: changes that break it get a warning, and trade searches leave such items
 out of the best value list, as they do for capped resistances, 100% crit

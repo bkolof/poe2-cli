@@ -19,12 +19,19 @@ pub struct BuildInfo {
     pub unset_config: Option<Vec<UnsetConfig>>,
 }
 
-/// A config option a skill reads that PoB counts as 0 until it is set.
+/// A config option a skill reads, or a resource the build has (Rage,
+/// charges), that PoB counts as 0 until it is set.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct UnsetConfig {
     pub var: String,
     pub label: String,
-    pub skill: String,
+    /// The skill that reads it.
+    pub skill: Option<String>,
+    /// The build's maximum of the resource, e.g. MaximumRage.
+    pub maximum: Option<f64>,
+    /// A yes/no option (whether the build uses its charges), set to `true`.
+    #[serde(default)]
+    pub check: bool,
 }
 
 /// A config option to set, by its var or label, with its value as text.
