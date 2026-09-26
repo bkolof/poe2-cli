@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use poe2::diff::Diff;
 use poe2::mobalytics::Guide;
-use poe2::pob::model::{SlotItem, TradeQueryRequest, WhatIfRequest};
+use poe2::pob::model::{RunesRequest, SlotItem, TradeQueryRequest, WhatIfRequest};
 use poe2::pob::{self, Pob};
 use poe2::trade::price;
 
@@ -805,6 +805,93 @@ fn compares_several_changes_and_keeps_thresholds() {
             .unwrap_err()
             .to_string()
             .contains("no number 'NoSuchStat'")
+    );
+}
+
+#[test]
+fn ranks_runes_for_each_socket() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let runes = pob
+        .runes(&RunesRequest {
+            slot: Some("weapon 1".into()),
+            by: "dps".into(),
+        })
+        .unwrap();
+    assert_eq!(runes.slots.len(), 1);
+    let weapon = &runes.slots[0];
+    assert_eq!(weapon.slot, "Weapon 1");
+    assert_eq!(
+        weapon.current,
+        ["Greater Glacial Rune", "Soul Core of Topotante"]
+    );
+
+    // Soul cores and runes alike, each in the socket where it helps most.
+    let kind = |name: &str| runes.types[name].as_str();
+    assert!(
+        weapon
+            .singles
+            .iter()
+            .any(|s| kind(&s.runes[0]) == "SoulCore")
+    );
+    assert!(weapon.singles.iter().any(|s| kind(&s.runes[0]) == "Rune"));
+    assert!(weapon.tried as usize > 100);
+
+    // The staff holds a Soul Core of Topotante, whose limit is one: a second
+    // one is left out, alone and in sets.
+    let topotante = "Soul Core of Topotante";
+    assert!(weapon.skipped.over_limit >= 1);
+    assert!(!weapon.singles.iter().any(|s| s.runes == [topotante]));
+    assert!(!weapon.sets.is_empty());
+    assert!(
+        weapon
+            .sets
+            .iter()
+            .all(|s| s.runes.iter().filter(|r| *r == topotante).count() < 2)
+    );
+
+    // The best single matches whatif with the same augments. Whatif shows
+    // hit DPS; the ranking's CombinedDPS adds a little ignite.
+    let best = &weapon.singles[0];
+    let replacing = best.replacing.as_deref().unwrap();
+    let mut socketed = weapon.current.clone();
+    let at = socketed.iter().position(|r| r == replacing).unwrap();
+    socketed[at] = best.runes[0].clone();
+    let what_if = pob
+        .what_if(&WhatIfRequest {
+            runes: vec![format!("Weapon 1={}", socketed.join(", ")).parse().unwrap()],
+            ..Default::default()
+        })
+        .unwrap();
+    let hit_dps = what_if.results[0]
+        .changes
+        .iter()
+        .find(|c| c.stat == "TotalDPS")
+        .and_then(|c| c.percent)
+        .unwrap();
+    assert!(
+        (hit_dps - best.impact.dps_percent).abs() < 0.05,
+        "{} for {replacing}: whatif {hit_dps}%, runes {}%",
+        best.runes[0],
+        best.impact.dps_percent
+    );
+    assert!(
+        weapon
+            .singles
+            .windows(2)
+            .all(|w| w[0].impact.dps_percent >= w[1].impact.dps_percent)
+    );
+
+    assert_eq!(
+        pob.runes(&RunesRequest {
+            slot: Some("Amulet".into()),
+            by: "dps".into(),
+        })
+        .unwrap_err()
+        .to_string(),
+        "Vortex Braid, Bloodstone Amulet in Amulet cannot have sockets"
     );
 }
 

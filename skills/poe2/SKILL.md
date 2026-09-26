@@ -8,9 +8,9 @@ description: >-
   or about PoE2 mods, gems and uniques, or wants to buy upgrades on the trade
   site or know prices. Triggers: a poe.ninja/poe2 URL, a PoB build code or
   pobb.in link, pasted item text, "my character", "my build", "is this an
-  upgrade", "what should I craft", "which passive next", "find me boots",
-  "best upgrade for my budget", "what is a divine worth", "follow this
-  guide", "what changed on my character".
+  upgrade", "what should I craft", "which runes", "which passive next",
+  "find me boots", "best upgrade for my budget", "what is a divine worth",
+  "follow this guide", "what changed on my character".
 ---
 
 # poe2: PoE2 build analysis
@@ -66,6 +66,7 @@ names a character but not the account, ask for it.
 | Which passives next? | `poe2 tree BUILD [--by balanced\|dps\|ehp] [--distance 4] [--limit 15]` |
 | What should I craft or buy for a slot? | `poe2 upgrades BUILD --slot Boots [--by ...]` |
 | Which uniques are worth buying? | `poe2 uniques-for BUILD --slot Boots [--budget 2]` |
+| Which runes and soul cores for my sockets? | `poe2 runes BUILD [--slot "Weapon 1"] [--by ...] [--limit 5]` |
 | Find the best items to buy | `poe2 trade search BUILD --slot Boots --budget 5 [--require "movement speed=25"] [--open]` |
 | Price a specific unique or base, calculated | `poe2 trade search BUILD --slot Boots --name "Atziri's Step"` or `--base "Silk Slippers"` |
 | Buy a gem, rune, soul core or unique (no build needed) | `poe2 trade search --name "Oisín's Oath" [--status securable]` |
@@ -484,6 +485,24 @@ mods that differ. `+` is what OTHER has and BUILD lacks, `-` the reverse.
   from the output with `whatif --allocate` to check a specific one. In
   `--json`, `maxHitPercent` next to `dpsPercent` and `ehpPercent` is the
   change in the lowest of PoB's max hits per damage type.
+- `runes` tries every rune, soul core and idol PoB lets each socket take,
+  in every socketed item the build uses (one run covers them all in seconds;
+  `--slot` picks one). "In one socket" replaces one augment and keeps the
+  rest; for items with several sockets, sets replace more than one, built
+  from the best singles and the current augments (it says how many), so
+  check a combination outside them with `whatif --rune`. Augments past a
+  limit PoB counts over the whole character (most soul cores are limited to
+  one) and those above the character's level are left out and counted;
+  socket-bound ones stay. The price is poe.ninja's Currency Exchange price
+  of the augments to buy, in the character's league; "no price" includes
+  the "Legacy of" runes, made from uniques and sold on the trade site
+  (`trade search --name`). Bonded lines count only for the Shaman with
+  Wisdom of the Maji, and a Martial Artist with Runic Meridians also gets
+  its tattoo slots ("Gloves Rune #1"): the ranking follows PoB's
+  calculation, not the rune text, so these depend on the ascendancy. Each
+  slot is ranked with the rest of the gear as it is, so picks for two slots
+  can pass a limit together (every "Legacy of" rune shares one limit of
+  one): check the final choice with one `whatif --rune` per slot.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes (recognised from
   its mod text). Mods marked "needs a free slot" mean replacing a mod, so check

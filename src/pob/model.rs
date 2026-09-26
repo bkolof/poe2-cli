@@ -582,6 +582,72 @@ pub struct UniqueCandidate {
 }
 
 #[derive(Debug, Serialize)]
+pub struct RunesRequest {
+    /// One slot, or every socketable one.
+    pub slot: Option<String>,
+    /// "balanced", "dps" or "ehp": what picks the singles that make up sets.
+    pub by: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Runes {
+    pub level: u32,
+    #[serde(default)]
+    pub slots: Vec<RuneSlot>,
+    /// PoB's augment type (Rune, SoulCore, Idol, ...) by augment name.
+    #[serde(default)]
+    pub types: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuneSlot {
+    pub slot: String,
+    pub item: String,
+    /// The sockets whose augment can change.
+    pub sockets: u32,
+    /// The most sockets the base can have; absent for a tattoo slot.
+    pub socket_limit: Option<u32>,
+    /// What the changeable sockets hold, "None" when empty.
+    #[serde(default)]
+    pub current: Vec<String>,
+    /// Socket-bound augments, which stay.
+    #[serde(default)]
+    pub fixed: Vec<String>,
+    /// The augments tried.
+    pub tried: u32,
+    pub skipped: RuneSkips,
+    /// Each augment in the socket where it helps most, best first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub singles: Vec<RuneChoice>,
+    /// Sets changing more than one socket, best first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<RuneChoice>,
+    /// How many augments the sets were made from.
+    pub pool: u32,
+}
+
+/// Augments left out of the ranking.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuneSkips {
+    /// Past a limit PoB counts over the whole character.
+    pub over_limit: u32,
+    /// Above the character's level.
+    pub level: u32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct RuneChoice {
+    /// The augment, or for a set the augments of every changeable socket.
+    pub runes: Vec<String>,
+    /// For a single, what the socket held.
+    pub replacing: Option<String>,
+    #[serde(flatten)]
+    pub impact: Impact,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TradeQueryRequest {
     pub slot: String,

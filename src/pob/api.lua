@@ -1354,6 +1354,321 @@ function poe2.uniquesForSlot(slotName)
 	return { slot = name, candidates = candidates }
 end
 
+-- Rune optimiser.
+
+-- The most socket sets tried per item; the best single augments fill the
+-- pool until the sets over it would pass this.
+local maxAugmentSets = 120
+
+local function rankScore(result, by)
+	if by == "dps" then
+		return result.dpsPercent
+	elseif by == "ehp" then
+		return result.ehpPercent
+	end
+
+	return result.dpsPercent + result.ehpPercent
+end
+
+-- Every multiset of size n from pool, as lists of pool entries.
+local function multisets(pool, n)
+	local sets = {}
+
+	local function extend(set, from)
+		if #set == n then
+			table.insert(sets, copyTable(set, true))
+			return
+		end
+
+		for i = from, #pool do
+			table.insert(set, pool[i])
+			extend(set, i)
+			table.remove(set)
+		end
+	end
+
+	extend({}, 1)
+	return sets
+end
+
+local function multisetCount(poolSize, n)
+	local count = 1
+
+	for i = 1, n do
+		count = count * (poolSize + i - 1) / i
+	end
+
+	return count
+end
+
+-- Every rune, soul core and other augment that fits the sockets of each
+-- equipped item (or of one slot), calculated as PoB's item editor would
+-- socket it: one socket at a time, then whole socket sets from the best
+-- singles. Also the Martial Artist's tattoo slots when the build has them.
+-- Augments past a limit PoB counts over the whole character, and augments
+-- above the character's level, are left out and counted. Socket-bound
+-- augments are left alone: they cannot be taken out again.
+function poe2.runes(request)
+	local itemsTab = build.itemsTab
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
+	local level = build.characterLevel
+	local wanted = request.slot and request.slot:lower()
+	local types = {}
+	local slots = {}
+
+	local function measure(override)
+		local output, warnings = withItemWarnings(function() return calcFunc(override) end)
+		local new = newWarnings(baseWarnings, warnings)
+
+		if #new > 0 then
+			return nil
+		end
+
+		local result = impact(baseOutput, output, 1)
+		result.score = rankScore(result, request.by)
+		return result
+	end
+
+	local function byScore(a, b)
+		return a.score > b.score
+	end
+
+	for _, slot in ipairs(itemsTab.orderedSlots) do
+		local slotName = slot.slotName
+		local item = itemsTab.items[slot.selItemId]
+		local used = not slot.nodeId and not slot.inactive and slot.shown()
+
+		if item and used and (not wanted or slotName:lower() == wanted) and (item.base.socketLimit or 0) > 0 then
+			local valid = itemsTab:GetValidRunesForItem(item)
+			local current, open, fixed = {}, {}, {}
+
+			for i = 1, item.itemSocketCount or 0 do
+				local runeName = item.runes[i] or "None"
+				current[i] = runeName
+
+				if itemsTab:IsSocketBoundRune(item, runeName, valid) then
+					table.insert(fixed, runeName)
+				else
+					table.insert(open, i)
+				end
+			end
+
+			local raw = item:BuildRaw()
+
+			local function socketed(runeNames)
+				local copy = new("Item"):Item(raw)
+
+				for k, runeName in ipairs(runeNames) do
+					copy.runes[open[k]] = runeName
+				end
+
+				copy:UpdateRunes()
+				copy:BuildAndParseRaw()
+				return copy
+			end
+
+			local skipped = { overLimit = 0, level = 0 }
+			local singles, candidates = {}, {}
+
+			for _, rune in ipairs(valid) do
+				if rune.name ~= "None" and not rune.isSocketBound then
+					types[rune.name] = rune.type
+
+					if (rune.req or 0) > level then
+						skipped.level = skipped.level + 1
+					else
+						table.insert(candidates, rune)
+					end
+				end
+			end
+
+			-- The socket to replace matters only by what it holds.
+			local distinct, seen = {}, {}
+
+			for k, i in ipairs(open) do
+				if not seen[current[i]] then
+					seen[current[i]] = true
+					table.insert(distinct, k)
+				end
+			end
+
+			for _, rune in ipairs(#open > 0 and candidates or {}) do
+				local best
+
+				for _, k in ipairs(distinct) do
+					if current[open[k]] ~= rune.name then
+						local runeNames = {}
+
+						for j, i in ipairs(open) do
+							runeNames[j] = j == k and rune.name or current[i]
+						end
+
+						local result = measure({ repSlotName = slotName, repItem = socketed(runeNames) })
+
+						if result and (not best or result.score > best.score) then
+							result.runes = { rune.name }
+							result.replacing = current[open[k]]
+							best = result
+						end
+					end
+				end
+
+				if best then
+					table.insert(singles, best)
+				elseif #distinct > 1 or current[open[1]] ~= rune.name then
+					skipped.overLimit = skipped.overLimit + 1
+				end
+			end
+
+			table.sort(singles, byScore)
+
+			-- Sets for items with several open sockets: the current augments
+			-- and the best singles, as many as fit maxAugmentSets. Only sets
+			-- that change more than one socket, the rest being singles.
+			local sets, pool = {}, {}
+
+			if #open > 1 then
+				local inPool = {}
+
+				local function addToPool(runeName)
+					if runeName ~= "None" and not inPool[runeName] then
+						inPool[runeName] = true
+						table.insert(pool, runeName)
+					end
+				end
+
+				for _, i in ipairs(open) do
+					addToPool(current[i])
+				end
+
+				for _, single in ipairs(singles) do
+					if multisetCount(#pool + (inPool[single.runes[1]] and 0 or 1), #open) > maxAugmentSets then
+						break
+					end
+
+					addToPool(single.runes[1])
+				end
+
+				-- How many sockets a set changes: sets changing one are singles.
+				local function changes(runeNames)
+					local left = {}
+
+					for _, i in ipairs(open) do
+						left[current[i]] = (left[current[i]] or 0) + 1
+					end
+
+					local changed = 0
+
+					for _, runeName in ipairs(runeNames) do
+						if (left[runeName] or 0) > 0 then
+							left[runeName] = left[runeName] - 1
+						else
+							changed = changed + 1
+						end
+					end
+
+					return changed
+				end
+
+				for _, runeNames in ipairs(multisets(pool, #open)) do
+					if changes(runeNames) > 1 then
+						local result = measure({ repSlotName = slotName, repItem = socketed(runeNames) })
+
+						if result then
+							result.runes = runeNames
+							table.insert(sets, result)
+						end
+					end
+				end
+
+				table.sort(sets, byScore)
+			end
+
+			local augments = {}
+
+			for _, i in ipairs(open) do
+				table.insert(augments, current[i])
+			end
+
+			table.insert(slots, {
+				slot = slotName,
+				item = item.name,
+				sockets = #open,
+				socketLimit = item.base.socketLimit,
+				current = #augments > 0 and augments or nil,
+				fixed = #fixed > 0 and fixed or nil,
+				tried = #open > 0 and #candidates or 0,
+				skipped = skipped,
+				singles = #singles > 0 and singles or nil,
+				sets = #sets > 0 and sets or nil,
+				pool = #pool,
+			})
+		end
+	end
+
+	-- Runic Meridians' tattoo slots each take one augment on the character.
+	if build.calcsTab.mainEnv.modDB:Flag(nil, "SocketRunesOnCharacter") then
+		for _, slotName in ipairs(itemsTab.runeSlotOrder) do
+			local runeSlot = itemsTab.runeSlots[slotName]
+
+			if not wanted or slotName:lower() == wanted then
+				local currentName = runeSlot:GetSelValue().name
+				local skipped = { overLimit = 0, level = 0 }
+				local singles, tried = {}, 0
+
+				for _, rune in ipairs(runeSlot.list) do
+					if rune.name ~= "None" and rune.name ~= currentName then
+						types[rune.name] = rune.type
+
+						if (rune.req or 0) > level then
+							skipped.level = skipped.level + 1
+						else
+							tried = tried + 1
+							local result = measure({ repSlotName = slotName, repRune = rune })
+
+							if result then
+								result.runes = { rune.name }
+								result.replacing = currentName
+								table.insert(singles, result)
+							else
+								skipped.overLimit = skipped.overLimit + 1
+							end
+						end
+					end
+				end
+
+				table.sort(singles, byScore)
+				table.insert(slots, {
+					slot = slotName,
+					item = "tattoo slot",
+					sockets = 1,
+					current = { currentName },
+					tried = tried,
+					skipped = skipped,
+					singles = #singles > 0 and singles or nil,
+					pool = 0,
+				})
+			end
+		end
+	end
+
+	if wanted and #slots == 0 then
+		local _, slot = findSlot(request.slot)
+		local item = itemsTab.items[slot.selItemId]
+
+		if not item then
+			error("nothing is equipped in " .. slot.slotName, 0)
+		elseif (item.base.socketLimit or 0) == 0 then
+			error(item.name .. " in " .. slot.slotName .. " cannot have sockets", 0)
+		end
+
+		error(slot.slotName .. " is not in use (the weapon set PoB does not calculate, or a jewel socket)", 0)
+	end
+
+	return { level = level, slots = slots, types = types }
+end
+
 local function contains(text, query)
 	return text and text:lower():find(query:lower(), 1, true) ~= nil
 end

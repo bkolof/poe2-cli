@@ -1,6 +1,7 @@
 mod compare;
 mod page;
 mod report;
+mod runes;
 mod shop;
 
 use std::fs;
@@ -13,8 +14,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
 use poe2::pob::model::{
-    ConfigSetting, GemChange, Keep, SlotItem, SlotRunes, TradeQueryRequest, TradeStat,
-    WhatIfRequest,
+    ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotRunes, TradeQueryRequest,
+    TradeStat, WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
 use poe2::source::{LoadedBuild, Source};
@@ -233,6 +234,30 @@ enum Command {
         #[arg(long, value_enum, default_value_t = Rank::Balanced)]
         by: Rank,
         #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// The league to price in (default: the character's, or the current league)
+        #[arg(long)]
+        league: Option<String>,
+    },
+    /// The best runes, soul cores and idols for the sockets of each item, with
+    /// Currency Exchange prices from poe.ninja
+    ///
+    /// Tries every augment PoB lets each socket take, one socket at a time,
+    /// then sets for items with several sockets from the best of those. Leaves
+    /// out augments past a limit PoB counts over the whole character, and
+    /// those above the character's level.
+    Runes {
+        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        build: String,
+        /// Only this slot, e.g. "Weapon 1", "Body Armour", or a Martial Artist
+        /// tattoo slot such as "Gloves Rune #1"
+        #[arg(long)]
+        slot: Option<String>,
+        /// What to rank by
+        #[arg(long, value_enum, default_value_t = Rank::Balanced)]
+        by: Rank,
+        /// How many singles and sets to show per slot
+        #[arg(long, default_value_t = 5)]
         limit: usize,
         /// The league to price in (default: the character's, or the current league)
         #[arg(long)]
@@ -798,6 +823,35 @@ fn main() -> Result<()> {
 
             report::header(&info, loaded.character.as_ref());
             report::uniques_for(&slot.slot, &league, &uniques, &rates, by);
+        }
+        Command::Runes {
+            build,
+            slot,
+            by,
+            limit,
+            league,
+        } => {
+            let (pob, loaded) = open(&build, &calc)?;
+            let info = pob.info()?;
+            let found = pob.runes(&RunesRequest {
+                slot,
+                by: rank_id(by).into(),
+            })?;
+            let league = shop::league(league, loaded.character.as_ref())?;
+            let prices = runes::prices(&league, &found)?;
+            let level = found.level;
+            let slots = runes::rank(found, &prices, by, limit);
+
+            if json {
+                return print_build_json(
+                    &serde_json::json!({ "league": league, "slots": slots }),
+                    loaded.character.as_ref(),
+                );
+            }
+
+            let rates = market::currency_rates(&league)?;
+            report::header(&info, loaded.character.as_ref());
+            runes::print(&slots, level, &league, &rates, by);
         }
         Command::Trade(command) => trade_command(command, json, &calc)?,
         Command::Price {

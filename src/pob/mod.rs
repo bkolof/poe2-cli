@@ -18,9 +18,9 @@ pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
     BuildInfo, ConfigSetting, Description, GemInfo, GuideVariant, Keep, Listing, ModInfo,
-    PriceItem, Sheet, SidebarRow, SkillDps, SlotUniques, SlotUpgrades, TradeQuery,
-    TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep, ValueRequest,
-    Valued, WhatIf, WhatIfRequest,
+    PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotUniques, SlotUpgrades,
+    TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep,
+    ValueRequest, Valued, WhatIf, WhatIfRequest,
 };
 
 unsafe extern "C-unwind" {
@@ -137,6 +137,12 @@ impl Pob {
 
     pub fn uniques_for_slot(&self, slot: &str) -> Result<SlotUniques> {
         self.call("uniquesForSlot", slot)
+    }
+
+    pub fn runes(&self, request: &RunesRequest) -> Result<Runes> {
+        let options = SerializeOptions::new().serialize_none_to_null(false);
+        let request = self.lua.to_value_with(request, options)?;
+        self.call("runes", request)
     }
 
     pub fn trade_query(&self, request: &TradeQueryRequest) -> Result<TradeQuery> {

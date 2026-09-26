@@ -1439,7 +1439,7 @@ pub fn impact_columns(impact: &Impact) -> String {
     )
 }
 
-fn rank_name(by: Rank) -> &'static str {
+pub fn rank_name(by: Rank) -> &'static str {
     match by {
         Rank::Balanced => "DPS % + EHP %",
         Rank::Dps => "DPS %",
