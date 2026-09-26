@@ -1094,7 +1094,11 @@ fn prices_items_like_a_trader() {
 #[test]
 fn compares_builds_and_guides() {
     let Some(pob_dir) = installed() else { return };
-    let state = std::fs::read_to_string("tests/fixtures/mobalytics-state.json").unwrap();
+    let state = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/mobalytics-state.json"
+    ))
+    .unwrap();
     let pob = Pob::start(&pob_dir).unwrap();
     let xml = pob::decode_build_code(BUILD_CODE).unwrap();
     pob.load(&xml).unwrap();
