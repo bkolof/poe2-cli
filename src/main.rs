@@ -577,10 +577,14 @@ fn main() -> Result<()> {
                 request.item = Some(text);
                 request.slot = item_slot.or(slot);
             } else {
-                if slot.is_some() {
-                    anyhow::bail!(
-                        "--slot goes with a single --item; with other changes, give each item as SLOT=FILE"
-                    );
+                // --slot is the slot of a single item given without one.
+                if let Some(slot) = slot {
+                    match items.as_mut_slice() {
+                        [(item_slot @ None, _)] => *item_slot = Some(slot),
+                        _ => anyhow::bail!(
+                            "--slot goes with a single --item; with several, give each item as SLOT=FILE"
+                        ),
+                    }
                 }
 
                 for (item_slot, item) in items {

@@ -779,7 +779,7 @@ fn compares_several_changes_and_keeps_thresholds() {
         .unwrap();
     assert_eq!(unmet.len(), 1);
     assert_eq!(unmet[0].keep, "CritChance>=50");
-    let kept = format!("Spirit breaks --keep Spirit>={spirit}: ");
+    let kept = format!("breaks --keep Spirit>={spirit}: now ");
     let listing = &pob.evaluate_listings("Amulet", &[LISTING.into()]).unwrap()[0];
     assert!(
         listing.impact.problems.iter().any(|p| p.starts_with(&kept)),

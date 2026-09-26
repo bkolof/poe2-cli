@@ -68,23 +68,27 @@ local function equip(slotName, item)
 	slot:SetSelItemId(item.id)
 end
 
--- The item warnings PoB raises for one calculation (augment and jewel limits,
--- too many gems in a group), in its own words. Every calculation adds to the
--- main calculation's table and none clears it, so it is swapped out meanwhile.
+-- The item warnings of the main calculation (augment, jewel and lineage
+-- limits, too many gems or groups), in PoB's own words.
+local function itemWarningLines()
+	local lines = {}
+	local shown = build.controls.warnings.lines
+	build.controls.warnings.lines = lines
+	build:InsertItemWarnings()
+	build.controls.warnings.lines = shown
+	return lines
+end
+
+-- The augment limit warnings PoB raises for one calculator pass. A pass adds
+-- them to the main calculation's table, which nothing clears, so that is
+-- swapped out meanwhile. The other item warnings go to the pass's own env,
+-- where they are lost; only a real recalculation has them.
 local function withItemWarnings(calc)
 	local env = build.calcsTab.mainEnv
 	local saved = env.itemWarnings
 	env.itemWarnings = {}
 	local ok, output = pcall(calc)
-	local lines = {}
-
-	if ok then
-		local shown = build.controls.warnings.lines
-		build.controls.warnings.lines = lines
-		build:InsertItemWarnings()
-		build.controls.warnings.lines = shown
-	end
-
+	local lines = ok and itemWarningLines() or {}
 	env.itemWarnings = saved
 
 	if not ok then
@@ -246,15 +250,16 @@ local function problems(baseOutput, output, warnings)
 		keptStats[keep.stat] = true
 
 		if test(before, keep.value) and not test(after, keep.value) then
-			table.insert(found, string.format("%s breaks --keep %s%s%s: %s",
-				keep.stat, keep.stat, keep.op, formatKept(keep.value), formatKept(after)))
+			table.insert(found, string.format("breaks --keep %s%s%s: now %s",
+				keep.stat, keep.op, formatKept(keep.value), formatKept(after)))
 		end
 	end
 
 	for _, elem in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
-		local key = "Missing" .. elem .. "Resist"
+		local key, resist = "Missing" .. elem .. "Resist", elem .. "Resist"
 
-		if (baseOutput[key] or 0) == 0 and (output[key] or 0) > 0 then
+		-- A raised cap also leaves a resistance short of it without lowering it.
+		if (baseOutput[key] or 0) == 0 and (output[key] or 0) > 0 and (output[resist] or 0) < (baseOutput[resist] or 0) then
 			table.insert(found, string.format("%s resistance falls below its cap: %d%%, %d%% short",
 				elem, output[elem .. "Resist"] or 0, output[key]))
 		end
@@ -775,7 +780,8 @@ local parseItem
 local function socketAugments(slotName, runeNames)
 	local name, slot = findSlot(slotName)
 	local item = build.itemsTab.items[slot.selItemId] or error("nothing is equipped in " .. name, 0)
-	local sockets = math.max(item.itemSocketCount or 0, #item.runes)
+	-- PoB drops runes beyond the socket count.
+	local sockets = item.itemSocketCount or 0
 
 	if #runeNames > sockets then
 		error(string.format("%s in %s has %d socket%s; an Artificer's Orb adds one, up to %d",
@@ -924,8 +930,10 @@ end
 -- build: items per slot, then the augments in them, then gem changes, with
 -- passives through the calculator as usual.
 local function whatIfTogether(request, override)
+	-- A fresh calculation, as after the changes, for PoB's item warnings.
+	recalculate()
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
-	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
+	local baseWarnings = itemWarningLines()
 	local actions, notes, supports = {}, {}, {}
 
 	local measured = withChanges(function()
@@ -960,26 +968,31 @@ local function whatIfTogether(request, override)
 			table.insert(supports, support)
 		end
 	end, function()
-		-- A support applies when a skill of its group has it in its effect list.
+		-- A support applies when a skill of its group has it in its effect
+		-- list. A disabled group, or one on the weapon set PoB is not
+		-- calculating, has no skills to check.
 		for _, support in ipairs(supports) do
+			local skills = support.group.displaySkillList or {}
 			local applied = false
 
-			for _, activeSkill in ipairs(support.group.displaySkillList or {}) do
+			for _, activeSkill in ipairs(skills) do
 				for _, effect in ipairs(activeSkill.effectList or {}) do
 					applied = applied or effect.srcInstance == support.gem
 				end
 			end
 
-			if not applied then
+			if #skills == 0 then
+				table.insert(notes, string.format("the group with %s is not calculated (disabled, or on the other weapon set), so %s changes nothing",
+					support.skill, support.gem.gemData.name))
+			elseif not applied then
 				table.insert(notes, string.format("%s does not support %s, so it changes nothing",
 					support.gem.gemData.name, support.skill))
 			end
 		end
 
-		local output, warnings = withItemWarnings(function()
-			return build.calcsTab:GetMiscCalculator()(override)
-		end)
-		return { output = output, warnings = warnings }
+		-- The recalculation's warnings, and the augment limits of the pass.
+		local output = build.calcsTab:GetMiscCalculator()(override)
+		return { output = output, warnings = itemWarningLines() }
 	end)
 
 	return {
@@ -1102,7 +1115,7 @@ function poe2.whatIf(request)
 	local results = {}
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 
-	local function compareIn(slotNames, calc, base)
+	local function compareIn(slotNames, calc, base, baseWarnings)
 		for _, slotName in ipairs(slotNames) do
 			local slot = itemsTab.slots[slotName]
 			local current = itemsTab.items[slot.selItemId]
@@ -1131,7 +1144,7 @@ function poe2.whatIf(request)
 		end
 	end
 
-	compareIn(slots[activeSet], calcFunc, baseOutput)
+	compareIn(slots[activeSet], calcFunc, baseOutput, baseWarnings)
 	local otherSet = 3 - activeSet
 
 	-- The other weapon set is compared with it active, as when swapping to it:
@@ -1146,7 +1159,8 @@ function poe2.whatIf(request)
 		-- current weapons cannot use to this set, and they would stay bound.
 		itemSet.useSecondWeaponSet = otherSet == 2
 		local ok, err = pcall(function()
-			compareIn(slots[otherSet], calcFunc, calcFunc({}))
+			local otherBase, otherWarnings = withItemWarnings(function() return calcFunc({}) end)
+			compareIn(slots[otherSet], calcFunc, otherBase, otherWarnings)
 		end)
 		itemSet.useSecondWeaponSet = activeSet == 2
 

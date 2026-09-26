@@ -322,7 +322,8 @@ poe2 whatif BUILD \
 ```
 
 - Items: `--item "SLOT=FILE"` (repeatable). With other changes every item
-  needs its slot; one item alone still takes `--item FILE [--slot SLOT]`.
+  needs its slot (a single one may take `--slot SLOT` instead); one item
+  alone still takes `--item FILE [--slot SLOT]`.
 - Runes and soul cores: `--rune "SLOT=NAME, NAME"` sets the augments of the
   item in the slot (after any `--item` for that slot), socket by socket;
   `None` empties a socket, and sockets not listed keep theirs. PoB rebuilds
