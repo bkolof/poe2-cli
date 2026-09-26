@@ -3,6 +3,7 @@ mod shop;
 
 use std::fs;
 use std::io::{self, IsTerminal, Read};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -41,6 +42,16 @@ enum Command {
     Stats {
         /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
         build: String,
+    },
+    /// What a build has: gear, skills and gems, passives, the config it sets
+    /// and PoB's warnings
+    Sheet {
+        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        build: String,
+        /// Print only the item in this slot (e.g. "Gloves", "Jewel 32763") as
+        /// the text `whatif --item` takes
+        #[arg(long)]
+        slot: Option<String>,
     },
     /// DPS of every active skill, each calculated as the main skill
     Skills {
@@ -366,20 +377,58 @@ fn main() -> Result<()> {
 
             if json {
                 let stats = pob.output()?;
-                return print_json(&serde_json::json!({ "build": info, "stats": stats }));
+                return print_build_json(
+                    &serde_json::json!({ "build": info, "stats": stats }),
+                    loaded.character.as_ref(),
+                );
             }
 
             report::header(&info, loaded.character.as_ref());
             report::sidebar(&pob.sidebar()?);
         }
+        Command::Sheet { build, slot } => {
+            let (pob, loaded) = open(&build)?;
+            let sheet = pob.sheet()?;
+
+            if let Some(slot) = slot {
+                let mut items = sheet.items.iter().chain(&sheet.jewels);
+                let Some(item) = items.find(|i| i.slot.eq_ignore_ascii_case(&slot)) else {
+                    let slots: Vec<&str> = sheet
+                        .items
+                        .iter()
+                        .chain(&sheet.jewels)
+                        .map(|i| i.slot.as_str())
+                        .collect();
+                    anyhow::bail!(
+                        "no item in '{slot}'; the build has items in {}",
+                        slots.join(", ")
+                    );
+                };
+
+                if json {
+                    return print_json(item);
+                }
+
+                println!("{}", item.text);
+                return Ok(());
+            }
+
+            if json {
+                return print_build_json(&sheet, loaded.character.as_ref());
+            }
+
+            report::header(&sheet.build, loaded.character.as_ref());
+            report::sheet(&sheet);
+        }
         Command::Skills { build } => {
-            let (pob, _) = open(&build)?;
+            let (pob, loaded) = open(&build)?;
             let skills = pob.skills()?;
 
             if json {
                 return print_json(&skills);
             }
 
+            report::header(&pob.info()?, loaded.character.as_ref());
             report::skills(skills);
         }
         Command::Whatif {
@@ -408,13 +457,14 @@ fn main() -> Result<()> {
                 anyhow::bail!("nothing to compare: pass --item, --allocate or --unallocate");
             }
 
-            let (pob, _) = open(&build)?;
+            let (pob, loaded) = open(&build)?;
             let result = pob.what_if(&request)?;
 
             if json {
-                return print_json(&result);
+                return print_build_json(&result, loaded.character.as_ref());
             }
 
+            report::header(&pob.info()?, loaded.character.as_ref());
             report::what_if(&result);
         }
         Command::Tree {
@@ -423,7 +473,7 @@ fn main() -> Result<()> {
             distance,
             limit,
         } => {
-            let (pob, _) = open(&build)?;
+            let (pob, loaded) = open(&build)?;
             let mut suggestions = pob.tree_suggestions(distance)?;
             suggestions.retain(|s| report::score(&s.impact, by) > 0.0);
             suggestions.sort_by(|a, b| {
@@ -435,6 +485,7 @@ fn main() -> Result<()> {
                 return print_json(&suggestions);
             }
 
+            report::header(&pob.info()?, loaded.character.as_ref());
             report::tree(&suggestions, by);
         }
         Command::Upgrades {
@@ -443,7 +494,7 @@ fn main() -> Result<()> {
             by,
             limit,
         } => {
-            let (pob, _) = open(&build)?;
+            let (pob, loaded) = open(&build)?;
             let mut upgrades = pob.slot_upgrades(&slot)?;
             upgrades
                 .upgrades
@@ -454,24 +505,36 @@ fn main() -> Result<()> {
             upgrades.upgrades.truncate(limit);
 
             if json {
-                return print_json(&upgrades);
+                return print_build_json(&upgrades, loaded.character.as_ref());
             }
 
+            report::header(&pob.info()?, loaded.character.as_ref());
             report::upgrades(&upgrades, by);
         }
         Command::Export { build } => {
             let source = Source::read(&build)?;
+            // The code alone goes to stdout, to be copied or piped.
+            let snapshot_note = |character: &Character| {
+                if let Some(line) = report::snapshot_line(character) {
+                    eprintln!("{line}");
+                }
+            };
 
             if let Source::Profile(reference) = &source {
-                println!(
-                    "{}",
-                    ninja::fetch_character(reference)?.path_of_building_export
-                );
+                let character = ninja::fetch_character(reference)?;
+                snapshot_note(&character);
+                println!("{}", character.path_of_building_export);
                 return Ok(());
             }
 
             let pob = Pob::start(&pob::ensure_installed()?)?;
-            println!("{}", pob::encode_build_code(&source.fetch(&pob)?.xml)?);
+            let loaded = source.fetch(&pob)?;
+
+            if let Some(character) = &loaded.character {
+                snapshot_note(character);
+            }
+
+            println!("{}", pob::encode_build_code(&loaded.xml)?);
         }
         Command::Chars { account } => {
             let characters = ninja::list_characters(&account)?;
@@ -525,16 +588,17 @@ fn main() -> Result<()> {
             let league = shop::league(league, loaded.character.as_ref())?;
             let rates = market::currency_rates(&league)?;
             let budget = shop::budget_in_divines(budget.as_ref(), &rates)?;
-            let level = pob.info()?.level;
+            let info = pob.info()?;
             let slot = pob.uniques_for_slot(&slot)?;
             let prices = market::unique_prices(&league)?;
-            let mut uniques = shop::rank_uniques(slot.candidates, &prices, budget, level, by);
+            let mut uniques = shop::rank_uniques(slot.candidates, &prices, budget, info.level, by);
             uniques.truncate(limit);
 
             if json {
                 return print_json(&uniques);
             }
 
+            report::header(&info, loaded.character.as_ref());
             report::uniques_for(&slot.slot, &league, &uniques, &rates, by);
         }
         Command::Trade(command) => trade_command(command, json)?,
@@ -550,6 +614,12 @@ fn main() -> Result<()> {
             let (character, items) = match (build, item) {
                 (Some(build), _) => {
                     let (pob, loaded) = self::open(&build)?;
+
+                    // Pricing takes a while; say first which build it prices.
+                    if !json {
+                        report::header(&pob.info()?, loaded.character.as_ref());
+                    }
+
                     (loaded.character, pob.equipped_for_price()?)
                 }
                 (None, Some(path)) => {
@@ -608,8 +678,9 @@ fn main() -> Result<()> {
             }
 
             if json {
-                return print_json(
+                return print_build_json(
                     &serde_json::json!({ "league": league, "items": checks, "failed": failed }),
+                    character.as_ref(),
                 );
             }
 
@@ -785,6 +856,11 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
                 return print_json(&search.1.query);
             }
 
+            // Searching takes a while; say first which build it searches for.
+            if !json {
+                report::header(&pob.info()?, loaded.character.as_ref());
+            }
+
             let client = trade::Client::new()?;
             let mut found = market.search(&pob, &client, search, trade.by, trade.fetch)?;
 
@@ -801,8 +877,9 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             }
 
             if json {
-                return print_json(
+                return print_build_json(
                     &serde_json::json!({ "league": market.league, "search": found }),
+                    loaded.character.as_ref(),
                 );
             }
 
@@ -816,6 +893,12 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             };
             let (pob, loaded) = open(&build)?;
             let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+
+            // The scan takes minutes; say first which build it scans for.
+            if !json {
+                report::header(&pob.info()?, loaded.character.as_ref());
+            }
+
             let client = trade::Client::new()?;
             let mut found = Vec::new();
             let mut skipped = Vec::new();
@@ -837,11 +920,14 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
                     .iter()
                     .map(|(slot, reason)| serde_json::json!({ "slot": slot, "reason": reason }))
                     .collect();
-                return print_json(&serde_json::json!({
-                    "league": market.league,
-                    "searches": found,
-                    "skipped": skipped,
-                }));
+                return print_build_json(
+                    &serde_json::json!({
+                        "league": market.league,
+                        "searches": found,
+                        "skipped": skipped,
+                    }),
+                    loaded.character.as_ref(),
+                );
             }
 
             report::trade_scan(
@@ -1166,6 +1252,23 @@ fn print_json(value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
+/// A build command's JSON object, and how old poe.ninja's snapshot is when
+/// the build came from there. Other sources have none.
+#[derive(Serialize)]
+struct WithSnapshot<'a, T> {
+    #[serde(flatten)]
+    value: &'a T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snapshot: Option<ninja::Snapshot>,
+}
+
+fn print_build_json<T: Serialize>(value: &T, character: Option<&Character>) -> Result<()> {
+    print_json(&WithSnapshot {
+        value,
+        snapshot: character.map(|c| c.snapshot(SystemTime::now())),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1194,6 +1297,37 @@ mod tests {
         );
         assert!(search(&["trade", "search", "--slot", "Boots", "--name", "x"]).is_err());
         assert!(search(&["trade", "search"]).is_err());
+    }
+
+    #[test]
+    fn build_json_says_how_old_a_ninja_snapshot_is() {
+        let character: Character = serde_json::from_value(serde_json::json!({
+            "name": "Character",
+            "level": 82,
+            "class": "Monk",
+            "league": "Standard",
+            "pathOfBuildingExport": "",
+            "updatedUtc": "2026-09-25T23:26:13.939421Z",
+            "lastCheckedUtc": "2026-09-26T01:11:24.431146Z",
+        }))
+        .unwrap();
+        let stats = serde_json::json!({ "build": {}, "stats": {} });
+        let json = |character: Option<&Character>| {
+            serde_json::to_value(WithSnapshot {
+                value: &stats,
+                snapshot: character.map(|c| c.snapshot(SystemTime::now())),
+            })
+            .unwrap()
+        };
+
+        let from_ninja = json(Some(&character));
+        assert_eq!(from_ninja["stats"], serde_json::json!({}));
+        assert_eq!(
+            from_ninja["snapshot"]["checked"],
+            "2026-09-26T01:11:24.431146Z"
+        );
+        assert!(from_ninja["snapshot"]["updatedMinutesAgo"].is_u64());
+        assert_eq!(json(None), stats);
     }
 
     #[test]

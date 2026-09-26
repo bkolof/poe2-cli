@@ -4,7 +4,7 @@
 //! model version, and the model endpoint returns the character for that version.
 
 use std::io::{BufRead, BufReader};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,45 @@ pub struct Character {
     pub class: String,
     pub league: String,
     pub path_of_building_export: String,
+    /// When poe.ninja last saw the character change, in UTC.
+    pub updated_utc: Option<String>,
+    /// When poe.ninja last looked at the character. A model version is
+    /// cached for good, so this is the check that produced it.
+    pub last_checked_utc: Option<String>,
+}
+
+/// How old poe.ninja's snapshot of a character is.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub character: String,
+    pub league: String,
+    /// When poe.ninja last saw the character change, in UTC.
+    pub updated: Option<String>,
+    /// When poe.ninja last looked at the character, in UTC.
+    pub checked: Option<String>,
+    pub updated_minutes_ago: Option<u64>,
+    pub checked_minutes_ago: Option<u64>,
+}
+
+impl Character {
+    /// The snapshot's age at `now`.
+    pub fn snapshot(&self, now: SystemTime) -> Snapshot {
+        let minutes_ago = |time: &Option<String>| {
+            let then = UNIX_EPOCH + Duration::from_secs(parse_utc(time.as_deref()?)?);
+            // A clock behind poe.ninja's makes the snapshot "just now".
+            Some(now.duration_since(then).unwrap_or_default().as_secs() / 60)
+        };
+
+        Snapshot {
+            character: self.name.clone(),
+            league: self.league.clone(),
+            updated_minutes_ago: minutes_ago(&self.updated_utc),
+            checked_minutes_ago: minutes_ago(&self.last_checked_utc),
+            updated: self.updated_utc.clone(),
+            checked: self.last_checked_utc.clone(),
+        }
+    }
 }
 
 /// A character in an account's list, before fetching its model.
@@ -173,6 +212,33 @@ fn read_sse_version(agent: &ureq::Agent, url: &str) -> Result<Option<u64>> {
     bail!("poe.ninja sent no version for {url}")
 }
 
+/// Seconds since the Unix epoch for a UTC time as poe.ninja writes it,
+/// `2026-09-25T23:26:13.939421Z`, to the whole second.
+fn parse_utc(text: &str) -> Option<u64> {
+    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
+    let number = |part: Option<&str>| part?.parse::<i64>().ok();
+    let mut date = date.split('-');
+    let (year, month, day) = (
+        number(date.next())?,
+        number(date.next())?,
+        number(date.next())?,
+    );
+    let mut time = time.split(':');
+    let (hour, minute) = (number(time.next())?, number(time.next())?);
+    let second = number(time.next()?.split('.').next())?;
+
+    // Days since 1970-01-01, counting years from March so that the leap day
+    // ends a year (Howard Hinnant's days_from_civil).
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+
+    u64::try_from(days * 86_400 + hour * 3_600 + minute * 60 + second).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +263,38 @@ mod tests {
             parse_profile_url("https://poe.ninja/poe2/profile/a-1/std/character/b/?tab=items");
 
         assert_eq!(parsed.unwrap().character, "b");
+    }
+
+    #[test]
+    fn parses_utc_times() {
+        assert_eq!(
+            parse_utc("2026-09-25T23:26:13.939421Z"),
+            Some(1_790_378_773)
+        );
+        assert_eq!(parse_utc("2024-02-29T12:00:00Z"), Some(1_709_208_000));
+        assert_eq!(parse_utc("2000-03-01T00:00:59Z"), Some(951_868_859));
+        assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_utc("2026-09-25 23:26:13"), None);
+    }
+
+    #[test]
+    fn snapshot_ages_in_minutes() {
+        let character = Character {
+            name: "Character".into(),
+            level: 82,
+            class: "Martial Artist".into(),
+            league: "Forbidden Rites".into(),
+            path_of_building_export: String::new(),
+            updated_utc: Some("2026-09-25T23:26:13.939421Z".into()),
+            last_checked_utc: None,
+        };
+        let now = UNIX_EPOCH + Duration::from_secs(1_790_385_084);
+        let snapshot = character.snapshot(now);
+
+        assert_eq!(snapshot.updated_minutes_ago, Some(105));
+        assert_eq!(snapshot.checked_minutes_ago, None);
+        let before = character.snapshot(UNIX_EPOCH);
+        assert_eq!(before.updated_minutes_ago, Some(0));
     }
 
     #[test]

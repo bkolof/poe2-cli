@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, GemInfo, Listing, ModInfo, PriceItem, SidebarRow, SkillDps, SlotUniques,
+    BuildInfo, GemInfo, Listing, ModInfo, PriceItem, Sheet, SidebarRow, SkillDps, SlotUniques,
     SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo,
     WhatIf, WhatIfRequest,
 };
@@ -76,6 +76,11 @@ impl Pob {
 
     pub fn output(&self) -> Result<BTreeMap<String, serde_json::Value>> {
         self.call("output", ())
+    }
+
+    /// Everything the build has: gear, skills, passives, config and warnings.
+    pub fn sheet(&self) -> Result<Sheet> {
+        self.call("sheet", ())
     }
 
     pub fn skills(&self) -> Result<Vec<SkillDps>> {

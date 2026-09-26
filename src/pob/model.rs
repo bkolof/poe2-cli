@@ -20,6 +20,161 @@ pub struct SidebarRow {
     pub value: Option<String>,
 }
 
+/// What a build has, as PoB shows it: gear, skills, passives, config and
+/// PoB's warnings.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sheet {
+    pub build: BuildInfo,
+    /// Equipped items in PoB's slot order, both weapon sets included.
+    #[serde(default)]
+    pub items: Vec<SheetItem>,
+    /// Jewels in allocated passive tree sockets.
+    #[serde(default)]
+    pub jewels: Vec<SheetItem>,
+    /// Runes socketed into the character (the Martial Artist's Runic Meridians).
+    #[serde(default)]
+    pub tattoos: Vec<Tattoo>,
+    #[serde(default)]
+    pub skill_groups: Vec<SkillGroup>,
+    pub passives: Passives,
+    /// Config values that differ from PoB's defaults.
+    #[serde(default)]
+    pub config: Vec<ConfigValue>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetItem {
+    pub slot: String,
+    /// The passive tree socket a jewel is in.
+    pub node_id: Option<u32>,
+    pub name: String,
+    pub base: String,
+    pub rarity: String,
+    /// Rune sockets, filled or not.
+    pub sockets: u32,
+    /// The runes and soul cores in the sockets.
+    #[serde(default)]
+    pub runes: Vec<String>,
+    /// Whether a flask or charm is active in PoB's calculation.
+    pub active: Option<bool>,
+    /// The item as PoB saves it, which `whatif --item` takes back.
+    pub text: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Tattoo {
+    pub slot: String,
+    pub rune: String,
+}
+
+/// A socket group of PoB's skills tab.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillGroup {
+    pub label: String,
+    pub enabled: bool,
+    /// The group of the build's main skill.
+    pub main: bool,
+    /// The item slot of a weapon's default attack or an item's skill.
+    pub slot: Option<String>,
+    /// "passive tree", "item" or "default attack" when not from a gem.
+    pub granted_by: Option<String>,
+    /// The one weapon set the group is used with; none for both.
+    pub weapon_set: Option<u32>,
+    /// The Spirit its skills reserve.
+    pub spirit: u32,
+    #[serde(default)]
+    pub gems: Vec<Gem>,
+    /// The active skills the gems make.
+    #[serde(default)]
+    pub skills: Vec<ActiveSkill>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Gem {
+    pub name: String,
+    pub level: u32,
+    pub quality: u32,
+    /// The level it is used at, when bonuses from gear raise it.
+    pub effective_level: Option<u32>,
+    pub support: bool,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ActiveSkill {
+    pub name: String,
+    /// The group's main active skill.
+    pub main: bool,
+    /// What using it costs, as PoB's sidebar shows it for the main skill.
+    #[serde(default)]
+    pub costs: Vec<SkillCost>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SkillCost {
+    /// PoB's output key, such as `ManaCost` or `ManaPerSecondCost`.
+    pub stat: String,
+    pub label: String,
+    pub value: String,
+}
+
+/// The allocated passives by name, and the points PoB's top bar counts.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Passives {
+    #[serde(default)]
+    pub keystones: Vec<Passive>,
+    #[serde(default)]
+    pub notables: Vec<Passive>,
+    /// The ascendancy's notables.
+    #[serde(default)]
+    pub ascendancy: Vec<Passive>,
+    pub points: Option<Points>,
+    /// Each weapon set's own passive points.
+    #[serde(default)]
+    pub weapon_set_points: Vec<Points>,
+    pub ascendancy_points: Option<Points>,
+    /// The character level PoB estimates the allocated passives need.
+    pub required_level: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Passive {
+    /// The node id, which `whatif --unallocate` takes.
+    pub id: u32,
+    pub name: String,
+    /// Set for passives only one weapon set has.
+    pub weapon_set: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Points {
+    pub used: u32,
+    /// At most, as PoB counts them for a level 100 character.
+    pub max: u32,
+}
+
+/// A config option the build sets away from PoB's default.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ConfigValue {
+    /// The config tab's section.
+    pub section: Option<String>,
+    /// PoB's name for the option; none for custom modifiers.
+    pub var: Option<String>,
+    pub label: String,
+    /// true or false, a number or a text, as PoB stores it.
+    pub value: serde_json::Value,
+    /// A list option's choice as PoB labels it, when that differs from the value.
+    pub choice: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillDps {

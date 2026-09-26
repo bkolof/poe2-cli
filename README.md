@@ -100,6 +100,8 @@ build code or PoB XML, `-` for stdin, or a build code.
 
 ```sh
 poe2 stats BUILD                          # PoB's sidebar
+poe2 sheet BUILD                          # gear, gems, passives, config and PoB's warnings
+poe2 sheet BUILD --slot Gloves            # one item's text, for whatif --item
 poe2 skills BUILD                         # DPS of every active skill
 poe2 whatif BUILD --item item.txt         # item text copied with Ctrl+C; `-` reads stdin
 poe2 whatif BUILD --allocate "Imbibed Power" --unallocate "For the Jugular"

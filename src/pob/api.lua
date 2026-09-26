@@ -252,6 +252,12 @@ function poe2.output()
 	return stats
 end
 
+-- Where a socket group's skills come from when not from gems.
+local function grantedBy(group)
+	local source = group.source
+	return source and ((source:match("^Tree") and "passive tree") or (source:match("^Item") and "item") or source:lower())
+end
+
 -- Calculates each active skill as if it were the main skill.
 function poe2.skills()
 	local groups = build.skillsTab.socketGroupList
@@ -267,13 +273,11 @@ function poe2.skills()
 			recalculate()
 			local output = build.calcsTab.mainOutput
 
-			local source = group.source
-
 			table.insert(skills, {
 				name = activeSkill.activeEffect.grantedEffect.name,
 				group = group.displayLabel,
 				slot = group.slot,
-				grantedBy = source and ((source:match("^Tree") and "passive tree") or (source:match("^Item") and "item") or source:lower()),
+				grantedBy = grantedBy(group),
 				main = groupIndex == mainGroup and skillIndex == (mainActive or 1),
 				-- PoB rates some skills (cooldowns, combos) by damage per use;
 				-- their CombinedDPS is then that damage, not a rate.
@@ -758,6 +762,245 @@ function poe2.searchUniques(query)
 	end
 
 	return uniques
+end
+
+-- The character sheet ---------------------------------------------------------
+
+local configOptions = require("Modules.ConfigOptions")
+
+-- The equipped items in PoB's slot order, with the text PoB saves each one as,
+-- and the jewels in allocated passive tree sockets.
+local function sheetItems()
+	local itemsTab = build.itemsTab
+	itemsTab:UpdateSockets()
+	local items, jewels = {}, {}
+
+	for _, slot in ipairs(itemsTab.orderedSlots) do
+		local item = itemsTab.items[slot.selItemId]
+		-- Weapon slots are shown for the active set only; both sets are listed.
+		local used = not slot.inactive and (slot.weaponSet ~= nil or slot.shown())
+
+		if item and used then
+			local runes = {}
+
+			for i = 1, item.itemSocketCount or 0 do
+				if item.runes[i] and item.runes[i] ~= "None" then
+					table.insert(runes, item.runes[i])
+				end
+			end
+
+			local entry = {
+				slot = slot.slotName,
+				nodeId = slot.nodeId,
+				name = item.title or item.name,
+				base = item.baseName,
+				rarity = item.rarity,
+				sockets = item.itemSocketCount or 0,
+				runes = #runes > 0 and runes or nil,
+				text = item:BuildRaw(),
+			}
+
+			-- Flasks and charms count in PoB's calculation only when active.
+			if slot.slotName:match("Flask") or slot.slotName:match("Charm") then
+				entry.active = slot.active and true or false
+			end
+
+			table.insert(slot.nodeId and jewels or items, entry)
+		end
+	end
+
+	return items, jewels
+end
+
+-- Runes the Martial Artist's Runic Meridians socket into the character.
+local function sheetTattoos()
+	local itemsTab = build.itemsTab
+	local tattoos = {}
+
+	if build.calcsTab.mainEnv.modDB:Flag(nil, "SocketRunesOnCharacter") then
+		for _, slotName in ipairs(itemsTab.runeSlotOrder) do
+			local rune = itemsTab.activeItemSet[slotName] and itemsTab.activeItemSet[slotName].runeName
+
+			if rune and rune ~= "None" then
+				table.insert(tattoos, { slot = slotName, rune = rune })
+			end
+		end
+	end
+
+	return #tattoos > 0 and tattoos or nil
+end
+
+-- What using a skill costs, with the labels and formats of PoB's sidebar.
+-- Building its output, PoB calculates every skill as the main skill and
+-- caches the results.
+local function skillCosts(activeSkill)
+	local cached = GlobalCache.cachedData.MAIN[cacheSkillUUID(activeSkill, build.calcsTab.mainEnv)]
+	local output = cached and cached.Env.player.output
+	local costs = {}
+
+	for _, statData in ipairs(output and build.displayStats or {}) do
+		local value = statData.stat and statData.stat:match("Cost$") and output[statData.stat]
+
+		if value and value > 0 and (not statData.condFunc or statData.condFunc(value, output)) then
+			table.insert(costs, { stat = statData.stat, label = statData.label, value = formatStat(statData.fmt, value) })
+		end
+	end
+
+	return #costs > 0 and costs or nil
+end
+
+-- The socket groups of PoB's skills tab: each gem with its level and quality
+-- (and the level gear raises it to), the active skills with their costs, and
+-- the Spirit the group reserves.
+local function sheetSkillGroups()
+	local groups = {}
+
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		local gems, skills, spirit = {}, {}, 0
+
+		for _, gem in ipairs(group.gemList) do
+			local effect = gem.displayEffect or gem
+			local grantedEffect = gem.gemData and gem.gemData.grantedEffect
+
+			table.insert(gems, {
+				name = gem.gemData and gem.gemData.name or gem.nameSpec,
+				level = gem.level,
+				quality = gem.quality,
+				effectiveLevel = effect.level ~= gem.level and effect.level or nil,
+				support = grantedEffect and grantedEffect.support or false,
+				enabled = gem.enabled and true or false,
+			})
+		end
+
+		for skillIndex, activeSkill in ipairs(group.displaySkillList or {}) do
+			spirit = spirit + (activeSkill.skillData.SpiritReservedBase or 0)
+			table.insert(skills, {
+				name = build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill),
+				main = skillIndex == (group.mainActiveSkill or 1),
+				costs = skillCosts(activeSkill),
+			})
+		end
+
+		local weaponSets = build.skillsTab:GetSocketGroupWeaponSetLabel(group)
+
+		table.insert(groups, {
+			label = group.displayLabel or group.label or "",
+			enabled = group.enabled and true or false,
+			main = index == build.mainSocketGroup,
+			slot = group.slot,
+			grantedBy = grantedBy(group),
+			weaponSet = weaponSets == "Set 1" and 1 or weaponSets == "Set 2" and 2 or nil,
+			spirit = spirit,
+			gems = #gems > 0 and gems or nil,
+			skills = #skills > 0 and skills or nil,
+		})
+	end
+
+	return #groups > 0 and groups or nil
+end
+
+-- The allocated keystones and notables, and the ascendancy's notables. The
+-- points are the ones PoB's top bar shows: passives, each weapon set's
+-- passives and ascendancy passives, used and at most, with the level PoB
+-- estimates the passives need.
+local function sheetPassives()
+	local passives = { keystones = {}, notables = {}, ascendancy = {} }
+
+	for id, node in pairs(build.spec.allocNodes) do
+		local list = node.type == "Keystone" and passives.keystones
+			or node.type == "Notable" and (node.ascendancyName and passives.ascendancy or passives.notables)
+
+		if list then
+			table.insert(list, { id = id, name = node.dn, weaponSet = (node.allocMode or 0) > 0 and node.allocMode or nil })
+		end
+	end
+
+	for kind, list in pairs(passives) do
+		table.sort(list, function(a, b) return a.name < b.name end)
+		passives[kind] = #list > 0 and list or nil
+	end
+
+	local display = build.controls.pointDisplay
+	local points = {}
+
+	for used, max in stripColors(display.str or ""):gmatch("(%d+) / (%d+)") do
+		table.insert(points, { used = tonumber(used), max = tonumber(max) })
+	end
+
+	if #points == 4 then
+		passives.points = points[1]
+		passives.weaponSetPoints = { points[2], points[3] }
+		passives.ascendancyPoints = points[4]
+	end
+
+	passives.requiredLevel = tonumber((display.req or ""):match("Required Level: (%d+)"))
+	return passives
+end
+
+-- The config values the build sets away from PoB's defaults, in the config
+-- tab's order and sections, and its enabled custom modifiers.
+local function sheetConfig()
+	local configTab = build.configTab
+	local config, seen, section = {}, {}, nil
+
+	for _, option in ipairs(configOptions) do
+		section = option.section or section
+		local value = option.var and configTab.input[option.var]
+
+		-- One option is listed twice.
+		if value ~= nil and not seen[option.var] and value ~= configTab:GetDefaultState(option.var, type(value)) then
+			seen[option.var] = true
+			local choice
+
+			for _, entry in ipairs(option.list or {}) do
+				local label = stripColors(entry.label)
+
+				if entry.val == value and label ~= value then
+					choice = label
+				end
+			end
+
+			table.insert(config, {
+				section = section,
+				var = option.var,
+				label = (stripColors(option.label or option.var):gsub(":$", "")),
+				value = value,
+				choice = choice,
+			})
+		end
+	end
+
+	for _, block in ipairs(configTab.configSets[configTab.activeConfigSetId].customModsList or {}) do
+		if block.enabled and (block.text or "") ~= "" then
+			table.insert(config, { section = "Custom Modifiers", label = block.title, value = block.text })
+		end
+	end
+
+	return #config > 0 and config or nil
+end
+
+-- What the build has, as PoB shows it: the items with the text whatif takes
+-- back, the skills, the passives, the config it sets and PoB's warnings.
+function poe2.sheet()
+	-- This also fills PoB's warnings and the points in its top bar.
+	build:RefreshStatList()
+	local items, jewels = sheetItems()
+	local warnings = {}
+
+	for _, line in ipairs(build.controls.warnings.lines) do
+		table.insert(warnings, stripColors(line))
+	end
+
+	return {
+		build = poe2.info(),
+		items = #items > 0 and items or nil,
+		jewels = #jewels > 0 and jewels or nil,
+		tattoos = sheetTattoos(),
+		skillGroups = sheetSkillGroups(),
+		passives = sheetPassives(),
+		config = sheetConfig(),
+		warnings = #warnings > 0 and warnings or nil,
+	}
 end
 
 -- Trade searches -------------------------------------------------------------

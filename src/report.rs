@@ -1,5 +1,7 @@
 //! Text output for people. `--json` bypasses all of this.
 
+use std::time::SystemTime;
+
 use poe2::ninja::{Character, CharacterSummary};
 use poe2::pob::model::{
     BuildInfo, GemInfo, Impact, ModInfo, SidebarRow, SkillDps, SlotUpgrades, TreeSuggestion,
@@ -10,6 +12,7 @@ use crate::Rank;
 use crate::shop::{ItemSearch, NinjaPrice, PricedListing, PricedUnique, SlotSearch};
 use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::TradeStat;
+use poe2::pob::model::{ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup};
 use poe2::trade::price::{ENOUGH_LISTINGS, ESTIMATE_FROM, Offer, PriceCheck};
 use poe2::trade::query::Search;
 
@@ -21,10 +24,322 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
         None => println!("Level {} {class}", info.level),
     }
 
+    if let Some(line) = character.and_then(snapshot_line) {
+        println!("{line}");
+    }
+
     println!(
         "Main skill: {}\n",
         info.main_skill.as_deref().unwrap_or("none")
     );
+}
+
+/// How old poe.ninja's copy of a character is, e.g. "poe.ninja snapshot:
+/// updated 2h 14m ago, checked 5m ago".
+pub fn snapshot_line(character: &Character) -> Option<String> {
+    let snapshot = character.snapshot(SystemTime::now());
+    let ages: Vec<String> = [
+        ("updated", snapshot.updated_minutes_ago),
+        ("checked", snapshot.checked_minutes_ago),
+    ]
+    .into_iter()
+    .filter_map(|(what, minutes)| Some(format!("{what} {}", ago(minutes?))))
+    .collect();
+
+    (!ages.is_empty()).then(|| format!("poe.ninja snapshot: {}", ages.join(", ")))
+}
+
+fn ago(minutes: u64) -> String {
+    match minutes {
+        0 => "just now".into(),
+        1..60 => format!("{minutes}m ago"),
+        60..1440 => format!("{}h {}m ago", minutes / 60, minutes % 60),
+        _ => format!("{}d {}h ago", minutes / 1440, minutes / 60 % 24),
+    }
+}
+
+/// What a build has, in a screen or two: gear, skills, passives, the config
+/// it sets and PoB's warnings.
+pub fn sheet(sheet: &Sheet) {
+    let items: Vec<&SheetItem> = sheet.items.iter().chain(&sheet.jewels).collect();
+    let width = items
+        .iter()
+        .map(|i| i.slot.as_str())
+        .chain(sheet.tattoos.iter().map(|t| t.slot.as_str()))
+        .map(|slot| slot.chars().count())
+        .max()
+        .unwrap_or(0)
+        + 2;
+    println!("Gear:");
+
+    for item in &items {
+        println!("  {:<width$}{}", item.slot, sheet_item(item));
+    }
+
+    for tattoo in &sheet.tattoos {
+        println!("  {:<width$}{} (tattoo)", tattoo.slot, tattoo.rune);
+    }
+
+    println!("An item's text, for whatif --item: poe2 sheet BUILD --slot SLOT");
+    println!("\nSkills (* main; gem level+bonus/quality):");
+
+    for group in &sheet.skill_groups {
+        skill_group(group);
+    }
+
+    passives(&sheet.passives);
+
+    if !sheet.config.is_empty() {
+        println!("\nConfig, where it differs from PoB's defaults:");
+        let mut sections: Vec<(&str, Vec<String>)> = Vec::new();
+
+        for value in &sheet.config {
+            let section = value.section.as_deref().unwrap_or("Other");
+
+            match sections.iter_mut().find(|(name, _)| *name == section) {
+                Some((_, values)) => values.push(config_value(value)),
+                None => sections.push((section, vec![config_value(value)])),
+            }
+        }
+
+        for (section, values) in &sections {
+            print_wrapped(&format!("  {section}: "), values, "; ", 4);
+        }
+    }
+
+    if sheet.warnings.is_empty() {
+        println!("\nPoB warnings: none");
+    } else {
+        println!("\nPoB warnings:");
+
+        for warning in &sheet.warnings {
+            println!("  {warning}");
+        }
+    }
+}
+
+fn sheet_item(item: &SheetItem) -> String {
+    let mut line = if item.name.contains(&item.base) {
+        item.name.clone()
+    } else {
+        format!("{}, {}", item.name, item.base)
+    };
+
+    if matches!(item.rarity.as_str(), "UNIQUE" | "RELIC") {
+        line.push_str(&format!(" ({})", item.rarity.to_lowercase()));
+    }
+
+    if item.active == Some(false) {
+        line.push_str(" (not active)");
+    }
+
+    if item.sockets > 0 {
+        let mut sockets = item.runes.clone();
+        let empty = item.sockets.saturating_sub(item.runes.len() as u32);
+
+        if empty > 0 {
+            sockets.push(plural(empty, "empty socket"));
+        }
+
+        line.push_str(&format!("; sockets: {}", sockets.join(", ")));
+    }
+
+    line
+}
+
+/// A socket group on one line, with its supports on the next.
+fn skill_group(group: &SkillGroup) {
+    let (supports, gems): (Vec<&Gem>, Vec<&Gem>) = group.gems.iter().partition(|g| g.support);
+    let mut line: Vec<String> = gems
+        .iter()
+        .map(|gem| {
+            let bonus = gem
+                .effective_level
+                .map_or(String::new(), |level| format!("+{}", level - gem.level));
+            let disabled = if gem.enabled { "" } else { " (disabled)" };
+            format!(
+                "{} {}{bonus}/{}{disabled}",
+                gem.name, gem.level, gem.quality
+            )
+        })
+        .collect();
+    // Skills the gems grant under other names, such as Gale Force.
+    let others: Vec<&str> = group
+        .skills
+        .iter()
+        .map(|s| s.name.as_str())
+        .filter(|name| !gems.iter().any(|g| g.name == *name))
+        .collect();
+
+    if !others.is_empty() {
+        line.push(format!("also {}", others.join(", ")));
+    }
+
+    let mut notes: Vec<String> = [&group.granted_by, &group.slot]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+
+    if let Some(set) = group.weapon_set {
+        notes.push(format!("weapon set {set}"));
+    }
+
+    if !group.enabled {
+        notes.push("disabled".into());
+    }
+
+    let notes = if notes.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", notes.join(", "))
+    };
+    let mut uses = Vec::new();
+
+    for skill in &group.skills {
+        // Costs per second are what a use costs at the skill's speed; they
+        // are its only costs for channelled skills.
+        let upfront: Vec<_> = skill
+            .costs
+            .iter()
+            .filter(|c| !c.stat.contains("PerSecond"))
+            .collect();
+        let costs = if upfront.is_empty() {
+            skill.costs.iter().collect()
+        } else {
+            upfront
+        };
+        let named = if group.skills.len() > 1 {
+            format!("{} ", skill.name)
+        } else {
+            String::new()
+        };
+
+        for cost in costs {
+            uses.push(format!("{named}{} {}", cost.label, cost.value));
+        }
+    }
+
+    if group.spirit > 0 {
+        uses.push(format!("reserves {} Spirit", group.spirit));
+    }
+
+    let uses = if uses.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", uses.join(", "))
+    };
+    let marker = if group.main { "*" } else { " " };
+    println!("{marker} {}{notes}{uses}", line.join(", "));
+
+    if !supports.is_empty() {
+        let supports: Vec<String> = supports
+            .iter()
+            .map(|s| {
+                let disabled = if s.enabled { "" } else { " (disabled)" };
+                format!("{}{disabled}", s.name)
+            })
+            .collect();
+        print_wrapped("    ", &supports, ", ", 4);
+    }
+}
+
+fn passives(passives: &Passives) {
+    let mut points = Vec::new();
+
+    if let Some(p) = &passives.points {
+        let level = passives.required_level.map_or(String::new(), |l| {
+            format!(" (PoB estimates they need level {l})")
+        });
+        points.push(format!("{} of {} points{level}", p.used, p.max));
+    }
+
+    if let Some(p) = &passives.ascendancy_points {
+        points.push(format!("ascendancy {} of {}", p.used, p.max));
+    }
+
+    if let [one, two] = passives.weapon_set_points.as_slice() {
+        points.push(format!(
+            "weapon sets {} of {} and {} of {}",
+            one.used, one.max, two.used, two.max
+        ));
+    }
+
+    println!("\nPassives: {}", points.join(", "));
+    let names = |passives: &[Passive], set: Option<u32>| -> Vec<String> {
+        passives
+            .iter()
+            .filter(|p| p.weapon_set == set)
+            .map(|p| p.name.clone())
+            .collect()
+    };
+    let mut lists = vec![
+        ("Ascendancy", names(&passives.ascendancy, None)),
+        ("Keystones", names(&passives.keystones, None)),
+        ("Notables", names(&passives.notables, None)),
+    ];
+
+    for set in [1, 2] {
+        let mut set_passives = names(&passives.keystones, Some(set));
+        set_passives.extend(names(&passives.notables, Some(set)));
+        lists.push((
+            if set == 1 {
+                "Weapon set 1"
+            } else {
+                "Weapon set 2"
+            },
+            set_passives,
+        ));
+    }
+
+    for (label, list) in lists {
+        if !list.is_empty() {
+            print_wrapped(&format!("  {label}: "), &list, ", ", 4);
+        }
+    }
+}
+
+/// A config value as the config tab reads: a question or setting alone when
+/// it is on, else followed by the value.
+fn config_value(value: &ConfigValue) -> String {
+    let shown = match (&value.value, &value.choice) {
+        (serde_json::Value::Bool(true), _) => return value.label.clone(),
+        (serde_json::Value::Bool(false), _) => "no".to_string(),
+        (_, Some(choice)) => choice.clone(),
+        (serde_json::Value::String(text), None) => text.replace("\n\t", ", ").replace('\n', ", "),
+        (other, None) => other.to_string(),
+    };
+    let separator = if value.label.ends_with('?') {
+        " "
+    } else {
+        ": "
+    };
+    format!("{}{separator}{shown}", value.label)
+}
+
+/// Print `lead` and the items between separators, wrapping at 100 columns
+/// and indenting the lines after the first.
+fn print_wrapped(lead: &str, items: &[String], separator: &str, indent: usize) {
+    let mut line = lead.to_string();
+    let mut empty = true;
+
+    for (i, item) in items.iter().enumerate() {
+        let piece = if i + 1 < items.len() {
+            format!("{item}{separator}")
+        } else {
+            item.clone()
+        };
+
+        if !empty && line.chars().count() + piece.trim_end().chars().count() > 100 {
+            println!("{}", line.trim_end());
+            line = " ".repeat(indent);
+        }
+
+        line.push_str(&piece);
+        empty = false;
+    }
+
+    println!("{line}");
 }
 
 pub fn sidebar(rows: &[SidebarRow]) {
@@ -987,6 +1302,56 @@ mod tests {
         assert_eq!(thousands(999.4), "999");
         assert_eq!(thousands(15106.07), "15,106");
         assert_eq!(thousands(-1234567.0), "-1,234,567");
+    }
+
+    #[test]
+    fn says_how_long_ago() {
+        assert_eq!(ago(0), "just now");
+        assert_eq!(ago(5), "5m ago");
+        assert_eq!(ago(134), "2h 14m ago");
+        assert_eq!(ago(3 * 1440 + 4 * 60 + 59), "3d 4h ago");
+    }
+
+    #[test]
+    fn reads_config_values_like_the_config_tab() {
+        let value = |label: &str, value: serde_json::Value, choice: Option<&str>| {
+            config_value(&ConfigValue {
+                section: None,
+                var: None,
+                label: label.into(),
+                value,
+                choice: choice.map(Into::into),
+            })
+        };
+
+        assert_eq!(
+            value("Have you Crit Recently?", true.into(), None),
+            "Have you Crit Recently?"
+        );
+        assert_eq!(
+            value("Have you Crit Recently?", false.into(), None),
+            "Have you Crit Recently? no"
+        );
+        assert_eq!(
+            value("# of nearby Enemies", 3.into(), None),
+            "# of nearby Enemies: 3"
+        );
+        assert_eq!(
+            value(
+                "Is the enemy a Boss?",
+                "Uber".into(),
+                Some("Uber Pinnacle Boss")
+            ),
+            "Is the enemy a Boss? Uber Pinnacle Boss"
+        );
+        assert_eq!(
+            value(
+                "Act 2: Valley of the Titans",
+                "30% increased Charm Charges Gained\n\t+1 Charm Slot".into(),
+                None
+            ),
+            "Act 2: Valley of the Titans: 30% increased Charm Charges Gained, +1 Charm Slot"
+        );
     }
 
     #[test]

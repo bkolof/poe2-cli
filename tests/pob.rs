@@ -344,6 +344,177 @@ fn analyses_a_build() {
 }
 
 #[test]
+fn describes_a_build_on_a_sheet() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let sheet = pob.sheet().unwrap();
+    let output = pob.output().unwrap();
+    let stat = |key: &str| output[key].as_f64().unwrap();
+
+    assert_eq!(sheet.build.ascendancy.as_deref(), Some("Martial Artist"));
+
+    // Gear in PoB's slot order, with runes and soul cores, and jewels with
+    // their passive tree sockets.
+    let slots: Vec<&str> = sheet.items.iter().map(|i| i.slot.as_str()).collect();
+    assert_eq!(
+        slots,
+        [
+            "Weapon 1",
+            "Helmet",
+            "Body Armour",
+            "Gloves",
+            "Boots",
+            "Amulet",
+            "Ring 1",
+            "Ring 2",
+            "Belt",
+            "Charm 1",
+            "Flask 1",
+            "Flask 2"
+        ]
+    );
+    let weapon = &sheet.items[0];
+    assert_eq!(
+        weapon.runes,
+        ["Greater Glacial Rune", "Soul Core of Topotante"]
+    );
+    assert_eq!(weapon.sockets, 2);
+    assert_eq!(sheet.items[10].active, Some(true));
+    assert_eq!(weapon.active, None);
+    let jewels: Vec<_> = sheet
+        .jewels
+        .iter()
+        .map(|j| (j.slot.as_str(), j.node_id))
+        .collect();
+    assert_eq!(
+        jewels,
+        [("Jewel 32763", Some(32763)), ("Jewel 61834", Some(61834))]
+    );
+    assert!(sheet.tattoos.is_empty());
+
+    // Gem groups: the main one, gem levels with the bonus from gear, what
+    // each skill costs and the Spirit each group reserves.
+    let main: Vec<_> = sheet.skill_groups.iter().filter(|g| g.main).collect();
+    assert_eq!(main.len(), 1);
+    let thunder = main[0];
+    assert_eq!(thunder.label, "Falling Thunder");
+    let gem = &thunder.gems[0];
+    assert_eq!(
+        (
+            gem.name.as_str(),
+            gem.level,
+            gem.effective_level,
+            gem.support
+        ),
+        ("Falling Thunder", 15, Some(19), false)
+    );
+    assert!(thunder.gems[1..].iter().all(|g| g.support && g.enabled));
+    let cost = thunder.skills[0]
+        .costs
+        .iter()
+        .find(|c| c.stat == "ManaCost")
+        .unwrap();
+    assert_eq!(cost.value.parse::<f64>().unwrap(), stat("ManaCost"));
+    let spirit: u32 = sheet.skill_groups.iter().map(|g| g.spirit).sum();
+    assert_eq!(f64::from(spirit), stat("SpiritReserved"));
+    let wind = sheet
+        .skill_groups
+        .iter()
+        .find(|g| g.label == "Wind Dancer")
+        .unwrap();
+    let skills: Vec<_> = wind.skills.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(skills, ["Wind Dancer", "Gale Force"]);
+    let strike = sheet
+        .skill_groups
+        .iter()
+        .find(|g| g.granted_by.as_deref() == Some("default attack"))
+        .unwrap();
+    assert_eq!(strike.slot.as_deref(), Some("Weapon 1"));
+
+    // Passives by name, and the points PoB's top bar counts.
+    let passives = &sheet.passives;
+    let ascendancy: Vec<_> = passives
+        .ascendancy
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    assert_eq!(
+        ascendancy,
+        ["Hollow Focus Technique", "Way of the Stonefist"]
+    );
+    assert!(passives.keystones.is_empty());
+    assert!(
+        passives
+            .notables
+            .iter()
+            .any(|p| p.name == "Moment of Truth" && p.id == 17548 && p.weapon_set.is_none())
+    );
+    let points = |p: &Option<pob::model::Points>| p.as_ref().map(|p| (p.used, p.max));
+    assert_eq!(points(&passives.points), Some((100, 123)));
+    assert_eq!(points(&passives.ascendancy_points), Some((4, 8)));
+    let weapon_sets: Vec<_> = passives
+        .weapon_set_points
+        .iter()
+        .map(|p| (p.used, p.max))
+        .collect();
+    assert_eq!(weapon_sets, [(0, 24), (0, 24)]);
+    assert_eq!(passives.required_level, Some(77));
+
+    // Config set away from PoB's defaults, and PoB's own warnings.
+    let config = |var: &str| sheet.config.iter().find(|c| c.var.as_deref() == Some(var));
+    assert_eq!(
+        config("conditionCritRecently").unwrap().value,
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        config("multiplierNearbyEnemies").unwrap().value,
+        serde_json::json!(1)
+    );
+    assert!(config("enemyIsBoss").is_none(), "the default is left out");
+    assert!(sheet.warnings.is_empty());
+
+    // Each item's text goes back into its slot through whatif and changes
+    // nothing, while an edited text does.
+    for item in sheet.items.iter().chain(&sheet.jewels) {
+        let result = pob
+            .what_if(&WhatIfRequest {
+                item: Some(item.text.clone()),
+                slot: Some(item.slot.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(result.results.len(), 1);
+        assert!(
+            result.results[0].changes.is_empty(),
+            "{}: {:?}",
+            item.slot,
+            result.results[0].changes
+        );
+    }
+
+    let belt = &sheet.items[8];
+    let edited = belt
+        .text
+        .replace("+171 to maximum Life", "+100 to maximum Life");
+    assert_ne!(edited, belt.text);
+    let result = pob
+        .what_if(&WhatIfRequest {
+            item: Some(edited),
+            slot: Some(belt.slot.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        result.results[0]
+            .changes
+            .iter()
+            .any(|c| c.stat == "Life" && !c.better)
+    );
+}
+
+#[test]
 fn searches_game_data_and_build_sites() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();

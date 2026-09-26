@@ -51,6 +51,8 @@ names a character but not the account, ask for it.
 | Question | Command |
 |---|---|
 | What are my stats? | `poe2 stats BUILD` (PoB's sidebar) |
+| What gear, gems, passives and config does it have? | `poe2 sheet BUILD` |
+| One item's text, to edit and compare | `poe2 sheet BUILD --slot Gloves` |
 | Which skills do damage? | `poe2 skills BUILD` |
 | Is this item an upgrade? | `poe2 whatif BUILD --item - [--slot "Ring 1"]` with the item text on stdin |
 | What if I (un)allocate a passive? | `poe2 whatif BUILD --allocate NAME --unallocate NAME` (repeatable, names or node ids) |
@@ -266,6 +268,23 @@ Say that the numbers come from a transcription. Ctrl+C text, when the user can
 copy it, is always more reliable.
 
 ## Reading the results
+
+- `sheet` lists what the build has: each slot's item with its runes and soul
+  cores, jewels with their socket node ids, the socket groups (gem levels and
+  quality, supports, cost per use, Spirit reserved), allocated keystones,
+  notables and ascendancy passives with the points used per weapon set, the
+  config values that differ from PoB's defaults, and PoB's warnings. Use it
+  for a character's gear, gems and passives instead of decoding
+  `poe2 export`. `sheet --json` has each item's full `text`, and
+  `sheet BUILD --slot SLOT` prints just that text; edit it (a mod line, a
+  `Rune:` line) and pass it to `whatif --slot SLOT --item FILE`.
+- For a poe.ninja character, every build command's header says how old
+  poe.ninja's snapshot is ("updated 2h 14m ago, checked 5m ago"), and
+  `--json` of `stats`, `sheet`, `whatif`, `upgrades`, `price` and the trade
+  commands has a `snapshot` object. "Updated" is when poe.ninja last saw the
+  character change, "checked" when it last looked. If the user changed gear
+  since then, say the numbers may be behind; the game's character screen or
+  a fresh poe.ninja visit updates it.
 
 - `whatif` lists only stats that change, PoB-formatted, with `[better]` or
   `[worse]`. Summarise the trade-off; do not just repeat the list.
