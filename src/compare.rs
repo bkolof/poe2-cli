@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use anyhow::{Result, bail};
 use poe2::diff::{Diff, ItemChange, ItemName};
 use poe2::mobalytics::Guide;
-use poe2::pob::model::{DescribedPassive, Valued};
+use poe2::pob::model::{BuildInfo, DescribedPassive, Description, Valued};
 use poe2::pob::{self, Pob};
 use poe2::snapshot;
 use poe2::source::Source;
@@ -99,9 +99,7 @@ pub fn run(
                 character.name
             );
         };
-        pob.load(&loaded.xml)?;
-        let to = pob.describe()?;
-        let info = pob.info()?;
+        let (to, info) = current(&pob, &loaded.xml, calc)?;
         pob.load(&pob::decode_build_code(&previous.code)?)?;
         let minutes_ago = SystemTime::now()
             .duration_since(previous.saved)
@@ -138,6 +136,16 @@ pub fn run(
     report::header(&info, loaded.character.as_ref());
     print(&diff, &compared, value.then_some(values.as_slice()));
     Ok(())
+}
+
+/// A character's current build, described, and its header info. The header
+/// shows the current build as the chosen skill and config make it; the saved
+/// build, loaded after it, gets them too.
+fn current(pob: &Pob, xml: &str, calc: &Calc) -> Result<(Description, BuildInfo)> {
+    pob.load(xml)?;
+    let described = pob.describe()?;
+    calc.apply_skill_and_config(pob)?;
+    Ok((described, pob.info()?))
 }
 
 fn print(diff: &Diff, compared: &Compared, values: Option<&[Valued]>) {
@@ -423,5 +431,30 @@ fn print_item(change: &ItemChange, value: &str) {
 
     for line in &change.changed_mods {
         println!("      ~ {} (was {})", line.to, line.from);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_the_current_build_with_the_skill_and_config() {
+        let Some(dir) = pob::installed_dir() else {
+            return;
+        };
+        let xml = pob::decode_build_code(include_str!("../tests/fixtures/koftespies.pob")).unwrap();
+        let pob = Pob::start(&dir).unwrap();
+        let calc = Calc {
+            skill: Some("Whirling Assault".into()),
+            config: vec!["Rage=30".parse().unwrap()],
+            ..Default::default()
+        };
+
+        let (_, own) = current(&pob, &xml, &Calc::default()).unwrap();
+        assert_ne!(own.main_skill.as_deref(), Some("Whirling Assault"));
+        let (described, info) = current(&pob, &xml, &calc).unwrap();
+        assert!(!described.skills.is_empty());
+        assert_eq!(info.main_skill.as_deref(), Some("Whirling Assault"));
     }
 }

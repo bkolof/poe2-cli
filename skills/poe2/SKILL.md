@@ -352,6 +352,8 @@ lacks, `-` the reverse.
   character. Every command that loads a character saves its build (the last
   five different ones); diff compares the current build with the last
   different one. The first time there is none yet, and the error says so.
+  `--skill` and `--config` apply to both: the header shows the current build
+  with them, and `--value` measures in the saved build with them.
 - `--value` adds PoB's value for each piece OTHER has, added on its own to
   BUILD (for one BUILD, to the saved build): each missing keystone, notable
   and ascendancy passive with its path, all missing passives at once (fewer

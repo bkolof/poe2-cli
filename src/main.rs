@@ -70,13 +70,7 @@ impl Calc {
 
     /// Apply the options to the loaded build.
     fn apply(&self, pob: &Pob) -> Result<()> {
-        if !self.config.is_empty() {
-            pob.set_config(&self.config)?;
-        }
-
-        if let Some(skill) = &self.skill {
-            pob.select_skill(skill)?;
-        }
+        self.apply_skill_and_config(pob)?;
 
         // After the skill and config, which the thresholds are measured with.
         if !self.keep.is_empty() {
@@ -87,6 +81,20 @@ impl Calc {
                     (unmet.value * 100.0).round() / 100.0
                 );
             }
+        }
+
+        Ok(())
+    }
+
+    /// The main skill and config alone, for a build that is shown but not
+    /// measured against the thresholds.
+    fn apply_skill_and_config(&self, pob: &Pob) -> Result<()> {
+        if !self.config.is_empty() {
+            pob.set_config(&self.config)?;
+        }
+
+        if let Some(skill) = &self.skill {
+            pob.select_skill(skill)?;
         }
 
         Ok(())
