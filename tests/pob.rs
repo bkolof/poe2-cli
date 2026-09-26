@@ -582,6 +582,86 @@ fn describes_a_build_on_a_sheet() {
 }
 
 #[test]
+fn chooses_the_main_skill_and_config() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    // The fixture with a Trinity group added last, so the main group stays.
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap().replacen(
+        "</SkillSet>",
+        r#"<Skill enabled="true"><Gem nameSpec="Trinity" level="20" quality="0" enabled="true"/></Skill></SkillSet>"#,
+        1,
+    );
+    pob.load(&xml).unwrap();
+    let dps = || pob.output().unwrap()["CombinedDPS"].as_f64().unwrap();
+    let falling_thunder = dps();
+
+    let info = pob.info().unwrap();
+    assert_eq!(info.main_skill.as_deref(), Some("Falling Thunder"));
+    assert_eq!(info.main_skill_problem, None);
+    let unset: Vec<_> = info
+        .unset_config
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.var, o.skill))
+        .collect();
+    assert!(unset.contains(&("configResonanceCount".into(), "Trinity".into())));
+
+    // Trinity's bonus reads the resonance count, which stays 0 until set.
+    pob.set_config(&["Total Resonance Count=300".parse().unwrap()])
+        .unwrap();
+    assert!(dps() > falling_thunder * 1.4, "{}", dps());
+    let unset = pob.info().unwrap().unset_config.unwrap_or_default();
+    assert!(!unset.iter().any(|o| o.var == "configResonanceCount"));
+
+    let error = |setting: &str| {
+        pob.set_config(&[setting.parse().unwrap()])
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(error("shocked=yes").contains("conditionEnemyShocked"));
+    assert!(error("conditionEnemyShocked=maybe").contains("true or false"));
+    assert!(error("enemyIsBoss=huge").contains("Pinnacle"));
+    assert!(error("configResonanceCount=lots").contains("whole number"));
+
+    // A skill by a prefix of its name, in any case.
+    pob.select_skill("whirling").unwrap();
+    assert_eq!(
+        pob.info().unwrap().main_skill.as_deref(),
+        Some("Whirling Assault")
+    );
+    assert!(dps() > 0.0 && dps() < falling_thunder);
+
+    // The second skill of a group.
+    pob.select_skill("Gale Force").unwrap();
+    assert_eq!(
+        pob.info().unwrap().main_skill.as_deref(),
+        Some("Gale Force")
+    );
+
+    pob.select_skill("herald of ice").unwrap();
+    assert_eq!(
+        pob.info().unwrap().main_skill_problem.as_deref(),
+        Some("deals no damage")
+    );
+
+    for query in ["charged", "no such skill"] {
+        let error = pob.select_skill(query).unwrap_err().to_string();
+        assert!(
+            error.contains("Charged Staff, Charged Shockwave"),
+            "{error}"
+        );
+    }
+
+    // An export keeps the choices.
+    let saved = pob.save().unwrap();
+    pob.load(&saved).unwrap();
+    assert_eq!(
+        pob.info().unwrap().main_skill.as_deref(),
+        Some("Herald of Ice")
+    );
+}
+
+#[test]
 fn searches_game_data_and_build_sites() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();

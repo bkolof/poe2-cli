@@ -54,6 +54,8 @@ names a character but not the account, ask for it.
 | What gear, gems, passives and config does it have? | `poe2 sheet BUILD` |
 | One item's text, to edit and compare | `poe2 sheet BUILD --slot Gloves` |
 | Which skills do damage? | `poe2 skills BUILD` |
+| Calculate another skill as the main one | any build command with `--skill "Whirling Assault"` |
+| Change PoB's config (enemy, buffs, skill counters) | any build command with `--config "Total Resonance Count=300"` (repeatable) |
 | Is this item an upgrade? | `poe2 whatif BUILD --item - [--slot "Ring 1"]` with the item text on stdin |
 | What if I (un)allocate a passive? | `poe2 whatif BUILD --allocate NAME --unallocate NAME` (repeatable, names or node ids) |
 | Which passives next? | `poe2 tree BUILD [--by balanced\|dps\|ehp] [--distance 4] [--limit 15]` |
@@ -305,6 +307,26 @@ When the user shares a screenshot of an item tooltip instead of its text:
 Say that the numbers come from a transcription. Ctrl+C text, when the user can
 copy it, is always more reliable.
 
+### The main skill and config
+
+- `--skill NAME` makes a skill the main one for any build command (stats,
+  whatif, tree, upgrades, trade search and scan, export, ...). Case does not
+  matter and a unique prefix is enough; otherwise the error lists the build's
+  skills. poe.ninja's choice of main skill can be a different skill than the
+  one the user plays, so check the header and pass `--skill` when it is
+  wrong or deals no damage. `export --skill` saves the choice in the code.
+- `--config OPTION=VALUE` (repeatable) sets a PoB config option before
+  calculating, by its label in PoB's config tab ("Is the enemy Shocked",
+  "Total Resonance Count") or its var (`conditionEnemyShocked`,
+  `configResonanceCount`). Checks take `true` or `false`, lists a choice's
+  label ("Is the enemy a Boss=Standard Boss"), counts a whole number. An
+  unknown name lists similar options. `sheet` shows the config the build
+  already sets.
+- Trinity: ask the user their usual resonance count (up to 300) and pass
+  `--config "Total Resonance Count=N"`; without it, Trinity builds look
+  weaker than they are. The same goes for the other unset options the header
+  names.
+
 ## Reading the results
 
 - `sheet` lists what the build has: each slot's item with its runes and soul
@@ -323,6 +345,13 @@ copy it, is always more reliable.
   outputs of `skills`, `tree` and `uniques-for` don't). "Updated" is when
   poe.ninja last saw the character change, "checked" when it last looked. If
   the user changed gear since then, say the numbers may be behind.
+
+- Every build command's header names the main skill PoB calculates, and
+  warns when it deals no damage (a herald, a buff, a disabled skill) and
+  when a skill in the build reads a number option in PoB's config that is
+  unset. PoB counts those as 0: Trinity's damage bonus scales with "Total
+  Resonance Count", which does nothing until it is set, and nothing else
+  says so.
 
 - `whatif` lists only stats that change, PoB-formatted, with `[better]` or
   `[worse]`. Summarise the trade-off; do not just repeat the list.

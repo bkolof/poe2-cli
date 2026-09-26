@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
-use poe2::pob::model::{TradeQueryRequest, TradeStat, WhatIfRequest};
+use poe2::pob::model::{ConfigSetting, TradeQueryRequest, TradeStat, WhatIfRequest};
 use poe2::pob::{self, Pob};
 use poe2::source::{LoadedBuild, Source};
 use poe2::trade::price;
@@ -30,8 +30,42 @@ struct Cli {
     /// Print JSON instead of text
     #[arg(long, global = true)]
     json: bool,
+    #[command(flatten)]
+    calc: Calc,
     #[command(subcommand)]
     command: Command,
+}
+
+/// How PoB calculates a build, for every command that loads one.
+#[derive(Args, Default)]
+struct Calc {
+    /// The main skill PoB calculates, by name or a unique prefix of it
+    /// (default: the build's own)
+    #[arg(long, global = true)]
+    skill: Option<String>,
+    /// Set a PoB config option, by its var or its label in PoB's config tab, as
+    /// `option=value`, e.g. "Total Resonance Count=300" (repeatable)
+    #[arg(long, global = true, value_name = "OPTION=VALUE")]
+    config: Vec<ConfigSetting>,
+}
+
+impl Calc {
+    fn is_empty(&self) -> bool {
+        self.skill.is_none() && self.config.is_empty()
+    }
+
+    /// Apply the options to the loaded build.
+    fn apply(&self, pob: &Pob) -> Result<()> {
+        if !self.config.is_empty() {
+            pob.set_config(&self.config)?;
+        }
+
+        if let Some(skill) = &self.skill {
+            pob.select_skill(skill)?;
+        }
+
+        Ok(())
+    }
 }
 
 // The commands are parsed once per run, so their size does not matter.
@@ -372,10 +406,11 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
     let json = cli.json;
+    let calc = cli.calc;
 
     match cli.command {
         Command::Stats { build } => {
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let info = pob.info()?;
 
             if json {
@@ -390,7 +425,7 @@ fn main() -> Result<()> {
             report::sidebar(&pob.sidebar()?);
         }
         Command::Sheet { build, slot } => {
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let sheet = pob.sheet()?;
 
             if let Some(slot) = slot {
@@ -424,7 +459,7 @@ fn main() -> Result<()> {
             report::sheet(&sheet);
         }
         Command::Skills { build } => {
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let skills = pob.skills()?;
 
             if json {
@@ -462,7 +497,7 @@ fn main() -> Result<()> {
                 anyhow::bail!("nothing to compare: pass --item, --allocate or --unallocate");
             }
 
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let result = pob.what_if(&request)?;
 
             if json {
@@ -478,7 +513,7 @@ fn main() -> Result<()> {
             distance,
             limit,
         } => {
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let mut suggestions = pob.tree_suggestions(distance)?;
             suggestions.retain(|s| report::score(&s.impact, by) > 0.0);
             suggestions.sort_by(|a, b| {
@@ -499,7 +534,7 @@ fn main() -> Result<()> {
             by,
             limit,
         } => {
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let mut upgrades = pob.slot_upgrades(&slot)?;
             upgrades
                 .upgrades
@@ -517,13 +552,26 @@ fn main() -> Result<()> {
             report::upgrades(&upgrades, by);
         }
         Command::Export { build } => {
-            let source = Source::read(&build)?;
             // The code alone goes to stdout, to be copied or piped.
             let snapshot_note = |character: &Character| {
                 if let Some(line) = report::snapshot_line(character) {
                     eprintln!("{line}");
                 }
             };
+
+            // A chosen skill or config only exists once PoB has the build.
+            if !calc.is_empty() {
+                let (pob, loaded) = open(&build, &calc)?;
+
+                if let Some(character) = &loaded.character {
+                    snapshot_note(character);
+                }
+
+                println!("{}", pob::encode_build_code(&pob.save()?)?);
+                return Ok(());
+            }
+
+            let source = Source::read(&build)?;
 
             if let Source::Profile(reference) = &source {
                 let character = ninja::fetch_character(reference)?;
@@ -589,7 +637,7 @@ fn main() -> Result<()> {
             limit,
             league,
         } => {
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, &calc)?;
             let league = shop::league(league, loaded.character.as_ref())?;
             let rates = market::currency_rates(&league)?;
             let budget = shop::budget_in_divines(budget.as_ref(), &rates)?;
@@ -606,7 +654,7 @@ fn main() -> Result<()> {
             report::header(&info, loaded.character.as_ref());
             report::uniques_for(&slot.slot, &league, &uniques, &rates, by);
         }
-        Command::Trade(command) => trade_command(command, json)?,
+        Command::Trade(command) => trade_command(command, json, &calc)?,
         Command::Price {
             build,
             item,
@@ -618,7 +666,7 @@ fn main() -> Result<()> {
         } => {
             let (character, items) = match (build, item) {
                 (Some(build), _) => {
-                    let (pob, loaded) = self::open(&build)?;
+                    let (pob, loaded) = self::open(&build, &calc)?;
 
                     // Pricing takes a while; say first which build it prices.
                     if !json {
@@ -749,7 +797,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
+fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
     match command {
         TradeCommand::Login => {
             let input = if io::stdin().is_terminal() {
@@ -824,7 +872,7 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             // Without a slot there is nothing to calculate, so no build is needed.
             let Some(slot) = slot else {
                 let (market, search, ninja) =
-                    item_search_query(build.as_deref(), name, base, &trade, &additions)?;
+                    item_search_query(build.as_deref(), calc, name, base, &trade, &additions)?;
 
                 if show_query {
                     return print_json(&search.query);
@@ -848,7 +896,7 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             };
 
             let build = build.context("a search for a slot needs a build")?;
-            let (pob, loaded) = self::open(&build)?;
+            let (pob, loaded) = self::open(&build, calc)?;
             let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
             let target = if name.is_some() || base.is_some() {
                 Target::Item { name, base }
@@ -896,7 +944,7 @@ fn trade_command(command: TradeCommand, json: bool) -> Result<()> {
             } else {
                 slot
             };
-            let (pob, loaded) = open(&build)?;
+            let (pob, loaded) = open(&build, calc)?;
             let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
 
             // The scan takes minutes; say first which build it scans for.
@@ -1145,6 +1193,7 @@ impl TradeMarket {
 /// ...), whose exact name the site needs; else it is searched as written.
 fn item_search_query(
     build: Option<&str>,
+    calc: &Calc,
     name: Option<String>,
     base: Option<String>,
     trade: &TradeArgs,
@@ -1158,7 +1207,7 @@ fn item_search_query(
 
     let (pob, character, level) = match build {
         Some(build) => {
-            let (pob, loaded) = open(build)?;
+            let (pob, loaded) = open(build, calc)?;
             let level = pob.info()?.level;
             (pob, loaded.character, Some(level))
         }
@@ -1262,12 +1311,14 @@ fn status_id(status: Status) -> &'static str {
     }
 }
 
-/// Read the build source, start PoB and load the build into it.
-fn open(build: &str) -> Result<(Pob, LoadedBuild)> {
+/// Read the build source, start PoB and load the build into it, with the
+/// main skill and config the user chose.
+fn open(build: &str, calc: &Calc) -> Result<(Pob, LoadedBuild)> {
     let source = Source::read(build)?;
     let pob = Pob::start(&pob::ensure_installed()?)?;
     let loaded = source.fetch(&pob)?;
     pob.load(&loaded.xml)?;
+    calc.apply(&pob)?;
     Ok((pob, loaded))
 }
 
@@ -1346,6 +1397,44 @@ mod tests {
         );
         assert!(search(&["trade", "search", "--slot", "Boots", "--name", "x"]).is_err());
         assert!(search(&["trade", "search"]).is_err());
+    }
+
+    #[test]
+    fn every_build_command_takes_a_skill_and_config() {
+        let calc = |args: &[&str]| parse(args).map(|cli| (cli.calc.skill, cli.calc.config));
+
+        assert_eq!(
+            calc(&[
+                "stats",
+                "b",
+                "--skill",
+                "Whirling Assault",
+                "--config",
+                "Total Resonance Count=300",
+                "--config",
+                "conditionEnemyShocked=true",
+            ])
+            .unwrap(),
+            (
+                Some("Whirling Assault".into()),
+                vec![
+                    ConfigSetting {
+                        key: "Total Resonance Count".into(),
+                        value: "300".into(),
+                    },
+                    ConfigSetting {
+                        key: "conditionEnemyShocked".into(),
+                        value: "true".into(),
+                    },
+                ]
+            )
+        );
+        assert_eq!(
+            calc(&["trade", "scan", "b", "--skill", "gale"]).unwrap().0,
+            Some("gale".into())
+        );
+        assert!(calc(&["stats", "b"]).unwrap().1.is_empty());
+        assert!(calc(&["stats", "b", "--config", "shocked"]).is_err());
     }
 
     #[test]

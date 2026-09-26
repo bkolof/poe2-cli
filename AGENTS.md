@@ -120,6 +120,12 @@ Facts checked against the live services; recheck them when something breaks.
   - The trade query generator keeps only as many weights as fit the site's
     complexity limit (about 31), and adds empty `and` and `not` groups.
   - The weighted-search defaults are `FullDPS` 1.0 and `TotalEHP` 0.5.
+  - The main skill is `build.mainSocketGroup` and that group's
+    `mainActiveSkill` (an index into its `displaySkillList`, which only
+    groups on the calculated weapon set have). Config options are
+    `build.configTab.input[var]`, followed by `configTab:BuildModList()`;
+    `configTab.varControls[var].shown()` is the GUI's test of whether an
+    option matters to the build.
   - `output.CharmLimit` is only set in breakdowns; the charm count comes from
     the `CharmLimit` mods, which include quest rewards.
   - Jewel sockets are slots named `Jewel <node id>`, usable when the node is

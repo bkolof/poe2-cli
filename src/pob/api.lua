@@ -7,6 +7,8 @@ local function stripColors(text)
 	return (text:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""))
 end
 
+local configOptions = require("Modules.ConfigOptions")
+
 local function recalculate()
 	build.buildFlag = true
 	runCallback("OnFrame")
@@ -204,15 +206,69 @@ function poe2.load(xml)
 	end
 end
 
+-- The build XML, as PoB's own "Generate" of a build code saves it.
+function poe2.save()
+	return build:SaveDB("code")
+end
+
+-- Why the main skill deals no damage, if it doesn't. PoB's own signal is the
+-- disable flag; skill types are none, since heralds count as hits.
+local function mainSkillProblem()
+	local skill = build.calcsTab.mainEnv.player.mainSkill
+	local output = build.calcsTab.mainOutput
+
+	if skill.activeEffect.statSet.skillFlags.disable then
+		return "is disabled: " .. (skill.disableReason or "PoB gives no reason")
+	end
+
+	if (output.CombinedDPS or 0) == 0 and (not output.Minion or (output.Minion.CombinedDPS or 0) == 0) then
+		return "deals no damage"
+	end
+end
+
+-- The number options the config tab shows for a skill in the build that are
+-- still unset. PoB counts them as 0, so a skill that scales with one (Trinity's
+-- resonance) silently loses that part of its damage. Checks and lists are left
+-- out: their defaults are real choices.
+local function unsetSkillConfig()
+	local configTab = build.configTab
+	local unset, seen = {}, {}
+
+	for _, option in ipairs(configOptions) do
+		local control = option.var and option.ifSkill and not seen[option.var] and configTab.varControls[option.var]
+		local number = option.type == "count" or option.type == "countAllowZero" or option.type == "integer" or option.type == "float"
+
+		if control and number and control.shown() and configTab.input[option.var] == nil and configTab.placeholder[option.var] == nil then
+			seen[option.var] = true
+			local skills = type(option.ifSkill) == "table" and option.ifSkill or { option.ifSkill }
+			local skill = skills[1]
+
+			for _, name in ipairs(skills) do
+				if build.calcsTab.mainEnv.skillsUsed[name] then
+					skill = name
+					break
+				end
+			end
+
+			table.insert(unset, { var = option.var, label = (stripColors(option.label):gsub("[:?]%s*$", "")), skill = skill })
+		end
+	end
+
+	return #unset > 0 and unset or nil
+end
+
 function poe2.info()
-	local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
 	local ascendancy = build.spec.curAscendClassName
 
 	return {
 		class = build.spec.curClassName,
 		ascendancy = ascendancy ~= "None" and ascendancy or nil,
 		level = build.characterLevel,
-		mainSkill = group and group.displayLabel,
+		-- The skill PoB calculates, not the group's label: a group can hold
+		-- several skills (Wind Dancer and Gale Force).
+		mainSkill = build.calcsTab.calcs.getActiveSkillDisplayName(build.calcsTab.mainEnv.player.mainSkill),
+		mainSkillProblem = mainSkillProblem(),
+		unsetConfig = unsetSkillConfig(),
 	}
 end
 
@@ -297,6 +353,160 @@ function poe2.skills()
 	build.mainSocketGroup = mainGroup
 	recalculate()
 	return skills
+end
+
+-- Make a skill the main one, as PoB's main skill dropdowns do. The name is
+-- matched case-insensitively, whole or by a unique prefix. Groups bound to
+-- the weapon set PoB is not calculating have no skill list yet, so their
+-- active gems stand in until the group is chosen.
+function poe2.selectSkill(query)
+	local calcs = build.calcsTab.calcs
+	local lower = query:lower()
+	local exact, prefix, names, listed = {}, {}, {}, {}
+
+	for groupIndex, group in ipairs(build.skillsTab.socketGroupList) do
+		local groupNames = {}
+
+		for _, activeSkill in ipairs(group.displaySkillList or {}) do
+			table.insert(groupNames, calcs.getActiveSkillDisplayName(activeSkill))
+		end
+
+		if #groupNames == 0 then
+			for _, gem in ipairs(group.gemList) do
+				local grantedEffect = gem.gemData and gem.gemData.grantedEffect
+
+				if grantedEffect and not grantedEffect.support then
+					table.insert(groupNames, grantedEffect.name)
+				end
+			end
+		end
+
+		for _, name in ipairs(groupNames) do
+			local entry = { groupIndex = groupIndex, name = name }
+
+			if not listed[name] then
+				listed[name] = true
+				table.insert(names, name)
+			end
+
+			if name:lower() == lower then
+				table.insert(exact, entry)
+			elseif name:lower():sub(1, #lower) == lower then
+				table.insert(prefix, entry)
+			end
+		end
+	end
+
+	local matches = #exact > 0 and exact or prefix
+	local distinct = {}
+
+	for _, entry in ipairs(matches) do
+		distinct[entry.name] = true
+	end
+
+	-- The same skill in several groups is one choice: take the first.
+	if next(distinct) == nil or next(distinct, next(distinct)) ~= nil then
+		error("no single skill matches '" .. query .. "'; the build's skills: " .. table.concat(names, ", "), 0)
+	end
+
+	local entry = matches[1]
+	local group = build.skillsTab.socketGroupList[entry.groupIndex]
+	build.mainSocketGroup = entry.groupIndex
+	recalculate()
+
+	-- Choosing the group calculates its weapon set, which fills its skill list.
+	for skillIndex, activeSkill in ipairs(group.displaySkillList or {}) do
+		if calcs.getActiveSkillDisplayName(activeSkill) == entry.name then
+			group.mainActiveSkill = skillIndex
+			recalculate()
+			return
+		end
+	end
+end
+
+-- A config option by its var or its label, as the config tab shows it.
+local function findConfig(key)
+	local lower = key:lower()
+	local byLabel, labelled, similar = {}, {}, {}
+
+	for _, option in ipairs(configOptions) do
+		if option.var then
+			local label = stripColors(option.label or ""):gsub("[:?]%s*$", "")
+
+			if option.var:lower() == lower then
+				return option
+			end
+
+			if label:lower() == lower and not labelled[option.var] then
+				labelled[option.var] = true
+				table.insert(byLabel, option)
+			end
+
+			if #similar < 10 and (option.var:lower():find(lower, 1, true) or label:lower():find(lower, 1, true)) then
+				table.insert(similar, option.var .. " (" .. label .. ")")
+			end
+		end
+	end
+
+	if #byLabel == 1 then
+		return byLabel[1]
+	end
+
+	if #similar > 0 then
+		error("no single PoB config option '" .. key .. "'; similar: " .. table.concat(similar, ", "), 0)
+	end
+
+	error("no PoB config option '" .. key .. "'; `poe2 sheet` lists the ones a build sets", 0)
+end
+
+-- A config value from text, checked against the option's type.
+local function configValue(option, text)
+	local lower = text:lower()
+
+	if option.type == "check" then
+		if lower == "true" or lower == "yes" or lower == "on" or lower == "1" then
+			return true
+		elseif lower == "false" or lower == "no" or lower == "off" or lower == "0" then
+			return false
+		end
+
+		error(option.var .. " is a check: pass true or false", 0)
+	end
+
+	if option.type == "list" then
+		local choices = {}
+
+		for _, entry in ipairs(option.list) do
+			local label = stripColors(entry.label)
+
+			if tostring(entry.val):lower() == lower or label:lower() == lower then
+				return entry.val
+			end
+
+			table.insert(choices, label)
+		end
+
+		error("'" .. text .. "' is not a choice for " .. option.var .. "; choices: " .. table.concat(choices, ", "), 0)
+	end
+
+	local number = tonumber(text)
+
+	if not number or ((option.type == "count" or option.type == "countAllowZero" or option.type == "integer") and number % 1 ~= 0) then
+		error(option.var .. " takes " .. (option.type == "float" and "a number" or "a whole number"), 0)
+	end
+
+	return number
+end
+
+-- Set config options, as the config tab does, and recalculate.
+function poe2.setConfig(settings)
+	for _, setting in ipairs(settings) do
+		local option = findConfig(setting.key)
+		build.configTab.input[option.var] = configValue(option, setting.value)
+	end
+
+	build.configTab:BuildModList()
+	recalculate()
 end
 
 -- Stat changes from equipping an item (in every slot it fits, or one slot)
@@ -766,8 +976,6 @@ function poe2.searchUniques(query)
 end
 
 -- The character sheet ---------------------------------------------------------
-
-local configOptions = require("Modules.ConfigOptions")
 
 -- The equipped items in PoB's slot order, with the text PoB saves each one as,
 -- and the jewels in allocated passive tree sockets.

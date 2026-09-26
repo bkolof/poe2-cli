@@ -29,10 +29,25 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
         println!("{line}");
     }
 
-    println!(
-        "Main skill: {}\n",
-        info.main_skill.as_deref().unwrap_or("none")
-    );
+    let main_skill = info.main_skill.as_deref().unwrap_or("none");
+    println!("Main skill: {main_skill}");
+
+    if let Some(problem) = &info.main_skill_problem {
+        println!("Warning: {main_skill} {problem}; choose another main skill with --skill");
+    }
+
+    if let Some(unset) = &info.unset_config {
+        let options: Vec<String> = unset
+            .iter()
+            .map(|o| format!("{} ({})", o.label, o.skill))
+            .collect();
+        println!(
+            "Unset config, counted as 0: {}; set with --config \"<option>=N\"",
+            options.join(", ")
+        );
+    }
+
+    println!();
 }
 
 /// How old poe.ninja's copy of a character is, e.g. "poe.ninja snapshot:

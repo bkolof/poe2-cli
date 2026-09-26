@@ -17,9 +17,9 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, GemInfo, Listing, ModInfo, PriceItem, Sheet, SidebarRow, SkillDps, SlotUniques,
-    SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo,
-    WhatIf, WhatIfRequest,
+    BuildInfo, ConfigSetting, GemInfo, Listing, ModInfo, PriceItem, Sheet, SidebarRow, SkillDps,
+    SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion,
+    UniqueBase, UniqueInfo, WhatIf, WhatIfRequest,
 };
 
 unsafe extern "C-unwind" {
@@ -68,6 +68,22 @@ impl Pob {
 
     pub fn info(&self) -> Result<BuildInfo> {
         self.call("info", ())
+    }
+
+    /// Make a skill the main one, by its name or a unique prefix of it.
+    pub fn select_skill(&self, name: &str) -> Result<()> {
+        self.call("selectSkill", name)
+    }
+
+    /// Set config options, by var or label, as PoB's config tab does.
+    pub fn set_config(&self, settings: &[ConfigSetting]) -> Result<()> {
+        let settings = self.lua.to_value(settings)?;
+        self.call("setConfig", settings)
+    }
+
+    /// The loaded build as PoB saves it, with any changes made since.
+    pub fn save(&self) -> Result<String> {
+        self.call("save", ())
     }
 
     pub fn sidebar(&self) -> Result<Vec<SidebarRow>> {

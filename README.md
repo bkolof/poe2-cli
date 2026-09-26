@@ -130,6 +130,12 @@ poe2 gems "falling thunder"
 poe2 uniques "atziri"
 ```
 
+Every build command takes `--skill NAME` (the main skill PoB calculates, by
+name or a unique prefix) and `--config OPTION=VALUE` (a PoB config option by
+its label or var, e.g. `--config "Total Resonance Count=300"`; repeatable).
+Its header warns when the main skill deals no damage, and when a skill reads
+a config number that is unset.
+
 Every command takes `--json`. Budgets are in divines unless marked: `5`,
 `5div`, `300ex`, `20c`.
 

@@ -1,7 +1,9 @@
 //! What the Lua API in `api.lua` returns, field for field.
 
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
+use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -11,6 +13,47 @@ pub struct BuildInfo {
     pub ascendancy: Option<String>,
     pub level: u32,
     pub main_skill: Option<String>,
+    /// Why the main skill deals no damage, when it doesn't.
+    pub main_skill_problem: Option<String>,
+    /// Number options a skill in the build reads that are still unset.
+    pub unset_config: Option<Vec<UnsetConfig>>,
+}
+
+/// A config option a skill reads that PoB counts as 0 until it is set.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct UnsetConfig {
+    pub var: String,
+    pub label: String,
+    pub skill: String,
+}
+
+/// A config option to set, by its var or label, with its value as text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ConfigSetting {
+    pub key: String,
+    pub value: String,
+}
+
+/// `--config "Total Resonance Count=300"`. PoB checks the key and the value
+/// against the option once the build is loaded.
+impl FromStr for ConfigSetting {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> anyhow::Result<Self> {
+        let (key, value) = text
+            .split_once('=')
+            .with_context(|| format!("'{text}' is not `option=value`"))?;
+        let (key, value) = (key.trim(), value.trim());
+
+        if key.is_empty() || value.is_empty() {
+            bail!("'{text}' is not `option=value`");
+        }
+
+        Ok(Self {
+            key: key.into(),
+            value: value.into(),
+        })
+    }
 }
 
 /// A row of PoB's sidebar. A row without a label is a section break.
@@ -515,4 +558,32 @@ pub struct Listing {
     pub meets_requirements: bool,
     #[serde(flatten)]
     pub impact: Impact,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_settings_are_option_and_value() {
+        assert_eq!(
+            "Total Resonance Count = 300"
+                .parse::<ConfigSetting>()
+                .unwrap(),
+            ConfigSetting {
+                key: "Total Resonance Count".into(),
+                value: "300".into(),
+            }
+        );
+        assert_eq!(
+            "conditionEnemyShocked=true"
+                .parse::<ConfigSetting>()
+                .unwrap()
+                .key,
+            "conditionEnemyShocked"
+        );
+        assert!("conditionEnemyShocked".parse::<ConfigSetting>().is_err());
+        assert!("=1".parse::<ConfigSetting>().is_err());
+        assert!("enemyLevel=".parse::<ConfigSetting>().is_err());
+    }
 }
