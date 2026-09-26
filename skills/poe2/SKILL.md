@@ -402,10 +402,14 @@ user farms, then weigh those stats in a `--sum` and sort by it (a weighted sum
 needs the trade login):
 
 ```sh
-poe2 trade search BUILD --base "Abyss Tablet" \
+poe2 trade search BUILD --base "Abyss Tablet" --filter rarity=rare \
   --sum "Abyss Pits=3, additional Rogue Exile=2, additional Abyss=2, Rarity of Items found in Map=1" \
   --sort sum:1 [--require "uses remaining=5"] [--budget 1]
 ```
+
+Keep `--filter rarity=rare` when ranking by a sum: unique tablets roll far
+bigger numbers (Unforeseen Consequences' "18 additional Abysses" counts 18
+times its weight) and would top every list. Search uniques by `--name`.
 
 The sum is each stat's value times its weight, and a stat without a number
 ("Abyss Pits in Map are twice as likely to have Rewards") counts as 1, so
