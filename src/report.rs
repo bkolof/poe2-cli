@@ -1591,12 +1591,14 @@ pub fn prices(
 pub const THRESHOLD_CREDIT: f64 = 100.0;
 
 /// The ranking score per passive point, with the credit for thresholds the
-/// build fails that a change meets or moves toward.
+/// build fails that a change meets or moves toward. Defence is EHP %, or the
+/// lowest max hit's change when EHP rises while that falls (see
+/// `defence_percent`).
 pub fn score(impact: &Impact, by: Rank) -> f64 {
     let total = match by {
-        Rank::Balanced => impact.dps_percent + impact.ehp_percent,
+        Rank::Balanced => impact.dps_percent + defence_percent(impact),
         Rank::Dps => impact.dps_percent,
-        Rank::Ehp => impact.ehp_percent,
+        Rank::Ehp => defence_percent(impact),
     };
     let credit: f64 = impact
         .thresholds
@@ -1606,10 +1608,36 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
     (total + credit) / f64::from(impact.points.max(1))
 }
 
+/// The max hit change that stands in for EHP when EHP rises while the lowest
+/// max hit falls. PoB's EHP adds pools such as Runic Ward on top of life and
+/// energy shield, so an item that brings one (a Blacksteel base, a Ward rune)
+/// can raise EHP a lot while every hit the build survives gets smaller. The
+/// ranking then counts the max hit, so EHP alone cannot carry such an item.
+pub fn ehp_by_max_hit(impact: &Impact) -> Option<f64> {
+    impact
+        .max_hit_percent
+        .filter(|&max_hit| impact.ehp_percent > 0.0 && max_hit < 0.0)
+}
+
+/// The defence a ranking counts: EHP %, or the lowest max hit's change when
+/// that stands in for it.
+pub fn defence_percent(impact: &Impact) -> f64 {
+    ehp_by_max_hit(impact).unwrap_or(impact.ehp_percent)
+}
+
 /// What a candidate does that its numbers alone do not show: thresholds the
-/// build fails that it meets or moves toward.
+/// build fails that it meets or moves toward, and EHP ranked by the max hit.
 pub fn impact_notes(impact: &Impact) -> Vec<String> {
-    impact.thresholds.iter().map(threshold_note).collect()
+    let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
+
+    if let Some(max_hit) = ehp_by_max_hit(impact) {
+        notes.push(format!(
+            "EHP {:+.1}% but the lowest max hit {max_hit:+.1}%: ranked by the max hit",
+            impact.ehp_percent
+        ));
+    }
+
+    notes
 }
 
 /// "meets --keep CritChance>=100 (92 to 100)", or for Spirit, "covers the
@@ -1946,5 +1974,36 @@ mod tests {
             charm_uptime_line(&uptime),
             "not modelled: charm uptime; PoB counts the \"while you have an active Charm\" mods of Charm Eye, Emerald as always on, but the game uses charms only on their condition (Thawing Charm: Used when you become Frozen)"
         );
+    }
+
+    #[test]
+    fn ranks_ehp_by_the_max_hit_when_that_falls() {
+        let impact = |ehp_percent, max_hit_percent| Impact {
+            points: 1,
+            dps_percent: 2.0,
+            ehp_percent,
+            max_hit_percent,
+            life: 0.0,
+            energy_shield: 0.0,
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+
+        // Runic Ward: EHP up 92% while every max hit falls.
+        let ward = impact(92.0, Some(-5.0));
+        assert_eq!(score(&ward, Rank::Balanced), -3.0);
+        assert_eq!(score(&ward, Rank::Ehp), -5.0);
+        assert_eq!(score(&ward, Rank::Dps), 2.0);
+        assert_eq!(
+            impact_notes(&ward),
+            ["EHP +92.0% but the lowest max hit -5.0%: ranked by the max hit"]
+        );
+
+        // Both up, both down, or no max hit: EHP counts as it is.
+        for (ehp, max_hit) in [(10.0, Some(3.0)), (-4.0, Some(-6.0)), (10.0, None)] {
+            let impact = impact(ehp, max_hit);
+            assert_eq!(score(&impact, Rank::Ehp), ehp);
+            assert!(impact_notes(&impact).is_empty());
+        }
     }
 }
