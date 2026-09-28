@@ -21,41 +21,51 @@ use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
 
 pub fn header(info: &BuildInfo, character: Option<&Character>) {
-    let class = info.ascendancy.as_deref().unwrap_or(&info.class);
-
-    match character {
-        Some(c) => println!("{}, level {} {class} ({})", c.name, info.level, c.league),
-        None => println!("Level {} {class}", info.level),
-    }
-
-    if let Some(line) = character.and_then(snapshot_line) {
+    for line in header_lines(info, character) {
         println!("{line}");
     }
 
-    let main_skill = info.main_skill.as_deref().unwrap_or("none");
-    println!("Main skill: {main_skill}");
+    println!();
+}
 
-    if let Some(enemy) = &info.enemy {
-        println!("{}", enemy_line(enemy));
-    }
+/// The build, its main skill and enemy, then after a blank line its warnings
+/// and notes, so the enemy line does not run into them.
+fn header_lines(info: &BuildInfo, character: Option<&Character>) -> Vec<String> {
+    let class = info.ascendancy.as_deref().unwrap_or(&info.class);
+    let mut lines = vec![match character {
+        Some(c) => format!("{}, level {} {class} ({})", c.name, info.level, c.league),
+        None => format!("Level {} {class}", info.level),
+    }];
+    lines.extend(character.and_then(snapshot_line));
+    let main_skill = info.main_skill.as_deref().unwrap_or("none");
+    lines.push(format!("Main skill: {main_skill}"));
+    lines.extend(info.enemy.as_ref().map(enemy_line));
+    let mut notes = Vec::new();
 
     if let Some(problem) = &info.main_skill_problem {
-        println!("Warning: {main_skill} {problem}; choose another main skill with --skill");
+        notes.push(format!(
+            "Warning: {main_skill} {problem}; choose another main skill with --skill"
+        ));
     }
 
     if let Some(shortfall) = &info.spirit_shortfall {
-        println!("Warning: {}", spirit_shortfall_line(shortfall));
+        notes.push(format!("Warning: {}", spirit_shortfall_line(shortfall)));
     }
 
     if let Some(unset) = &info.unset_config {
-        println!("{}", unset_config_line(unset));
+        notes.push(unset_config_line(unset));
     }
 
     if let Some(uptime) = &info.charm_uptime {
-        println!("Note: {}", charm_uptime_line(uptime));
+        notes.push(format!("Note: {}", charm_uptime_line(uptime)));
     }
 
-    println!();
+    if !notes.is_empty() {
+        lines.push(String::new());
+        lines.extend(notes);
+    }
+
+    lines
 }
 
 /// "Enemy: Guardian/Pinnacle Boss (PoB's default); for maps, --config ...":
@@ -2192,5 +2202,38 @@ mod tests {
         let listings = [listing(&["crit chance falls below 100%: 92%"])];
         let lines = rejected(&listings, &needs, "Weapon 2");
         assert!(!lines.last().unwrap().starts_with("Keep what"));
+    }
+
+    #[test]
+    fn separates_the_header_from_its_warnings() {
+        let info = |spirit_shortfall| BuildInfo {
+            class: "Monk".into(),
+            ascendancy: Some("Martial Artist".into()),
+            level: 79,
+            main_skill: Some("Falling Thunder".into()),
+            main_skill_problem: None,
+            unset_config: None,
+            spirit_shortfall,
+            enemy: Some(Enemy {
+                label: "Guardian/Pinnacle Boss".into(),
+                boss: true,
+                default: true,
+            }),
+            charm_uptime: None,
+        };
+        let shortfall = SpiritShortfall {
+            spirit: 100.0,
+            reserved: 120.0,
+            short: 20.0,
+            skills: Vec::new(),
+        };
+        let lines = header_lines(&info(Some(shortfall)), None);
+        assert_eq!(lines.len(), 5);
+        assert!(lines[2].starts_with("Enemy: "));
+        assert_eq!(lines[3], "");
+        assert!(lines[4].starts_with("Warning: the skills reserve 120 Spirit"));
+
+        // Nothing to warn of: no blank line of its own.
+        assert_eq!(header_lines(&info(None), None).len(), 3);
     }
 }
