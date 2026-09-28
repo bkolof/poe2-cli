@@ -1504,6 +1504,13 @@ impl TradeMarket {
             self.budget,
             by,
         );
+
+        if let Some(charmed) = pob.charm_listings(&bodies)? {
+            search
+                .notes
+                .push(format!("{} ({})", charmed.note, charmed.names.join(", ")));
+        }
+
         let urls = trade::listing_urls(&self.league, &bodies);
 
         for listing in &mut listings {

@@ -1755,3 +1755,57 @@ fn names_the_enemy_it_calculates_against() {
     assert!(!enemy.boss && !enemy.default);
     assert!(pob.output().unwrap()["CombinedDPS"].as_f64().unwrap() > boss_dps);
 }
+
+const CHARM_JEWEL: &str = "Item Class: Jewels
+Rarity: Rare
+Charm Eye
+Emerald
+20% increased Damage while you have an active Charm";
+
+#[test]
+fn notes_that_charms_are_not_always_active() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    pob.load(&xml).unwrap();
+    assert!(pob.info().unwrap().charm_uptime.is_none());
+
+    // A jewel with such a mod: PoB counts the Silver Charm as active.
+    let jewel = pob
+        .what_if(&WhatIfRequest {
+            item: Some(CHARM_JEWEL.into()),
+            slot: Some("Jewel 32763".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(jewel.notes.len(), 1);
+    assert!(
+        jewel.notes[0].starts_with(
+            "not modelled: charm uptime; PoB counts the item's \"while you have an active Charm\" mods as always on"
+        ),
+        "{:?}",
+        jewel.notes
+    );
+    assert!(jewel.notes[0].contains("(Silver Charm: Used when "));
+
+    // Listings without such mods need no note.
+    assert!(pob.charm_listings(&[LISTING.into()]).unwrap().is_none());
+    let charmed_listing = LISTING.replace(
+        "+91 to maximum Life",
+        "20% increased Damage while you have an active Charm",
+    );
+    let listings = pob.charm_listings(&[charmed_listing]).unwrap().unwrap();
+    assert_eq!(listings.names, ["Demon Heart, Solar Amulet"]);
+    assert!(listings.note.contains("PoB counts one listing's"));
+
+    // The build with such a mod on its amulet says so in its header.
+    let charmed = xml.replacen(
+        "+33 to Strength\n",
+        "+33 to Strength\n20% increased Damage while you have an active Charm\n",
+        1,
+    );
+    pob.load(&charmed).unwrap();
+    let uptime = pob.info().unwrap().charm_uptime.unwrap();
+    assert_eq!(uptime.sources, ["Vortex Braid, Bloodstone Amulet"]);
+    assert_eq!(uptime.charms[0].name, "Silver Charm");
+}

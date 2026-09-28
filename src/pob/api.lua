@@ -638,6 +638,119 @@ local function spiritShortfall()
 	}
 end
 
+-- How many charms PoB's calculation counts, as it does; it only reports the
+-- count in breakdowns.
+local function charmLimit()
+	local modDB = build.calcsTab.mainEnv.modDB
+	return math.min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 3)
+end
+
+-- The equipped charms within the limit, which PoB counts as always active,
+-- with the condition the game uses each on ("Used when you become Frozen").
+local function activeCharms()
+	local charms = {}
+
+	for index = 1, charmLimit() do
+		local slot = build.itemsTab.slots["Charm " .. index]
+		local item = slot and build.itemsTab.items[slot.selItemId]
+
+		if item and item.base and item.base.implicit then
+			table.insert(charms, { name = item.baseName, used = item.base.implicit })
+		end
+	end
+
+	return charms
+end
+
+-- Whether a mod applies only "while you have an active Charm", which PoB
+-- takes as always true while a charm is equipped.
+local function needsActiveCharm(mod)
+	for _, tag in ipairs(mod) do
+		if tag.type == "Condition" and (tag.var == "UsingCharm" or (tag.varList and table.concat(tag.varList, ","):find("UsingCharm"))) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function anyNeedsActiveCharm(modList)
+	for _, mod in ipairs(modList or {}) do
+		if needsActiveCharm(mod) then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- A parsed item's mods, for the slot it goes in first.
+local function itemMods(item)
+	return item.modList or (item.slotModList and item.slotModList[1])
+end
+
+-- Where the build's "while you have an active Charm" mods come from, with the
+-- charms PoB counts as active for them. Charms are used only on their
+-- condition in the game, so PoB counts those mods as always on while they
+-- are not.
+local function charmUptime()
+	local charms = activeCharms()
+
+	if #charms == 0 then
+		return nil
+	end
+
+	local sources, seen = {}, {}
+
+	for _, mods in pairs(build.calcsTab.mainEnv.modDB.mods) do
+		for _, mod in ipairs(mods) do
+			-- Items and passives; PoB also adds scaled copies of some items'
+			-- mods from "Many Sources", such as the amulet's.
+			local source = mod.source or ""
+			local node = build.spec.nodes[tonumber(source:match("^Tree:(%d+)"))]
+			local name = node and node.dn or source:match("^Item:[^:]*:(.+)")
+
+			if name and needsActiveCharm(mod) and not seen[name] then
+				seen[name] = true
+				table.insert(sources, name)
+			end
+		end
+	end
+
+	table.sort(sources)
+	return #sources > 0 and { sources = sources, charms = charms } or nil
+end
+
+-- Whether passives being allocated have "while you have an active Charm" mods.
+local function nodesNeedActiveCharm(nodes)
+	for node in pairs(nodes or {}) do
+		if anyNeedsActiveCharm(node.modList) then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- The note for a change whose "while you have an active Charm" mods change
+-- the numbers: none without charms, as then PoB never counts them.
+local function charmNote(what)
+	local charms = activeCharms()
+
+	if #charms == 0 then
+		return nil
+	end
+
+	local uses = {}
+
+	for _, charm in ipairs(charms) do
+		table.insert(uses, charm.name .. ": " .. charm.used)
+	end
+
+	return string.format("not modelled: charm uptime; PoB counts %s \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (%s)",
+		what, table.concat(uses, "; "))
+end
+
 -- The enemy PoB calculates against. Its config defaults to a Guardian or
 -- Pinnacle Boss, which most builds never change: DPS against a boss's
 -- resistances and damage taken, and max hits against its damage.
@@ -669,6 +782,7 @@ function poe2.info()
 		unsetConfig = unsetSkillConfig(),
 		spiritShortfall = spiritShortfall(),
 		enemy = enemyType(),
+		charmUptime = charmUptime(),
 	}
 end
 
@@ -1144,6 +1258,7 @@ local function whatIfTogether(request, override)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local baseWarnings = itemWarningLines()
 	local actions, notes, supports = {}, {}, {}
+	local charmed = nodesNeedActiveCharm(override.addNodes)
 
 	local measured = withChanges(function()
 		local itemsTab = build.itemsTab
@@ -1162,6 +1277,7 @@ local function whatIfTogether(request, override)
 				error(item.name .. " cannot go in " .. name, 0)
 			end
 
+			charmed = charmed or anyNeedsActiveCharm(itemMods(item))
 			equip(name, item)
 			table.insert(actions, string.format("equipping %s in %s%s", item.name, name,
 				current and (", replacing " .. current.name) or ""))
@@ -1172,6 +1288,7 @@ local function whatIfTogether(request, override)
 		end
 
 		for _, change in ipairs(request.mods or {}) do
+			charmed = charmed or (change.add and anyNeedsActiveCharm(modLib.parseMod(change.add)))
 			table.insert(actions, changeMod(change))
 		end
 
@@ -1207,6 +1324,10 @@ local function whatIfTogether(request, override)
 		local output = build.calcsTab:GetMiscCalculator()(override)
 		return { output = output, warnings = itemWarningLines() }
 	end)
+
+	if charmed then
+		table.insert(notes, charmNote("the changes'"))
+	end
 
 	return {
 		actions = actions,
@@ -1287,7 +1408,9 @@ function poe2.whatIf(request)
 
 	if not request.item then
 		local output = calcFunc(override)
-		return { points = points, passives = passives, results = { {
+		local charmed = nodesNeedActiveCharm(override.addNodes)
+
+		return { points = points, passives = passives, notes = charmed and { charmNote("the passives'") } or nil, results = { {
 			changes = compare(baseOutput, output),
 			problems = problems(baseOutput, output),
 			thresholds = thresholdMoves(baseOutput, output),
@@ -1311,9 +1434,7 @@ function poe2.whatIf(request)
 
 	local activeSet = itemSet.useSecondWeaponSet and 2 or 1
 	local slots = { [1] = {}, [2] = {} }
-	local modDB = build.calcsTab.mainEnv.modDB
-	-- As PoB's calculation counts them; it only reports the count in breakdowns.
-	local charmLimit = math.min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 3)
+	local charms = charmLimit()
 
 	for slotName, slot in pairs(itemsTab.slots) do
 		local wanted = not request.slot or slotName:lower() == request.slot:lower()
@@ -1323,7 +1444,7 @@ function poe2.whatIf(request)
 		local active = allocating or not slot.inactive and (slot.weaponSet ~= nil or slot.shown())
 		-- PoB's calculation ignores charms beyond the belt's charm slots.
 		local charm = tonumber(slotName:match("^Charm (%d)$"))
-		local usable = not charm or charm <= charmLimit
+		local usable = not charm or charm <= charms
 
 		if wanted and active and usable and itemsTab:IsItemValidForSlot(item, slotName) then
 			table.insert(slots[slot.weaponSet or activeSet], slotName)
@@ -1393,7 +1514,15 @@ function poe2.whatIf(request)
 	end
 
 	table.sort(results, function(a, b) return a.slot < b.slot end)
-	return { item = item.name, points = points, passives = passives, results = results }
+	local charmed = anyNeedsActiveCharm(itemMods(item)) or nodesNeedActiveCharm(override.addNodes)
+
+	return {
+		item = item.name,
+		points = points,
+		passives = passives,
+		notes = charmed and { charmNote("the item's") } or nil,
+		results = results,
+	}
 end
 
 -- The impact of every unallocated passive within reach, including the path
@@ -3602,6 +3731,24 @@ function poe2.listingTexts(bodies)
 	end
 
 	return texts
+end
+
+-- The names of listings whose "while you have an active Charm" mods PoB
+-- counts as always on, with the note to show; nil when none do, or the build
+-- has no charm that would make them count.
+function poe2.charmListings(bodies)
+	local names = {}
+
+	for _, listing in ipairs(tradeListings(bodies)) do
+		local item = new("Item"):Item(listing.item_string)
+
+		if item.base and anyNeedsActiveCharm(itemMods(item)) then
+			table.insert(names, item.name)
+		end
+	end
+
+	local note = #names > 0 and charmNote(#names == 1 and "one listing's" or (#names .. " listings'"))
+	return note and { names = names, note = note } or nil
 end
 
 -- Trade listings calculated in a slot.

@@ -23,6 +23,33 @@ pub struct BuildInfo {
     /// The enemy PoB calculates against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enemy: Option<Enemy>,
+    /// "While you have an active Charm" mods, which PoB counts as always on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charm_uptime: Option<CharmUptime>,
+}
+
+/// The build's "while you have an active Charm" mods and the charms PoB
+/// counts as active for them. The game uses a charm only on its condition.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CharmUptime {
+    /// Where the mods come from: items and passives.
+    pub sources: Vec<String>,
+    pub charms: Vec<ActiveCharm>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ActiveCharm {
+    pub name: String,
+    /// When the game uses it, e.g. "Used when you become Frozen".
+    pub used: String,
+}
+
+/// Listings whose "while you have an active Charm" mods PoB counts as always
+/// on, with the note to show.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CharmListings {
+    pub names: Vec<String>,
+    pub note: String,
 }
 
 /// PoB's "Is the enemy a Boss?" option, which defaults to a Guardian or

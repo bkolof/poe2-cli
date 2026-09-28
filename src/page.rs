@@ -22,7 +22,8 @@ use serde_json::Value;
 
 use crate::Rank;
 use crate::report::{
-    capitalise, config_value, enemy_line, impact_notes, score, spirit_shortfall_line, thousands,
+    capitalise, charm_uptime_line, config_value, enemy_line, impact_notes, score,
+    spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -521,6 +522,10 @@ impl Page {
     fn warnings_section(&self, html: &mut String) {
         html.push_str("<section id=\"warnings\">\n<h2>Warnings</h2>\n");
         let mut warnings: Vec<String> = self.sheet.warnings.clone();
+
+        if let Some(uptime) = &self.info.charm_uptime {
+            warnings.push(format!("{}.", capitalise(&charm_uptime_line(uptime))));
+        }
 
         for kind in ["Fire", "Cold", "Lightning"] {
             let missing = self

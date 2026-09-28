@@ -14,8 +14,8 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, SpiritShortfall,
-    ThresholdMove, UnsetConfig,
+    CharmUptime, ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup,
+    SpiritShortfall, ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
@@ -51,6 +51,10 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
         println!("{}", unset_config_line(unset));
     }
 
+    if let Some(uptime) = &info.charm_uptime {
+        println!("Note: {}", charm_uptime_line(uptime));
+    }
+
     println!();
 }
 
@@ -73,6 +77,21 @@ pub fn enemy_line(enemy: &Enemy) -> String {
             "Enemy: not a boss{default}; for bosses, --config \"Is the enemy a Boss=Guardian/Pinnacle Boss\""
         )
     }
+}
+
+/// "Not modelled: charm uptime; PoB counts ... as always on ...", for a
+/// build with "while you have an active Charm" mods.
+pub fn charm_uptime_line(uptime: &CharmUptime) -> String {
+    let charms: Vec<String> = uptime
+        .charms
+        .iter()
+        .map(|c| format!("{}: {}", c.name, c.used))
+        .collect();
+    format!(
+        "not modelled: charm uptime; PoB counts the \"while you have an active Charm\" mods of {} as always on, but the game uses charms only on their condition ({})",
+        uptime.sources.join(", "),
+        charms.join("; ")
+    )
 }
 
 /// "The skills reserve 120 Spirit, 20 more than the build's 100: Herald of
@@ -1910,6 +1929,22 @@ mod tests {
         assert_eq!(
             enemy_line(&enemy("No", false, false)),
             "Enemy: not a boss; for bosses, --config \"Is the enemy a Boss=Guardian/Pinnacle Boss\""
+        );
+    }
+
+    #[test]
+    fn notes_charm_uptime() {
+        let uptime = CharmUptime {
+            sources: vec!["Charm Eye, Emerald".into()],
+            charms: vec![poe2::pob::model::ActiveCharm {
+                name: "Thawing Charm".into(),
+                used: "Used when you become Frozen".into(),
+            }],
+        };
+
+        assert_eq!(
+            charm_uptime_line(&uptime),
+            "not modelled: charm uptime; PoB counts the \"while you have an active Charm\" mods of Charm Eye, Emerald as always on, but the game uses charms only on their condition (Thawing Charm: Used when you become Frozen)"
         );
     }
 }

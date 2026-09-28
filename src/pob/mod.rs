@@ -17,10 +17,10 @@ use serde::de::DeserializeOwned;
 pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
-    BuildInfo, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep, Listing, MapMods,
-    ModInfo, PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotSpirit, SlotUniques,
-    SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo,
-    UnmetKeep, ValueRequest, Valued, WhatIf, WhatIfRequest,
+    BuildInfo, CharmListings, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep,
+    Listing, MapMods, ModInfo, PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps,
+    SlotSpirit, SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat,
+    TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep, ValueRequest, Valued, WhatIf, WhatIfRequest,
 };
 
 unsafe extern "C-unwind" {
@@ -164,6 +164,12 @@ impl Pob {
     /// an empty allocated jewel socket.
     pub fn trade_slot(&self, slot: &str) -> Result<String> {
         self.call("tradeSlot", slot)
+    }
+
+    /// The fetched listings whose "while you have an active Charm" mods PoB
+    /// counts as always on, if any and the build has charms.
+    pub fn charm_listings(&self, bodies: &[String]) -> Result<Option<CharmListings>> {
+        self.call("charmListings", bodies.to_vec())
     }
 
     /// The Spirit the item in a slot gives, and how the slot's items can
