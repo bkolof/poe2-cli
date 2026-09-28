@@ -638,6 +638,23 @@ local function spiritShortfall()
 	}
 end
 
+-- The enemy PoB calculates against. Its config defaults to a Guardian or
+-- Pinnacle Boss, which most builds never change: DPS against a boss's
+-- resistances and damage taken, and max hits against its damage.
+local function enemyType()
+	local configTab = build.configTab
+	local default = configTab:GetDefaultState("enemyIsBoss", "string")
+	local value = configTab.input.enemyIsBoss or default
+
+	for _, option in ipairs(configOptions) do
+		for _, entry in ipairs(option.var == "enemyIsBoss" and option.list or {}) do
+			if entry.val == value then
+				return { label = stripColors(entry.label), boss = value ~= "None", default = value == default }
+			end
+		end
+	end
+end
+
 function poe2.info()
 	local ascendancy = build.spec.curAscendClassName
 
@@ -651,6 +668,7 @@ function poe2.info()
 		mainSkillProblem = mainSkillProblem(),
 		unsetConfig = unsetSkillConfig(),
 		spiritShortfall = spiritShortfall(),
+		enemy = enemyType(),
 	}
 end
 

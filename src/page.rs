@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::Rank;
 use crate::report::{
-    capitalise, config_value, impact_notes, score, spirit_shortfall_line, thousands,
+    capitalise, config_value, enemy_line, impact_notes, score, spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -339,6 +339,16 @@ impl Page {
             esc(self.info.main_skill.as_deref().unwrap_or("none"))
         );
 
+        if let Some(enemy) = &self.info.enemy {
+            let default = if enemy.default { ", PoB's default" } else { "" };
+            let against = if enemy.boss {
+                enemy.label.clone()
+            } else {
+                "not a boss".into()
+            };
+            let _ = write!(line, " Enemy: <strong>{}</strong>{default}.", esc(&against));
+        }
+
         if let Some(updated) = self.snapshot.as_ref().and_then(|s| s.updated.as_deref()) {
             let _ = write!(line, " poe.ninja snapshot from {}.", esc(&utc(updated)));
         }
@@ -454,6 +464,14 @@ impl Page {
 
         html.push_str("</tbody></table></div>\n");
         html.push_str("<h3>What Path of Building assumes</h3>\n<p>PoB counts a charge, buff or enemy condition only when its configuration turns it on. Everything not listed here is at PoB's default.</p>\n");
+
+        if let Some(enemy) = &self.info.enemy {
+            let _ = writeln!(
+                html,
+                "<p>{}. Every number and ranking here is against that enemy: its resistances for DPS, its damage for max hits. Rankings for the other can differ.</p>",
+                esc(&enemy_line(enemy))
+            );
+        }
 
         if self.sheet.config.is_empty() {
             html.push_str("<p>This build sets nothing: every option is at PoB's default.</p>\n");

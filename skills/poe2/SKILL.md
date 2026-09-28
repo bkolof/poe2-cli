@@ -112,6 +112,16 @@ runes, craft, trade search and scan, report, export, ...).
   skill the game would not run, and gaining Spirit never shows as a gain in
   PoB's numbers. Tell the user, ask which skill they keep off in the game,
   and look for Spirit before other upgrades.
+- Every header also names the enemy PoB calculates against (`build.enemy`
+  in `--json`). PoB's "Is the enemy a Boss?" defaults to a Guardian/Pinnacle
+  Boss, and most builds never change it: DPS is then against a boss's
+  resistances and damage taken, max hits against its damage, and every
+  ranking (`tree`, `upgrades`, `runes`, trade searches) is a boss ranking.
+  Penetration, for one, gains far more against bosses: jewels that rank +10%
+  there can lose DPS against normal monsters. Ask whether the user wants
+  their mapping or their bossing improved, and for mapping pass
+  `--config "Is the enemy a Boss=No"`. Nothing shows both at once; when both
+  matter, run the command once for each and compare.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
   `export --skill` saves the choice in the code.

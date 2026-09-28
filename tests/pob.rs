@@ -1735,3 +1735,23 @@ fn ranks_changes_toward_thresholds_the_build_fails() {
     assert_eq!(closer.thresholds[0].keep, "Life>=5000");
     assert!(closer.thresholds[0].progress > 0.0 && !closer.thresholds[0].fixed);
 }
+
+#[test]
+fn names_the_enemy_it_calculates_against() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    let enemy = pob.info().unwrap().enemy.unwrap();
+    assert_eq!(enemy.label, "Guardian/Pinnacle Boss");
+    assert!(enemy.boss && enemy.default);
+    let boss_dps = pob.output().unwrap()["CombinedDPS"].as_f64().unwrap();
+
+    pob.set_config(&["Is the enemy a Boss=No".parse().unwrap()])
+        .unwrap();
+    let enemy = pob.info().unwrap().enemy.unwrap();
+    assert_eq!(enemy.label, "No");
+    assert!(!enemy.boss && !enemy.default);
+    assert!(pob.output().unwrap()["CombinedDPS"].as_f64().unwrap() > boss_dps);
+}

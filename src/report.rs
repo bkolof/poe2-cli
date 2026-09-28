@@ -14,7 +14,7 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, SpiritShortfall,
+    ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, SpiritShortfall,
     ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
@@ -35,6 +35,10 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
     let main_skill = info.main_skill.as_deref().unwrap_or("none");
     println!("Main skill: {main_skill}");
 
+    if let Some(enemy) = &info.enemy {
+        println!("{}", enemy_line(enemy));
+    }
+
     if let Some(problem) = &info.main_skill_problem {
         println!("Warning: {main_skill} {problem}; choose another main skill with --skill");
     }
@@ -48,6 +52,27 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
     }
 
     println!();
+}
+
+/// "Enemy: Guardian/Pinnacle Boss (PoB's default); for maps, --config ...":
+/// the enemy every number and ranking is against, and how to switch.
+pub fn enemy_line(enemy: &Enemy) -> String {
+    let default = if enemy.default {
+        " (PoB's default)"
+    } else {
+        ""
+    };
+
+    if enemy.boss {
+        format!(
+            "Enemy: {}{default}; for maps, --config \"Is the enemy a Boss=No\"",
+            enemy.label
+        )
+    } else {
+        format!(
+            "Enemy: not a boss{default}; for bosses, --config \"Is the enemy a Boss=Guardian/Pinnacle Boss\""
+        )
+    }
 }
 
 /// "The skills reserve 120 Spirit, 20 more than the build's 100: Herald of
@@ -1867,6 +1892,24 @@ mod tests {
         assert_eq!(
             threshold_note(&threshold("Life>=5000", 1754.0, 1854.0, 0.0308, false)),
             "closes 3% of the gap to --keep Life>=5000 (1754 to 1854)"
+        );
+    }
+
+    #[test]
+    fn names_the_enemy_and_how_to_switch() {
+        let enemy = |label: &str, boss, default| Enemy {
+            label: label.into(),
+            boss,
+            default,
+        };
+
+        assert_eq!(
+            enemy_line(&enemy("Guardian/Pinnacle Boss", true, true)),
+            "Enemy: Guardian/Pinnacle Boss (PoB's default); for maps, --config \"Is the enemy a Boss=No\""
+        );
+        assert_eq!(
+            enemy_line(&enemy("No", false, false)),
+            "Enemy: not a boss; for bosses, --config \"Is the enemy a Boss=Guardian/Pinnacle Boss\""
         );
     }
 }

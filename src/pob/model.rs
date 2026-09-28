@@ -20,6 +20,21 @@ pub struct BuildInfo {
     /// Skills reserving more Spirit than the build has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spirit_shortfall: Option<SpiritShortfall>,
+    /// The enemy PoB calculates against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enemy: Option<Enemy>,
+}
+
+/// PoB's "Is the enemy a Boss?" option, which defaults to a Guardian or
+/// Pinnacle Boss.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Enemy {
+    /// The option's choice, as the config tab labels it ("No", "Standard
+    /// Boss", "Guardian/Pinnacle Boss", ...).
+    pub label: String,
+    pub boss: bool,
+    /// Whether it is PoB's default rather than set by the build or --config.
+    pub default: bool,
 }
 
 /// The build reserves more Spirit than it has. PoB still calculates every
