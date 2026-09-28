@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use poe2::market::{self, Price, Rates};
 use poe2::ninja::Character;
-use poe2::pob::model::{Listing, UniqueCandidate};
+use poe2::pob::model::{Listing, SlotNeed, UniqueCandidate};
 use poe2::trade::Total;
 use poe2::trade::price::Offer;
 use poe2::trade::query::Search;
@@ -102,6 +102,10 @@ pub struct SlotSearch {
     #[serde(flatten)]
     pub search: Search,
     pub listings: Vec<PricedListing>,
+    /// What the build needs from the slot's item, for the hint on listings
+    /// that break it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<SlotNeed>,
     /// poe.ninja's price for a unique searched by name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ninja: Option<NinjaPrice>,

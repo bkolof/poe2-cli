@@ -19,7 +19,7 @@ pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
     BuildInfo, CharmListings, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep,
     Listing, MapMods, ModInfo, PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps,
-    SlotSpirit, SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat,
+    SlotNeed, SlotSpirit, SlotUniques, SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat,
     TreeSuggestion, UniqueBase, UniqueInfo, UnmetKeep, ValueRequest, Valued, WhatIf, WhatIfRequest,
 };
 
@@ -176,6 +176,13 @@ impl Pob {
     /// have Spirit.
     pub fn slot_spirit(&self, slot: &str) -> Result<SlotSpirit> {
         self.call("slotSpirit", slot)
+    }
+
+    /// What the build needs from the item in a slot: attributes, Spirit and
+    /// capped resistances it would lose without it.
+    pub fn slot_needs(&self, slot: &str) -> Result<Vec<SlotNeed>> {
+        let needs: Option<Vec<SlotNeed>> = self.call("slotNeeds", slot)?;
+        Ok(needs.unwrap_or_default())
     }
 
     /// A unique by its exact name, with its base.

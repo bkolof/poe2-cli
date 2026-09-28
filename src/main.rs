@@ -1521,6 +1521,7 @@ impl TradeMarket {
 
         Ok(SlotSearch {
             url: trade::search_url(&self.league, &result.id),
+            needs: pob.slot_needs(&slot)?,
             slot,
             total: result.total(),
             search,

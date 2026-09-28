@@ -1885,3 +1885,51 @@ fn names_the_smallest_spirit_reservation_for_searches() {
         ("Wind Dancer", 30.0)
     );
 }
+
+#[test]
+fn finds_what_the_build_needs_from_a_slot() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    pob.load(&xml).unwrap();
+    let needs = |slot: &str| -> Vec<(String, f64, String)> {
+        pob.slot_needs(slot)
+            .unwrap()
+            .into_iter()
+            .map(|n| (n.stat, n.value, n.reason))
+            .collect()
+    };
+
+    // The amulet's Strength keeps the support gems usable, and its
+    // lightning resistance keeps that capped.
+    let amulet = needs("Amulet");
+    assert_eq!(
+        amulet[0],
+        (
+            "strength".into(),
+            18.0,
+            "the support gems need 35 Strength, the build has 17 without it".into()
+        )
+    );
+    assert_eq!(amulet[1].0, "lightning resistance");
+    assert_eq!(needs("Boots")[0].0, "cold resistance");
+    assert!(needs("Weapon 1").is_empty());
+
+    // Another 30 Spirit reserved: the amulet's 43 is what covers it.
+    let end = xml.rfind("</Skill>").unwrap() + "</Skill>".len();
+    let group = "\n<Skill enabled=\"true\" label=\"\"><Gem enabled=\"true\" level=\"10\" nameSpec=\"Arctic Armour\" quality=\"0\" count=\"1\"/></Skill>";
+    pob.load(&format!("{}{group}{}", &xml[..end], &xml[end..]))
+        .unwrap();
+    let spirit = pob
+        .slot_needs("Amulet")
+        .unwrap()
+        .into_iter()
+        .find(|n| n.stat == "spirit")
+        .unwrap();
+    assert_eq!(spirit.value, 20.0);
+    assert!(!spirit.filter);
+    assert_eq!(
+        spirit.reason,
+        "the skills reserve 120 Spirit, the build has 100 without it"
+    );
+}

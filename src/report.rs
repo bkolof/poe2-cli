@@ -15,7 +15,7 @@ use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
     CharmUptime, ConfigValue, Enemy, Gem, ListingCharm, Passive, Passives, Sheet, SheetItem,
-    SkillGroup, SpiritShortfall, ThresholdMove, UnsetConfig,
+    SkillGroup, SlotNeed, SpiritShortfall, ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
@@ -938,7 +938,7 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         }
     }
 
-    for line in rejected(&found.listings) {
+    for line in rejected(&found.listings, &found.needs, &found.slot) {
         println!("{line}");
     }
 
@@ -951,8 +951,9 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
 
 /// Why the listings that are not best value were rejected, each counted
 /// once: those the build cannot wear, then those that break something it
-/// depends on, by problem.
-fn rejected(listings: &[PricedListing]) -> Vec<String> {
+/// depends on, by problem. For problems that come from losing what the
+/// slot's item gives (`needs`), the requirement that keeps it.
+fn rejected(listings: &[PricedListing], needs: &[SlotNeed], slot: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let unwearable = listings
         .iter()
@@ -1008,10 +1009,24 @@ fn rejected(listings: &[PricedListing]) -> Vec<String> {
         for (problem, count) in &problems {
             lines.push(format!("  {problem} ({count})"));
         }
+    }
 
-        lines.push(
-            "Require what the current item gives (e.g. --require \"spirit=30\" or \"intelligence=20\") to search items that keep it.".into(),
-        );
+    let problems = || listings.iter().flat_map(|l| &l.listing.impact.problems);
+    let keeps: Vec<String> = needs
+        .iter()
+        .filter(|n| problems().any(|p| p.contains(&n.problem)))
+        .map(|n| {
+            let flag = if n.filter {
+                format!("--filter {}={}", n.stat, n.value)
+            } else {
+                format!("--require \"{}={}\"", n.stat, n.value)
+            };
+            format!("{flag} ({})", n.reason)
+        })
+        .collect();
+
+    if !keeps.is_empty() {
+        lines.push(format!("Keep what the {slot} gives: {}.", keeps.join("; ")));
     }
 
     lines
@@ -2091,7 +2106,7 @@ mod tests {
             listing(true, &[fire]),
             listing(true, &[]),
         ];
-        let lines = rejected(&listings);
+        let lines = rejected(&listings, &[], "Body Armour");
         assert_eq!(
             lines[..3],
             [
@@ -2100,5 +2115,82 @@ mod tests {
                 "  Fire resistance falls below its cap (1)",
             ]
         );
+    }
+
+    #[test]
+    fn hints_the_requirement_that_keeps_what_broke() {
+        let listing = |problems: &[&str]| PricedListing {
+            listing: poe2::pob::model::Listing {
+                id: String::new(),
+                name: String::new(),
+                amount: None,
+                currency: None,
+                seller: None,
+                whisper: None,
+                item_text: String::new(),
+                meets_requirements: true,
+                impact: Impact {
+                    points: 1,
+                    dps_percent: 1.0,
+                    ehp_percent: 0.0,
+                    max_hit_percent: None,
+                    life: 0.0,
+                    energy_shield: 0.0,
+                    problems: problems.iter().map(|p| p.to_string()).collect(),
+                    thresholds: Vec::new(),
+                },
+                charm: None,
+            },
+            divines: Some(1.0),
+            score: 1.0,
+            best_value: false,
+            url: None,
+        };
+        let need = |stat: &str, value, reason: &str, problem: &str, filter| SlotNeed {
+            stat: stat.into(),
+            value,
+            reason: reason.into(),
+            problem: problem.into(),
+            filter,
+        };
+        let needs = [
+            need(
+                "intelligence",
+                17.0,
+                "Unleash needs 147 Intelligence, the build has 130 without it",
+                "Intelligence, the build would have",
+                false,
+            ),
+            need(
+                "fire resistance",
+                12.0,
+                "Fire resistance is capped, 12% short without it",
+                "Fire resistance falls below its cap",
+                false,
+            ),
+            need(
+                "spirit",
+                20.0,
+                "the skills reserve 120 Spirit, the build has 100 without it",
+                "Spirit than the build has",
+                true,
+            ),
+        ];
+
+        // Only what broke is hinted: here Unleash's Intelligence and Spirit.
+        let listings = [
+            listing(&["Unleash needs 147 Intelligence, the build would have 130"]),
+            listing(&["reserves 20 more Spirit than the build has"]),
+        ];
+        let lines = rejected(&listings, &needs, "Weapon 2");
+        assert_eq!(
+            lines.last().unwrap(),
+            "Keep what the Weapon 2 gives: --require \"intelligence=17\" (Unleash needs 147 Intelligence, the build has 130 without it); --filter spirit=20 (the skills reserve 120 Spirit, the build has 100 without it)."
+        );
+
+        // Problems that no need explains get no hint.
+        let listings = [listing(&["crit chance falls below 100%: 92%"])];
+        let lines = rejected(&listings, &needs, "Weapon 2");
+        assert!(!lines.last().unwrap().starts_with("Keep what"));
     }
 }

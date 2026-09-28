@@ -496,10 +496,13 @@ from poe.ninja, for the character's league.
 - PoB only weighs stats that change DPS or EHP. For stats a player still
   wants, such as movement speed on boots, add `--require "movement speed=25"`
   (a text to find the trade site stat by, then a minimum). Ask the user about
-  this for boots. When the current item gives Spirit or attributes the build
-  needs, add `--require "spirit=N"` (or `"intelligence=N"`) to search items
-  that keep enough. A stat text several trade stats share (the two
-  "+# to Spirit" stats) matches any of them.
+  this for boots. When listings are left out for losing what the current
+  item gives (an attribute a gem needs, Spirit for the reservations, a
+  capped resistance), the output ends with the exact requirement that keeps
+  it: "Keep what the Weapon 2 gives: --require "intelligence=17" (Unleash
+  needs 147 Intelligence, the build has 130 without it)". Search again with
+  it. A stat text several trade stats share (the two "+# to Spirit" stats)
+  matches any of them.
 - PoB's weights never include Spirit: it calculates every reserving skill as
   running with or without the Spirit. So when the build is short on Spirit
   (the header says so), a weighted `trade search` or `trade scan` of an

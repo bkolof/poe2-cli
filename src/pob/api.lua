@@ -2727,6 +2727,66 @@ function poe2.slotSpirit(slotName)
 	}
 end
 
+-- What the build needs from the item in a slot, calculated with the slot
+-- emptied: an attribute a gem or item needs, Spirit for the reservations and
+-- a capped resistance, each with how much a new item must give and the
+-- problem text a listing without it gets (see problems). For a trade
+-- search's hint on the listings it rejected.
+function poe2.slotNeeds(slotName)
+	local name, slot = findSlot(slotName)
+	local item = build.itemsTab.items[slot.selItemId]
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local without = calcFunc({ repSlotName = name })
+	local needs = {}
+
+	for _, attr in ipairs({ "Str", "Dex", "Int" }) do
+		local required, has = without["Req" .. attr] or 0, without[attr] or 0
+
+		if required > has and (baseOutput["Req" .. attr] or 0) <= (baseOutput[attr] or 0) then
+			local source = without["Req" .. attr .. "Item"] or {}
+			local by = source.sourceItem and source.sourceItem.name
+				or source.sourceGem and source.sourceGem.nameSpec
+				or "the support gems"
+			table.insert(needs, {
+				stat = attributeNames[attr]:lower(),
+				value = math.ceil(required - has),
+				reason = string.format("%s %s %d %s, the build has %d without it",
+					by, by == "the support gems" and "need" or "needs", required, attributeNames[attr], has),
+				problem = attributeNames[attr] .. ", the build would have",
+			})
+		end
+	end
+
+	-- A build already short on Spirit has its search require it on its own.
+	if (without.SpiritUnreserved or 0) < 0 and (baseOutput.SpiritUnreserved or 0) >= 0 then
+		local kind = item and item.base and item.base.type
+		table.insert(needs, {
+			stat = "spirit",
+			value = math.ceil(-without.SpiritUnreserved),
+			reason = string.format("the skills reserve %d Spirit, the build has %d without it",
+				(without.Spirit or 0) - without.SpiritUnreserved, without.Spirit or 0),
+			problem = "Spirit than the build has",
+			filter = kind == "Sceptre",
+		})
+	end
+
+	for _, elem in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+		local key = "Missing" .. elem .. "Resist"
+
+		if (baseOutput[key] or 0) == 0 and (without[key] or 0) > 0 then
+			table.insert(needs, {
+				stat = elem:lower() .. " resistance",
+				value = math.ceil(without[key]),
+				reason = string.format("%s resistance is capped, %d%% short without it", elem, without[key]),
+				problem = elem .. " resistance falls below its cap",
+			})
+		end
+	end
+
+	-- An empty table would reach Rust as a map, not an empty list.
+	return #needs > 0 and needs or nil
+end
+
 -- A unique by its exact name, with its base, for a trade search by name.
 function poe2.findUnique(query)
 	for _, list in pairs(data.uniques) do

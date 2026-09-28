@@ -1054,6 +1054,23 @@ pub struct SlotSpirit {
     pub smallest: Option<SpiritReservation>,
 }
 
+/// Something the build needs from the item in a slot, and how much of it a
+/// new item must give.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SlotNeed {
+    /// A text to find the trade stat by: "intelligence", "spirit", "fire
+    /// resistance".
+    pub stat: String,
+    pub value: f64,
+    /// "Unleash needs 147 Intelligence, the build has 130 without it".
+    pub reason: String,
+    /// The part of a listing's problem that says it lacks this.
+    pub problem: String,
+    /// Searched with the item filter instead: a sceptre's base Spirit.
+    #[serde(default)]
+    pub filter: bool,
+}
+
 /// A trade listing as PoB calculates it in the searched slot.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
