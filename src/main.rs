@@ -16,8 +16,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
 use poe2::pob::model::{
-    ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotRunes, TradeQueryRequest,
-    TradeStat, WhatIfRequest,
+    ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotRunes, SlotSpirit,
+    TradeQueryRequest, TradeStat, WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
 use poe2::source::{LoadedBuild, Source};
@@ -1409,7 +1409,10 @@ impl TradeMarket {
                     max_exalted,
                     jewel_type: jewel_type_id(*jewel_type).into(),
                 })?;
-                additions.apply(&generated.query, generated.weights, resolve)?
+                let (additions, note) = spirit_additions(pob, &slot, additions)?;
+                let mut search = additions.apply(&generated.query, generated.weights, resolve)?;
+                search.notes.extend(note);
+                search
             }
             Target::Item { name, base } => {
                 let unique = name.as_deref().map(|n| pob.find_unique(n)).transpose()?;
@@ -1586,6 +1589,86 @@ impl TradeMarket {
             }),
         )
     }
+}
+
+/// For a build short on Spirit, a weighted search in a slot whose items can
+/// have Spirit requires enough of it to cover the shortfall, and drops PoB's
+/// minimum weight. PoB calculates the reserving skills as running with or
+/// without the Spirit, so Spirit earns no weight, and the minimum leaves out
+/// nearly every item that has it. The note says what was done, or, when the
+/// user set the minimum, the flags that would do it. The user's own Spirit
+/// requirement or filter replaces all of this.
+fn spirit_additions(
+    pob: &Pob,
+    slot: &str,
+    additions: &Additions,
+) -> Result<(Additions, Option<String>)> {
+    match pob.info()?.spirit_shortfall {
+        Some(shortfall) => cover_spirit(shortfall.short, &pob.slot_spirit(slot)?, slot, additions),
+        None => Ok((additions.clone(), None)),
+    }
+}
+
+/// `spirit_additions` for a build `short` of Spirit, with the item in the slot.
+fn cover_spirit(
+    short: f64,
+    item: &SlotSpirit,
+    slot: &str,
+    additions: &Additions,
+) -> Result<(Additions, Option<String>)> {
+    let mut additions = additions.clone();
+    let own = additions
+        .require
+        .iter()
+        .any(|r| r.stat.to_lowercase().contains("spirit"))
+        || additions
+            .filter
+            .iter()
+            .any(|f| f.text.trim().to_lowercase().starts_with("spirit"));
+    let Some(rolls) = item.rolls.as_deref().filter(|_| !own) else {
+        return Ok((additions, None));
+    };
+    let need = (item.spirit + short).ceil();
+    let short = if item.spirit > 0.0 {
+        format!(
+            "The build is {} Spirit short and the {slot} gives {}",
+            report::thousands(short),
+            report::thousands(item.spirit)
+        )
+    } else {
+        format!("The build is {} Spirit short", report::thousands(short))
+    };
+    let (flag, value) = if rolls == "property" {
+        (format!("--filter spirit={need}"), format!("spirit={need}"))
+    } else {
+        (
+            format!("--require \"spirit={need}\""),
+            format!("spirit={need}"),
+        )
+    };
+
+    if additions.min_weight.is_some() {
+        return Ok((
+            additions,
+            Some(format!(
+                "{short}: add {flag} --min-weight 0 to search items that cover it; PoB gives Spirit no weight"
+            )),
+        ));
+    }
+
+    if rolls == "property" {
+        additions.filter.push(value.parse()?);
+    } else {
+        additions.require.push(value.parse()?);
+    }
+
+    additions.min_weight = Some(0.0);
+    Ok((
+        additions,
+        Some(format!(
+            "{short}, so this search requires Spirit {need} ({flag}) and a PoB weight of at least 0, as PoB gives Spirit no weight. When nothing matches, no single item covers the shortfall. Your own --min-weight or Spirit requirement replaces this"
+        )),
+    ))
 }
 
 /// The query for a search by name or base without a slot, and poe.ninja's
@@ -1942,5 +2025,57 @@ mod tests {
         assert_eq!(kind.map(|k| k.id), Some("SoulCores"));
         assert_eq!(name.as_deref(), Some("atziri"));
         assert!(parse(&["prices", "--type", "maps"]).is_err());
+    }
+
+    #[test]
+    fn searches_spirit_for_a_build_short_of_it() {
+        let item = |spirit, rolls: Option<&str>| SlotSpirit {
+            spirit,
+            rolls: rolls.map(Into::into),
+        };
+        let none = Additions::default();
+
+        // An amulet giving 43: the new one needs that and the 20 short.
+        let (amulet, note) = cover_spirit(20.0, &item(43.0, Some("mod")), "Amulet", &none).unwrap();
+        assert_eq!(amulet.require.len(), 1);
+        assert_eq!(amulet.require[0].stat, "spirit");
+        assert_eq!(amulet.require[0].range.min, Some(63.0));
+        assert_eq!(amulet.min_weight, Some(0.0));
+        assert!(note.unwrap().starts_with(
+            "The build is 20 Spirit short and the Amulet gives 43, so this search requires Spirit 63 (--require \"spirit=63\")"
+        ));
+
+        // A sceptre's Spirit is its base's, searched by the item filter.
+        let (sceptre, _) =
+            cover_spirit(20.5, &item(100.0, Some("property")), "Weapon 2", &none).unwrap();
+        assert!(sceptre.require.is_empty());
+        assert_eq!(sceptre.filter[0].text, "spirit=121");
+
+        // Slots without Spirit are searched as they are.
+        let (boots, note) = cover_spirit(20.0, &item(0.0, None), "Boots", &none).unwrap();
+        assert!(boots.require.is_empty() && boots.min_weight.is_none() && note.is_none());
+
+        // The user's own minimum stays, with the flags as a hint.
+        let min_weight = Additions {
+            min_weight: Some(5.0),
+            ..Default::default()
+        };
+        let (kept, note) =
+            cover_spirit(20.0, &item(0.0, Some("mod")), "Amulet", &min_weight).unwrap();
+        assert!(kept.require.is_empty());
+        assert_eq!(kept.min_weight, Some(5.0));
+        assert_eq!(
+            note.unwrap(),
+            "The build is 20 Spirit short: add --require \"spirit=20\" --min-weight 0 to search items that cover it; PoB gives Spirit no weight"
+        );
+
+        // And the user's own Spirit requirement replaces it all.
+        let own = Additions {
+            require: vec!["spirit=30".parse().unwrap()],
+            ..Default::default()
+        };
+        let (kept, note) = cover_spirit(20.0, &item(0.0, Some("mod")), "Amulet", &own).unwrap();
+        assert_eq!(kept.require.len(), 1);
+        assert!(kept.min_weight.is_none() && note.is_none());
     }
 }

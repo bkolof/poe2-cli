@@ -1655,3 +1655,18 @@ fn headlines_a_spirit_shortfall() {
         ]
     );
 }
+
+#[test]
+fn finds_the_spirit_an_item_gives() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    let amulet = pob.slot_spirit("Amulet").unwrap();
+    assert_eq!(amulet.spirit, 43.0);
+    assert_eq!(amulet.rolls.as_deref(), Some("mod"));
+    let boots = pob.slot_spirit("Boots").unwrap();
+    assert_eq!(boots.spirit, 0.0);
+    assert_eq!(boots.rolls, None);
+}

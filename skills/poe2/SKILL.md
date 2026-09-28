@@ -450,6 +450,17 @@ from poe.ninja, for the character's league.
   needs, add `--require "spirit=N"` (or `"intelligence=N"`) to search items
   that keep enough. A stat text several trade stats share (the two
   "+# to Spirit" stats) matches any of them.
+- PoB's weights never include Spirit: it calculates every reserving skill as
+  running with or without the Spirit. So when the build is short on Spirit
+  (the header says so), a weighted `trade search` or `trade scan` of an
+  amulet, body armour or sceptre requires Spirit on its own: what the
+  current item gives plus the shortfall (`--require "spirit=N"`, or
+  `--filter spirit=N` for a sceptre's base Spirit), with PoB's minimum weight
+  at 0, else it would leave out nearly every item with Spirit. The output
+  says so in a note. When nothing matches, no single item covers the
+  shortfall: combine slots or reserve less. Your own `--min-weight` keeps
+  that minimum (the note then gives the flags to add), and your own Spirit
+  `--require` or `--filter` replaces the automatic one.
 - `--name` (a unique) or `--base` (an item base) replaces PoB's weighted
   search: it finds those items, cheapest first, and still calculates each in
   the slot. The advanced options below apply too, except `--min-weight` and

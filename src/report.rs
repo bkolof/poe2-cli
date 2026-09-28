@@ -839,6 +839,10 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
 
     search_additions(search);
 
+    for note in &search.notes {
+        println!("Note: {note}.");
+    }
+
     println!(
         "{} listings match, sorted by {}; calculated the best {} with PoB, ranked by {}.\n",
         found.total.map_or("Some".into(), |t| t.to_string()),
@@ -1116,6 +1120,10 @@ pub fn trade_scan(
             if let Some(url) = &listing.url {
                 println!("{:>31}{url}", "");
             }
+        }
+
+        for note in &search.search.notes {
+            println!("{:>12}Note: {note}.", "");
         }
     }
 

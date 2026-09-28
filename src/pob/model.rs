@@ -965,6 +965,15 @@ pub struct TradeStat {
     pub negated: bool,
 }
 
+/// The Spirit an equipped item gives the build.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SlotSpirit {
+    pub spirit: f64,
+    /// How items for the slot have Spirit: "mod" (amulets, body armours),
+    /// "property" (sceptres), or none.
+    pub rolls: Option<String>,
+}
+
 /// A trade listing as PoB calculates it in the searched slot.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

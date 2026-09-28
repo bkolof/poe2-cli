@@ -443,6 +443,9 @@ pub struct Search {
     pub groups: Vec<Group>,
     pub filters: Vec<String>,
     pub sort: String,
+    /// What poe2 added to the search on its own, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 impl Additions {
@@ -543,6 +546,7 @@ impl Additions {
             groups,
             filters: self.filter.iter().map(|f| f.text.clone()).collect(),
             sort: sort_name(&sort),
+            notes: Vec::new(),
         })
     }
 

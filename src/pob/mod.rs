@@ -18,7 +18,7 @@ pub use code::{decode_build_code, encode_build_code};
 pub use install::{VERSION, ensure_installed, installed_dir};
 use model::{
     BuildInfo, ConfigSetting, Craft, Description, GemInfo, GuideVariant, Keep, Listing, MapMods,
-    ModInfo, PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotUniques,
+    ModInfo, PriceItem, Runes, RunesRequest, Sheet, SidebarRow, SkillDps, SlotSpirit, SlotUniques,
     SlotUpgrades, TradeQuery, TradeQueryRequest, TradeStat, TreeSuggestion, UniqueBase, UniqueInfo,
     UnmetKeep, ValueRequest, Valued, WhatIf, WhatIfRequest,
 };
@@ -164,6 +164,12 @@ impl Pob {
     /// an empty allocated jewel socket.
     pub fn trade_slot(&self, slot: &str) -> Result<String> {
         self.call("tradeSlot", slot)
+    }
+
+    /// The Spirit the item in a slot gives, and how the slot's items can
+    /// have Spirit.
+    pub fn slot_spirit(&self, slot: &str) -> Result<SlotSpirit> {
+        self.call("slotSpirit", slot)
     }
 
     /// A unique by its exact name, with its base.

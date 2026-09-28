@@ -2454,6 +2454,23 @@ function poe2.tradeSlot(slotName)
 	return name
 end
 
+-- The Spirit the item in a slot gives the build, calculated with the slot
+-- emptied, and how items for the slot can have Spirit: amulets and body
+-- armours as a mod, sceptres as a property of the base. For trade searches of
+-- a build short on Spirit.
+function poe2.slotSpirit(slotName)
+	local name, slot = findSlot(slotName)
+	local item = build.itemsTab.items[slot.selItemId]
+	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local without = calcFunc({ repSlotName = name })
+	local kind = item and item.base and item.base.type
+
+	return {
+		spirit = (baseOutput.Spirit or 0) - (without.Spirit or 0),
+		rolls = (kind == "Amulet" or kind == "Body Armour") and "mod" or kind == "Sceptre" and "property" or nil,
+	}
+end
+
 -- A unique by its exact name, with its base, for a trade search by name.
 function poe2.findUnique(query)
 	for _, list in pairs(data.uniques) do
