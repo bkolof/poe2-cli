@@ -207,6 +207,7 @@ mod tests {
                 life: 0.0,
                 energy_shield: 0.0,
                 problems: Vec::new(),
+                thresholds: Vec::new(),
             },
         }
     }

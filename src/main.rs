@@ -57,9 +57,10 @@ struct Calc {
     #[arg(long, global = true, value_name = "OPTION=VALUE")]
     config: Vec<ConfigSetting>,
     /// A stat of PoB's output the build depends on, e.g. "CritChance>=100" or
-    /// "SpiritUnreserved>=0" (>=, <=, >, <); a change that breaks it is
-    /// flagged, and trade searches leave such items out of the best value
-    /// (repeatable)
+    /// "LifeRegenRecovery>=50" (>=, <=, >, <); a change that breaks it, or
+    /// moves further from one the build fails, is flagged, and trade searches
+    /// leave such items out of the best value; one that meets a failed
+    /// threshold or moves toward it ranks higher (repeatable)
     #[arg(long, global = true, value_name = "STAT>=N")]
     keep: Vec<Keep>,
 }
@@ -77,7 +78,7 @@ impl Calc {
         if !self.keep.is_empty() {
             for unmet in pob.set_keep(&self.keep)? {
                 eprintln!(
-                    "Note: the build does not meet --keep {} as it is ({}), so it is not checked",
+                    "Note: the build does not meet --keep {} as it is ({}): changes that move further from it are flagged, and ones that meet it or move toward it rank higher",
                     unmet.keep,
                     (unmet.value * 100.0).round() / 100.0
                 );

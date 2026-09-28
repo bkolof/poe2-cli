@@ -14,7 +14,8 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, SpiritShortfall, UnsetConfig,
+    ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, SpiritShortfall,
+    ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
@@ -560,6 +561,10 @@ pub fn what_if(result: &WhatIf) {
             println!("  Warning: {problem}{counted}");
         }
 
+        for threshold in &entry.thresholds {
+            println!("  Gain: {}", threshold_note(threshold));
+        }
+
         for change in &entry.changes {
             let percent = change
                 .percent
@@ -598,6 +603,10 @@ pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
 
         if !suggestion.stats.is_empty() {
             println!("{:>52}{}", "", suggestion.stats.join("; "));
+        }
+
+        for note in impact_notes(&suggestion.impact) {
+            println!("{:>52}{note}", "");
         }
     }
 }
@@ -644,6 +653,10 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
             upgrade.affix,
             upgrade.level
         );
+
+        for note in impact_notes(&upgrade.impact) {
+            println!("{:>60}{note}", "");
+        }
     }
 }
 
@@ -799,7 +812,7 @@ pub fn uniques_for(slot: &str, league: &str, uniques: &[PricedUnique], rates: &R
             format!(", needs level {}", c.level_required)
         };
 
-        for problem in &c.impact.problems {
+        for problem in c.impact.problems.iter().chain(&impact_notes(&c.impact)) {
             level.push_str(&format!(", {problem}"));
         }
         println!(
@@ -1465,8 +1478,14 @@ fn offer_price(offer: &Offer, rates: &Rates) -> String {
 
 fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
     let price = listing.divines.map_or("?".into(), |d| rates.format(d));
+    let notes = impact_notes(&listing.listing.impact);
+    let notes = if notes.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", notes.join("; "))
+    };
     format!(
-        "{price:>9}  {:>6.1}  {}  {}",
+        "{price:>9}  {:>6.1}  {}  {}{notes}",
         listing.score,
         impact_columns(&listing.listing.impact),
         listing.listing.name
@@ -1519,14 +1538,62 @@ pub fn prices(
     }
 }
 
-/// The ranking score per passive point.
+/// What meeting a threshold the build fails (a --keep one, or Spirit short
+/// of its reservations) adds to a score, in the ranking's percent: half for
+/// closing the gap, in proportion to how much of it a change closes, and half
+/// for meeting it. The build depends on the threshold, so meeting it outranks
+/// any change in DPS or EHP up to that size. `rankScore` in `api.lua` counts
+/// it the same way.
+pub const THRESHOLD_CREDIT: f64 = 100.0;
+
+/// The ranking score per passive point, with the credit for thresholds the
+/// build fails that a change meets or moves toward.
 pub fn score(impact: &Impact, by: Rank) -> f64 {
     let total = match by {
         Rank::Balanced => impact.dps_percent + impact.ehp_percent,
         Rank::Dps => impact.dps_percent,
         Rank::Ehp => impact.ehp_percent,
     };
-    total / f64::from(impact.points.max(1))
+    let credit: f64 = impact
+        .thresholds
+        .iter()
+        .map(|t| THRESHOLD_CREDIT / 2.0 * (t.progress.min(1.0) + f64::from(u8::from(t.fixed))))
+        .sum();
+    (total + credit) / f64::from(impact.points.max(1))
+}
+
+/// What a candidate does that its numbers alone do not show: thresholds the
+/// build fails that it meets or moves toward.
+pub fn impact_notes(impact: &Impact) -> Vec<String> {
+    impact.thresholds.iter().map(threshold_note).collect()
+}
+
+/// "meets --keep CritChance>=100 (92 to 100)", or for Spirit, "covers the
+/// Spirit shortfall (-20 to 5 unreserved)".
+pub fn threshold_note(threshold: &ThresholdMove) -> String {
+    let number = |v: f64| {
+        let text = format!("{v:.2}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    let values = format!(
+        "{} to {}",
+        number(threshold.before),
+        number(threshold.after)
+    );
+
+    match (threshold.keep == "SpiritUnreserved>=0", threshold.fixed) {
+        (true, true) => format!("covers the Spirit shortfall ({values} unreserved)"),
+        (true, false) => format!(
+            "covers {}% of the Spirit shortfall ({values} unreserved)",
+            (threshold.progress * 100.0).round()
+        ),
+        (false, true) => format!("meets --keep {} ({values})", threshold.keep),
+        (false, false) => format!(
+            "closes {}% of the gap to --keep {} ({values})",
+            (threshold.progress * 100.0).round(),
+            threshold.keep
+        ),
+    }
 }
 
 pub fn impact_columns(impact: &Impact) -> String {
@@ -1714,6 +1781,7 @@ mod tests {
             life: 0.0,
             energy_shield: 0.0,
             problems: Vec::new(),
+            thresholds: Vec::new(),
         };
 
         assert_eq!(score(&impact, Rank::Balanced), 3.0);
@@ -1742,6 +1810,63 @@ mod tests {
         assert_eq!(
             spirit_shortfall_line(&shortfall),
             "the skills reserve 151 Spirit, 51 more than the build's 100: Cast on Critical 91, Arctic Armour 30. PoB still counts every one as running; the game would not, so DPS and EHP include skills that cannot be active"
+        );
+    }
+
+    #[test]
+    fn credits_moves_toward_thresholds_the_build_fails() {
+        let threshold = |keep: &str, before, after, progress, fixed| ThresholdMove {
+            keep: keep.into(),
+            before,
+            after,
+            progress,
+            fixed,
+        };
+        let impact = |thresholds| Impact {
+            points: 1,
+            dps_percent: -20.0,
+            ehp_percent: 0.0,
+            max_hit_percent: None,
+            life: 0.0,
+            energy_shield: 0.0,
+            problems: Vec::new(),
+            thresholds,
+        };
+
+        // Half the credit for half the gap, all of it for meeting it.
+        let half = impact(vec![threshold(
+            "SpiritUnreserved>=0",
+            -20.0,
+            -10.0,
+            0.5,
+            false,
+        )]);
+        assert_eq!(score(&half, Rank::Dps), 5.0);
+        let met = impact(vec![threshold(
+            "SpiritUnreserved>=0",
+            -20.0,
+            5.0,
+            1.0,
+            true,
+        )]);
+        assert_eq!(score(&met, Rank::Dps), 80.0);
+        assert_eq!(score(&met, Rank::Ehp), 100.0);
+
+        assert_eq!(
+            impact_notes(&half),
+            ["covers 50% of the Spirit shortfall (-20 to -10 unreserved)"]
+        );
+        assert_eq!(
+            impact_notes(&met),
+            ["covers the Spirit shortfall (-20 to 5 unreserved)"]
+        );
+        assert_eq!(
+            threshold_note(&threshold("CritChance>=100", 92.5, 100.0, 1.0, true)),
+            "meets --keep CritChance>=100 (92.5 to 100)"
+        );
+        assert_eq!(
+            threshold_note(&threshold("Life>=5000", 1754.0, 1854.0, 0.0308, false)),
+            "closes 3% of the gap to --keep Life>=5000 (1754 to 1854)"
         );
     }
 }

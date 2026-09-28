@@ -515,6 +515,9 @@ pub struct WhatIfResult {
     /// What the change breaks that PoB still counts; see `Impact::problems`.
     #[serde(default)]
     pub problems: Vec<String>,
+    /// Thresholds the build fails that the change meets or moves toward.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thresholds: Vec<ThresholdMove>,
 }
 
 /// A stat that changed, formatted the way PoB shows it.
@@ -546,8 +549,26 @@ pub struct Impact {
     /// reservations and unmet attribute requirements (which PoB still counts
     /// and the game would not), capped resistances and 100% crit chance lost,
     /// --keep thresholds, and PoB's new item warnings (augment limits).
+    /// For thresholds the build already fails, moving further from them.
     #[serde(default)]
     pub problems: Vec<String>,
+    /// Thresholds the build fails (--keep ones, and Spirit short of its
+    /// reservations) that the change meets or moves toward.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thresholds: Vec<ThresholdMove>,
+}
+
+/// A change toward a threshold the build does not meet.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ThresholdMove {
+    /// As `--keep` takes it, e.g. "SpiritUnreserved>=0".
+    pub keep: String,
+    pub before: f64,
+    pub after: f64,
+    /// The share of the gap closed, 1 when it meets the threshold.
+    pub progress: f64,
+    /// Whether the build meets it after the change.
+    pub fixed: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

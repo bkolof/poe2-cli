@@ -186,8 +186,8 @@ local function formatKept(value)
 end
 
 -- Set the --keep thresholds, with stat names matched case-insensitively
--- against PoB's output. Returns the ones the build does not meet now, which
--- no change can break.
+-- against PoB's output. Returns the ones the build does not meet now: no
+-- change can break those, but one can move away from them or toward them.
 function poe2.setKeep(thresholds)
 	local output = build.calcsTab.mainOutput
 	local unmet = {}
@@ -228,12 +228,55 @@ function poe2.setKeep(thresholds)
 	return #unmet > 0 and unmet or nil
 end
 
+-- Enough Spirit for every reservation, which every build depends on: PoB
+-- counts the reserving skills as running either way, the game does not.
+local spiritKeep = { stat = "SpiritUnreserved", op = ">=", value = 0 }
+
+-- The thresholds checked for a build that does not meet them now: the
+-- --keep ones it fails, and Spirit short of its reservations unless a --keep
+-- names SpiritUnreserved.
+local function unmetKeeps(baseOutput)
+	local unmet, spiritKept = {}, false
+
+	for _, keep in ipairs(keeps) do
+		spiritKept = spiritKept or keep.stat == spiritKeep.stat
+
+		if not keepTests[keep.op](keptValue(baseOutput, keep.stat) or 0, keep.value) then
+			table.insert(unmet, keep)
+		end
+	end
+
+	if not spiritKept and (baseOutput.SpiritUnreserved or 0) < 0 then
+		table.insert(unmet, spiritKeep)
+	end
+
+	return unmet
+end
+
+-- How a change moves a threshold the build does not meet: "fixed" when it
+-- meets it after, else "worse" or "closer" by the gap to it, with the share
+-- of the gap closed.
+local function unmetMove(keep, before, after)
+	if keepTests[keep.op](after, keep.value) then
+		return "fixed", 1
+	end
+
+	local gapBefore, gapAfter = math.abs(before - keep.value), math.abs(after - keep.value)
+
+	if gapAfter > gapBefore + 1e-6 then
+		return "worse"
+	elseif gapAfter < gapBefore - 1e-6 then
+		return "closer", (gapBefore - gapAfter) / gapBefore
+	end
+end
+
 -- What a change breaks that the build depends on. Skills reserving more
 -- Spirit than the build has, and items and gems whose attribute requirements
 -- it no longer meets, which PoB still counts and the game would not; capped
 -- resistances and 100% crit chance that no longer are; the --keep thresholds;
 -- and new item warnings from PoB (warnings), such as an augment limit. Only
--- new problems are listed.
+-- new problems are listed, and for the thresholds the build already fails,
+-- changes that move further from them.
 local attributeNames = { Str = "Strength", Dex = "Dexterity", Int = "Intelligence" }
 
 local function problems(baseOutput, output, warnings)
@@ -252,6 +295,20 @@ local function problems(baseOutput, output, warnings)
 		if test(before, keep.value) and not test(after, keep.value) then
 			table.insert(found, string.format("breaks --keep %s%s%s: now %s",
 				keep.stat, keep.op, formatKept(keep.value), formatKept(after)))
+		end
+	end
+
+	for _, keep in ipairs(unmetKeeps(baseOutput)) do
+		local before, after = keptValue(baseOutput, keep.stat) or 0, keptValue(output, keep.stat) or 0
+
+		local worse = unmetMove(keep, before, after) == "worse"
+
+		if worse and keep == spiritKeep then
+			table.insert(found, string.format("reserves %d more Spirit than the build has, %d more than before",
+				-after, before - after))
+		elseif worse then
+			table.insert(found, string.format("moves further from the unmet --keep %s%s%s: was %s, now %s",
+				keep.stat, keep.op, formatKept(keep.value), formatKept(before), formatKept(after)))
 		end
 	end
 
@@ -299,6 +356,29 @@ local function problems(baseOutput, output, warnings)
 	return #found > 0 and found or nil
 end
 
+-- The thresholds the build fails that a change meets or moves toward, which
+-- the ranking credits (see `score` on the Rust side).
+local function thresholdMoves(baseOutput, output)
+	local found = {}
+
+	for _, keep in ipairs(unmetKeeps(baseOutput)) do
+		local before, after = keptValue(baseOutput, keep.stat) or 0, keptValue(output, keep.stat) or 0
+		local move, progress = unmetMove(keep, before, after)
+
+		if move == "fixed" or move == "closer" then
+			table.insert(found, {
+				keep = keep.stat .. keep.op .. formatKept(keep.value),
+				before = before,
+				after = after,
+				progress = progress,
+				fixed = move == "fixed",
+			})
+		end
+	end
+
+	return #found > 0 and found or nil
+end
+
 -- The headline numbers used to rank passives and mods against each other.
 local function impact(baseOutput, output, points, warnings)
 	local function total(o, stat)
@@ -335,6 +415,7 @@ local function impact(baseOutput, output, points, warnings)
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
 		problems = problems(baseOutput, output, warnings),
+		thresholds = thresholdMoves(baseOutput, output),
 	}
 end
 
@@ -1115,6 +1196,7 @@ local function whatIfTogether(request, override)
 		results = { {
 			changes = compare(baseOutput, measured.output),
 			problems = problems(baseOutput, measured.output, newWarnings(baseWarnings, measured.warnings)),
+			thresholds = thresholdMoves(baseOutput, measured.output),
 		} },
 	}
 end
@@ -1187,7 +1269,11 @@ function poe2.whatIf(request)
 
 	if not request.item then
 		local output = calcFunc(override)
-		return { points = points, passives = passives, results = { { changes = compare(baseOutput, output), problems = problems(baseOutput, output) } } }
+		return { points = points, passives = passives, results = { {
+			changes = compare(baseOutput, output),
+			problems = problems(baseOutput, output),
+			thresholds = thresholdMoves(baseOutput, output),
+		} } }
 	end
 
 	local item = parseItem(request.item)
@@ -1254,6 +1340,7 @@ function poe2.whatIf(request)
 				replacing = current and current.name,
 				changes = compare(base, output),
 				problems = problems(base, output, warnings and newWarnings(baseWarnings, warnings)),
+				thresholds = thresholdMoves(base, output),
 			})
 		end
 	end
@@ -1554,14 +1641,23 @@ end
 -- pool until the sets over it would pass this.
 local maxAugmentSets = 120
 
+-- As `score` on the Rust side ranks, before the passive points: the
+-- ranking's percent, and up to 100 for each threshold the build fails that
+-- the change meets or moves toward.
 local function rankScore(result, by)
-	if by == "dps" then
-		return result.dpsPercent
-	elseif by == "ehp" then
-		return result.ehpPercent
+	local credit = 0
+
+	for _, threshold in ipairs(result.thresholds or {}) do
+		credit = credit + 50 * (math.min(threshold.progress, 1) + (threshold.fixed and 1 or 0))
 	end
 
-	return result.dpsPercent + result.ehpPercent
+	if by == "dps" then
+		return result.dpsPercent + credit
+	elseif by == "ehp" then
+		return result.ehpPercent + credit
+	end
+
+	return result.dpsPercent + result.ehpPercent + credit
 end
 
 -- Every multiset of size n from pool, as lists of pool entries.

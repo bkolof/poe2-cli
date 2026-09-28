@@ -249,6 +249,7 @@ mod tests {
                 life: 0.0,
                 energy_shield: 0.0,
                 problems: Vec::new(),
+                thresholds: Vec::new(),
             },
         };
         let prices = HashMap::from([("iron rune".into(), 0.5), ("soul core".into(), 2.0)]);

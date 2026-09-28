@@ -1670,3 +1670,68 @@ fn finds_the_spirit_an_item_gives() {
     assert_eq!(boots.spirit, 0.0);
     assert_eq!(boots.rolls, None);
 }
+
+#[test]
+fn ranks_changes_toward_thresholds_the_build_fails() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&spirit_short_xml()).unwrap();
+    let what_if = |request: WhatIfRequest| {
+        let mut result = pob.what_if(&request).unwrap();
+        result.results.swap_remove(0)
+    };
+
+    // Freeing Spirit covers the 20 short; nothing flags it.
+    let freed = what_if(WhatIfRequest {
+        gems: vec!["Arctic Armour: disable".parse().unwrap()],
+        ..Default::default()
+    });
+    assert!(freed.problems.is_empty(), "{:?}", freed.problems);
+    assert_eq!(freed.thresholds.len(), 1);
+    let covered = &freed.thresholds[0];
+    assert_eq!(covered.keep, "SpiritUnreserved>=0");
+    assert_eq!((covered.before, covered.after), (-20.0, 10.0));
+    assert!(covered.fixed);
+
+    // Less Spirit deepens the shortfall.
+    let less = what_if(WhatIfRequest {
+        mods: vec![SlotMod::add("Amulet=10% reduced Spirit").unwrap()],
+        ..Default::default()
+    });
+    assert_eq!(
+        less.problems,
+        ["reserves 30 more Spirit than the build has, 10 more than before"]
+    );
+    assert!(less.thresholds.is_empty());
+
+    // A listing with 10 Spirit closes half the gap and ranks with credit.
+    let listing = &pob.evaluate_listings("Amulet", &[LISTING.into()]).unwrap()[0];
+    let toward = &listing.impact.thresholds[0];
+    assert!(!toward.fixed);
+    assert_eq!((toward.before, toward.after), (-20.0, -10.0));
+    assert!((toward.progress - 0.5).abs() < 1e-9);
+
+    // A --keep the build fails: moving away is a problem, toward it a gain.
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let unmet = pob.set_keep(&["Life>=5000".parse().unwrap()]).unwrap();
+    assert_eq!(unmet[0].keep, "Life>=5000");
+    let away = what_if(WhatIfRequest {
+        mods: vec![SlotMod::remove("Amulet=+73 to maximum Life").unwrap()],
+        ..Default::default()
+    });
+    assert!(
+        away.problems.iter().any(
+            |p| p.starts_with("moves further from the unmet --keep Life>=5000: was 1754, now ")
+        ),
+        "{:?}",
+        away.problems
+    );
+    let closer = what_if(WhatIfRequest {
+        mods: vec![SlotMod::add("Amulet=+100 to maximum Life").unwrap()],
+        ..Default::default()
+    });
+    assert!(closer.problems.is_empty(), "{:?}", closer.problems);
+    assert_eq!(closer.thresholds[0].keep, "Life>=5000");
+    assert!(closer.thresholds[0].progress > 0.0 && !closer.thresholds[0].fixed);
+}

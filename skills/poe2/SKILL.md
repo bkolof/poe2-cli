@@ -133,16 +133,29 @@ runes, craft, trade search and scan, report, export, ...).
   automatic: a capped resistance that falls below its cap, crit chance that
   falls below 100%, an augment past its limit, Spirit or attributes the build
   no longer has (PoB keeps counting skills without enough Spirit and items
-  and gems with unmet requirements; the game disables them). Name any other
+  and gems with unmet requirements; the game disables them). Enough Spirit
+  for the reservations is always checked, also for a build already short of
+  it, so `--keep "SpiritUnreserved>=0"` is not needed. Name any other
   with `--keep STAT>=N` (repeatable; also `<=`, `>`, `<`), a key of
-  `poe2 stats BUILD --json` (`CritChance`, `SpiritUnreserved`, `FireResist`,
+  `poe2 stats BUILD --json` (`CritChance`, `FireResist`,
   `LifeRegenRecovery`, `Minion.Life`, ...; case does not matter): for
   example `--keep "CritChance>=100"` for Cast on Critical, or
   `--keep "LifeRegenRecovery>=50"` for a build that needs its regeneration.
   Changes that break a threshold get a warning in `whatif`, `tree`,
   `upgrades` and `uniques-for`, and trade searches leave such items out of
-  the best value list. A threshold the build does not meet as it is gets a
-  note and is not checked.
+  the best value list.
+- A threshold the build does not meet as it is (a `--keep` it fails, which
+  gets a note, or Spirit short of its reservations) is checked the other
+  way: a change that moves further from it is a problem as above ("moves
+  further from the unmet --keep ...", "reserves 30 more Spirit than the build
+  has, 10 more than before"), and one that meets it or moves toward it is
+  marked ("meets --keep ...", "covers the Spirit shortfall", "covers 50% of
+  the Spirit shortfall"; `thresholds` in `--json`, with the share of the gap
+  closed as `progress`). Rankings credit such a change with up to 100 points
+  of the ranking's percent per threshold: 50 in proportion to the gap it
+  closes and 50 more for meeting it. So a Spirit amulet that covers the
+  shortfall ranks above one with 20% more DPS that does not, as the build
+  cannot run all its skills without it.
 
 ## Reading the results
 

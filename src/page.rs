@@ -21,7 +21,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Rank;
-use crate::report::{capitalise, config_value, score, spirit_shortfall_line, thousands};
+use crate::report::{
+    capitalise, config_value, impact_notes, score, spirit_shortfall_line, thousands,
+};
 use crate::shop::{PricedListing, SlotSearch};
 
 /// Top moves smaller than this, in percent by the ranking, are not worth a
@@ -872,6 +874,10 @@ fn gain_line(html: &mut String, impact: &Impact) {
 
     for problem in &impact.problems {
         let _ = writeln!(html, "<p class=\"warn\">{}</p>", esc(problem));
+    }
+
+    for note in impact_notes(impact) {
+        let _ = writeln!(html, "<p class=\"note\">{}</p>", esc(&capitalise(&note)));
     }
 }
 
