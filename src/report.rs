@@ -938,27 +938,45 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         }
     }
 
-    let unwearable = found
-        .listings
+    for line in rejected(&found.listings) {
+        println!("{line}");
+    }
+
+    if let Some(ninja) = &found.ninja {
+        println!("\n{}", ninja_line(ninja, rates));
+    }
+
+    println!("\nTrade site: {}", found.url);
+}
+
+/// Why the listings that are not best value were rejected, each counted
+/// once: those the build cannot wear, then those that break something it
+/// depends on, by problem.
+fn rejected(listings: &[PricedListing]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let unwearable = listings
         .iter()
         .filter(|l| !l.listing.meets_requirements)
         .count();
 
     if unwearable > 0 {
-        println!("\n{unwearable} more would need higher attributes than the build has.");
+        lines.push(format!(
+            "\n{unwearable} more would need higher attributes than the build has."
+        ));
     }
 
-    let broken: Vec<&PricedListing> = found
-        .listings
+    // Unwearable listings break their own requirements too; they are counted
+    // above.
+    let broken: Vec<&PricedListing> = listings
         .iter()
-        .filter(|l| !l.listing.impact.problems.is_empty())
+        .filter(|l| l.listing.meets_requirements && !l.listing.impact.problems.is_empty())
         .collect();
 
     if !broken.is_empty() {
-        println!(
+        lines.push(format!(
             "{} more would break something the build depends on:",
             broken.len()
-        );
+        ));
         // The same problem with different numbers counts once: the numbers
         // follow ", the build would have" or the last ": " (PoB's own item
         // warnings excepted, which name what they are about there).
@@ -988,19 +1006,15 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         }
 
         for (problem, count) in &problems {
-            println!("  {problem} ({count})");
+            lines.push(format!("  {problem} ({count})"));
         }
 
-        println!(
-            "Require what the current item gives (e.g. --require \"spirit=30\" or \"intelligence=20\") to search items that keep it."
+        lines.push(
+            "Require what the current item gives (e.g. --require \"spirit=30\" or \"intelligence=20\") to search items that keep it.".into(),
         );
     }
 
-    if let Some(ninja) = &found.ninja {
-        println!("\n{}", ninja_line(ninja, rates));
-    }
-
-    println!("\nTrade site: {}", found.url);
+    lines
 }
 
 /// The cheapest listings of an item searched for without a slot.
@@ -2036,6 +2050,55 @@ mod tests {
         assert_eq!(
             charm_listing_note(&charm),
             "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%"
+        );
+    }
+
+    #[test]
+    fn counts_each_rejected_listing_once() {
+        let listing = |meets_requirements, problems: &[&str]| PricedListing {
+            listing: poe2::pob::model::Listing {
+                id: String::new(),
+                name: String::new(),
+                amount: None,
+                currency: None,
+                seller: None,
+                whisper: None,
+                item_text: String::new(),
+                meets_requirements,
+                impact: Impact {
+                    points: 1,
+                    dps_percent: 1.0,
+                    ehp_percent: 0.0,
+                    max_hit_percent: None,
+                    life: 0.0,
+                    energy_shield: 0.0,
+                    problems: problems.iter().map(|p| p.to_string()).collect(),
+                    thresholds: Vec::new(),
+                },
+                charm: None,
+            },
+            divines: Some(1.0),
+            score: 1.0,
+            best_value: false,
+            url: None,
+        };
+        // Unwearable listings also break their own requirements.
+        let coat = "Pine Coat needs 121 Dexterity, the build would have 49";
+        let fire = "Fire resistance falls below its cap: 70%, 5% short";
+        let listings = [
+            listing(false, &[coat]),
+            listing(false, &[coat, fire]),
+            listing(true, &[fire]),
+            listing(true, &[]),
+        ];
+        let lines = rejected(&listings);
+        assert_eq!(
+            lines[..3],
+            [
+                "\n2 more would need higher attributes than the build has.",
+                "1 more would break something the build depends on:",
+                "  Fire resistance falls below its cap (1)",
+            ]
         );
     }
 }
