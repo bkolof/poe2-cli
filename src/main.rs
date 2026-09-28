@@ -16,8 +16,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
 use poe2::pob::model::{
-    ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotRunes, SlotSpirit,
-    TradeQueryRequest, TradeStat, WhatIfRequest,
+    Attributes, ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotRunes,
+    SlotSpirit, TradeQueryRequest, TradeStat, WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
 use poe2::source::{LoadedBuild, Source};
@@ -1410,9 +1410,11 @@ impl TradeMarket {
                     max_exalted,
                     jewel_type: jewel_type_id(*jewel_type).into(),
                 })?;
-                let (additions, note) = spirit_additions(pob, &slot, additions)?;
+                let (additions, spirit) = spirit_additions(pob, &slot, additions)?;
+                let (additions, caps) = cap_requirements(generated.attributes, &additions)?;
                 let mut search = additions.apply(&generated.query, generated.weights, resolve)?;
-                search.notes.extend(note);
+                search.notes.extend(spirit);
+                search.notes.extend(caps);
                 search
             }
             Target::Item { name, base } => {
@@ -1675,6 +1677,51 @@ fn cover_spirit(
         additions,
         Some(format!(
             "{short}, so this search requires Spirit {need} ({flag}) and a PoB weight of at least 0, as PoB gives Spirit no weight. When nothing matches, no single item covers the shortfall. Your own --min-weight or Spirit requirement replaces this"
+        )),
+    ))
+}
+
+/// A weighted search requires at most the build's attributes (for a slot
+/// whose items have attribute requirements), as an item's own attributes
+/// never meet its requirements: items the build cannot wear otherwise fill
+/// the fetched listings, above all when the minimum weight is low. The
+/// user's own `--filter str=...` replaces that attribute's cap.
+fn cap_requirements(
+    attributes: Option<Attributes>,
+    additions: &Additions,
+) -> Result<(Additions, Option<String>)> {
+    let mut additions = additions.clone();
+    let Some(attributes) = attributes else {
+        return Ok((additions, None));
+    };
+    let mut capped = Vec::new();
+
+    for (id, name, value) in [
+        ("str", "Strength", attributes.str),
+        ("dex", "Dexterity", attributes.dex),
+        ("int", "Intelligence", attributes.int),
+    ] {
+        if additions.filter.iter().any(|f| f.id() == id) {
+            continue;
+        }
+
+        additions.filter.push(format!("{id}=..{value}").parse()?);
+        capped.push((id, format!("{value} {name}")));
+    }
+
+    let example = match capped.first() {
+        Some((id, _)) => format!("--filter {id}=..N"),
+        None => return Ok((additions, None)),
+    };
+    let names: Vec<String> = capped.into_iter().map(|(_, name)| name).collect();
+    let names = match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.join(""),
+    };
+    Ok((
+        additions,
+        Some(format!(
+            "Listings need at most the build's {names}, as it cannot wear items that need more; {example} replaces a cap"
         )),
     ))
 }
@@ -2085,5 +2132,49 @@ mod tests {
         let (kept, note) = cover_spirit(20.0, &item(0.0, Some("mod")), "Amulet", &own).unwrap();
         assert_eq!(kept.require.len(), 1);
         assert!(kept.min_weight.is_none() && note.is_none());
+    }
+
+    #[test]
+    fn caps_requirements_at_the_build_attributes() {
+        let attributes = Some(Attributes {
+            str: 69,
+            dex: 49,
+            int: 150,
+        });
+        let (capped, note) = cap_requirements(attributes, &Additions::default()).unwrap();
+        let filters: Vec<&str> = capped.filter.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(filters, ["str=..69", "dex=..49", "int=..150"]);
+        assert_eq!(
+            note.unwrap(),
+            "Listings need at most the build's 69 Strength, 49 Dexterity and 150 Intelligence, as it cannot wear items that need more; --filter str=..N replaces a cap"
+        );
+        let search = capped
+            .apply(
+                r#"{"query": {"stats": []}}"#,
+                Vec::new(),
+                |_| Ok(Vec::new()),
+            )
+            .unwrap();
+        assert_eq!(
+            search.query["query"]["filters"]["req_filters"]["filters"]["dex"],
+            serde_json::json!({ "max": 49.0 })
+        );
+
+        // The user's own filter replaces that attribute's cap.
+        let own = Additions {
+            filter: vec!["dex=..120".parse().unwrap()],
+            ..Default::default()
+        };
+        let (capped, note) = cap_requirements(attributes, &own).unwrap();
+        let filters: Vec<&str> = capped.filter.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(filters, ["dex=..120", "str=..69", "int=..150"]);
+        assert!(
+            note.unwrap()
+                .starts_with("Listings need at most the build's 69 Strength and 150 Intelligence")
+        );
+
+        // Jewellery and jewels have no attribute requirements to cap.
+        let (kept, note) = cap_requirements(None, &Additions::default()).unwrap();
+        assert!(kept.filter.is_empty() && note.is_none());
     }
 }

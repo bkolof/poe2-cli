@@ -2795,7 +2795,24 @@ function poe2.tradeQuery(request)
 		table.insert(weightList, { id = filter.id, text = tradeStatText(filter.id), weight = filter.value.weight })
 	end
 
-	return { slot = name, query = generated.json, weights = weightList }
+	-- The build's attributes, which listings' requirements are capped at, as
+	-- an item's own attributes never meet its requirements. Under any such
+	-- cap the site leaves out items with no attribute requirement at all, so
+	-- only for slots whose item has one (weapons and armour, not jewellery).
+	local item = build.itemsTab.items[slot.selItemId]
+	local requires = item and item.requirements or {}
+	local attributes
+
+	if (requires.str or 0) + (requires.dex or 0) + (requires.int or 0) > 0 then
+		local output = build.calcsTab.mainOutput
+		attributes = {
+			str = math.floor(output.Str or 0),
+			dex = math.floor(output.Dex or 0),
+			int = math.floor(output.Int or 0),
+		}
+	end
+
+	return { slot = name, query = generated.json, weights = weightList, attributes = attributes }
 end
 
 -- Crafting --------------------------------------------------------------------

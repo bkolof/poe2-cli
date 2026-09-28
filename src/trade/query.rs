@@ -308,6 +308,11 @@ impl Filter {
     pub fn is_category(&self) -> bool {
         self.id == "category"
     }
+
+    /// The site's id of the filter, such as `ilvl`.
+    pub fn id(&self) -> &'static str {
+        self.id
+    }
 }
 
 impl FromStr for Filter {

@@ -1809,3 +1809,27 @@ fn notes_that_charms_are_not_always_active() {
     assert_eq!(uptime.sources, ["Vortex Braid, Bloodstone Amulet"]);
     assert_eq!(uptime.charms[0].name, "Silver Charm");
 }
+
+#[test]
+fn caps_requirements_at_the_build_attributes() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let query = |slot: &str| {
+        pob.trade_query(&TradeQueryRequest {
+            slot: slot.into(),
+            by: "balanced".into(),
+            status: "securable".into(),
+            max_exalted: 1000.0,
+            jewel_type: "Base".into(),
+        })
+        .unwrap()
+    };
+
+    // Armour has attribute requirements: capped at the build's own.
+    let body = query("Body Armour").attributes.unwrap();
+    assert_eq!((body.str, body.dex, body.int), (69, 181, 121));
+    // The site would leave out every amulet under a cap, as they have none.
+    assert!(query("Amulet").attributes.is_none());
+}

@@ -483,6 +483,13 @@ from poe.ninja, for the character's league.
   calculates every one with PoB. It lists the best value at each price: each
   step up in price is a real improvement. Items that break a threshold (see
   above) are left out of that list; pass the build's `--keep` thresholds.
+- Weighted searches (`trade search` and `trade scan`) of weapon and armour
+  slots require at most the build's Strength, Dexterity and Intelligence,
+  with the site's requirement filters, as an item's own attributes never
+  meet its requirements; a note says so. `--filter dex=..N` replaces one
+  cap, say for a build about to gain Dexterity elsewhere. Jewellery and
+  jewels are not capped, as the site would leave out every item without
+  attribute requirements.
 - PoB only weighs stats that change DPS or EHP. For stats a player still
   wants, such as movement speed on boots, add `--require "movement speed=25"`
   (a text to find the trade site stat by, then a minimum). Ask the user about

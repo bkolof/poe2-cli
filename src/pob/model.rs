@@ -921,6 +921,19 @@ pub struct TradeQuery {
     /// The weighted stats, most important first, as in the query.
     #[serde(default)]
     pub weights: Vec<TradeWeight>,
+    /// The build's attributes, to cap listings' requirements at; none for a
+    /// slot whose item has no attribute requirement.
+    #[serde(default)]
+    pub attributes: Option<Attributes>,
+}
+
+/// Strength, dexterity and intelligence, as the trade site's requirement
+/// filters name them.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+pub struct Attributes {
+    pub str: u32,
+    pub dex: u32,
+    pub int: u32,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
