@@ -22,8 +22,8 @@ use serde_json::Value;
 
 use crate::Rank;
 use crate::report::{
-    capitalise, charm_uptime_line, config_value, enemy_line, impact_notes, score,
-    spirit_shortfall_line, thousands,
+    capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line, impact_notes,
+    score, spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -815,6 +815,15 @@ fn buy_card(html: &mut String, search: &ScanSlot, listing: &PricedListing, chang
         in_divines(listing)
     );
     gain_line(html, &listing.listing.impact);
+
+    if let Some(charm) = &listing.listing.charm {
+        let _ = writeln!(
+            html,
+            "<p class=\"note\">{}</p>",
+            esc(&capitalise(&charm_listing_note(charm)))
+        );
+    }
+
     changes_table(html, changes);
 
     if !mods.is_empty() {

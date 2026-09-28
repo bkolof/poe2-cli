@@ -199,6 +199,7 @@ mod tests {
             whisper: None,
             item_text: String::new(),
             meets_requirements,
+            charm: None,
             impact: Impact {
                 points: 1,
                 dps_percent,

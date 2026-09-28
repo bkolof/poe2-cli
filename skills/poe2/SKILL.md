@@ -127,11 +127,14 @@ runes, craft, trade search and scan, report, export, ...).
   The game uses a charm only on its condition ("Used when you become
   Frozen"), so those mods are on only for its duration after that. A header
   note names the build's such mods and its charms (`build.charmUptime` in
-  `--json`); `whatif` notes it for a change that brings such mods, and
-  trade searches name the listings that have them. Judge the uptime from the
-  charm's condition and say that PoB's number is an upper bound: a jewel
-  with "increased Damage while you have an active Charm" tops jewel searches
-  that it would not top in the game.
+  `--json`); `whatif` notes it for a change that brings such mods. Judge the
+  uptime from the charm's condition and say that PoB's number is an upper
+  bound. Trade searches calculate and rank listings with such mods without
+  them, a lower bound, so a jewel with "increased Damage while you have an
+  active Charm" no longer tops jewel searches on it; each such listing is
+  marked "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%"
+  (`charm` in `--json`: the lines and PoB's impact with them). When the
+  charm is up most of the time, weigh the listing between the two.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
   `export --skill` saves the choice in the code.

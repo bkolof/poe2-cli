@@ -1833,3 +1833,38 @@ fn caps_requirements_at_the_build_attributes() {
     // The site would leave out every amulet under a cap, as they have none.
     assert!(query("Amulet").attributes.is_none());
 }
+
+#[test]
+fn ranks_listings_without_their_charm_mods() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let evaluate = |body: &str| {
+        pob.evaluate_listings("Amulet", &[body.into()])
+            .unwrap()
+            .remove(0)
+    };
+    let life =
+        r#"{"description": "+91 to maximum Life", "hash": "stat.explicit.stat_3299347043"},"#;
+
+    // A listing without such mods is ranked as PoB calculates it.
+    assert!(evaluate(LISTING).charm.is_none());
+
+    // With one, the ranking leaves it out, as if the line were not there,
+    // and keeps PoB's number, which counts the Silver Charm as always on.
+    let charmed = evaluate(&LISTING.replace(
+        "+91 to maximum Life",
+        "20% increased Damage while you have an active Charm",
+    ));
+    let without = evaluate(&LISTING.replace(life, ""));
+    let charm = charmed.charm.as_ref().unwrap();
+    assert_eq!(
+        charm.lines,
+        ["20% increased Damage while you have an active Charm"]
+    );
+    assert!((charmed.impact.dps_percent - without.impact.dps_percent).abs() < 1e-9);
+    assert!(charm.impact.dps_percent > charmed.impact.dps_percent + 5.0);
+    // The item text stays the listing's own.
+    assert!(charmed.item_text.contains("while you have an active Charm"));
+}

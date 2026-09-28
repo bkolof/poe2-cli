@@ -3778,21 +3778,61 @@ function poe2.charmListings(bodies)
 	return note and { names = names, note = note } or nil
 end
 
--- Trade listings calculated in a slot.
+-- Disables an item's "while you have an active Charm" mod lines, as PoB's
+-- item editor does when a line is clicked, and returns their text; nil when
+-- it has none.
+local function disableCharmLines(item)
+	local lines = {}
+
+	for _, modLines in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+		for _, modLine in ipairs(modLines or {}) do
+			if not modLine.disabled and anyNeedsActiveCharm(modLine.modList) then
+				modLine.disabled = true
+				table.insert(lines, modLine.line)
+			end
+		end
+	end
+
+	if #lines == 0 then
+		return nil
+	end
+
+	item:BuildAndParseRaw()
+	return lines
+end
+
+-- Trade listings calculated in a slot. PoB counts "while you have an active
+-- Charm" mods as always on while a charm is equipped, which the game does
+-- only for a charm's duration after its condition, so a jewel with such
+-- damage would top every search. Listings with such mods are calculated and
+-- ranked without them, as a lower bound, with PoB's number beside it.
 function poe2.evaluateListings(slotName, bodies)
 	local name = findSlot(slotName)
 	local listings = tradeListings(bodies)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
+	local charms = #activeCharms() > 0
 	local results = {}
 
 	for _, listing in ipairs(listings) do
 		local item = new("Item"):Item(listing.item_string)
 
 		if item.base then
-			local output, warnings = withItemWarnings(function() return calcFunc({ repSlotName = name, repItem = item }) end)
+			local function calculate()
+				local output, warnings = withItemWarnings(function() return calcFunc({ repSlotName = name, repItem = item }) end)
+				return output, impact(baseOutput, output, 1, newWarnings(baseWarnings, warnings))
+			end
+
+			local output, result = calculate()
+			local charmLines = charms and disableCharmLines(item)
+
+			if charmLines then
+				local counted = result
+				output, result = calculate()
+				result.charm = { lines = charmLines, impact = counted }
+			end
+
 			local requirements = item.requirements or {}
-			local result = impact(baseOutput, output, 1, newWarnings(baseWarnings, warnings))
 			result.id = listing.id
 			result.name = item.name
 			result.amount = listing.amount

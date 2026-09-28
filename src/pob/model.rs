@@ -1063,7 +1063,20 @@ pub struct Listing {
     pub item_text: String,
     /// Whether the character has the attributes to wear it after the swap.
     pub meets_requirements: bool,
+    /// Calculated without its "while you have an active Charm" mods, which
+    /// PoB counts as always on while a charm is equipped.
     #[serde(flatten)]
+    pub impact: Impact,
+    /// Those mods and PoB's impact with them, when it has any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charm: Option<ListingCharm>,
+}
+
+/// A listing's "while you have an active Charm" mods, left out of its
+/// ranking, and PoB's impact with them counted as always on.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ListingCharm {
+    pub lines: Vec<String>,
     pub impact: Impact,
 }
 

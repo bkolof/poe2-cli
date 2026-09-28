@@ -14,8 +14,8 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    CharmUptime, ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup,
-    SpiritShortfall, ThresholdMove, UnsetConfig,
+    CharmUptime, ConfigValue, Enemy, Gem, ListingCharm, Passive, Passives, Sheet, SheetItem,
+    SkillGroup, SpiritShortfall, ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
@@ -91,6 +91,16 @@ pub fn charm_uptime_line(uptime: &CharmUptime) -> String {
         "not modelled: charm uptime; PoB counts the \"while you have an active Charm\" mods of {} as always on, but the game uses charms only on their condition ({})",
         uptime.sources.join(", "),
         charms.join("; ")
+    )
+}
+
+/// "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%": the
+/// marker of a listing ranked without its "while you have an active Charm"
+/// mods, with PoB's numbers that count them as always on.
+pub fn charm_listing_note(charm: &ListingCharm) -> String {
+    format!(
+        "active-Charm mods not ranked; with them DPS {:+.1}%, EHP {:+.1}%",
+        charm.impact.dps_percent, charm.impact.ehp_percent
     )
 }
 
@@ -1522,7 +1532,8 @@ fn offer_price(offer: &Offer, rates: &Rates) -> String {
 
 fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
     let price = listing.divines.map_or("?".into(), |d| rates.format(d));
-    let notes = impact_notes(&listing.listing.impact);
+    let mut notes = impact_notes(&listing.listing.impact);
+    notes.extend(listing.listing.charm.as_ref().map(charm_listing_note));
     let notes = if notes.is_empty() {
         String::new()
     } else {
@@ -2005,5 +2016,26 @@ mod tests {
             assert_eq!(score(&impact, Rank::Ehp), ehp);
             assert!(impact_notes(&impact).is_empty());
         }
+    }
+
+    #[test]
+    fn marks_listings_ranked_without_their_charm_mods() {
+        let charm = ListingCharm {
+            lines: vec!["20% increased Damage while you have an active Charm".into()],
+            impact: Impact {
+                points: 1,
+                dps_percent: 10.84,
+                ehp_percent: 0.0,
+                max_hit_percent: None,
+                life: 0.0,
+                energy_shield: 0.0,
+                problems: Vec::new(),
+                thresholds: Vec::new(),
+            },
+        };
+        assert_eq!(
+            charm_listing_note(&charm),
+            "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%"
+        );
     }
 }
