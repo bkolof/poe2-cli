@@ -17,6 +17,28 @@ pub struct BuildInfo {
     pub main_skill_problem: Option<String>,
     /// Number options a skill in the build reads that are still unset.
     pub unset_config: Option<Vec<UnsetConfig>>,
+    /// Skills reserving more Spirit than the build has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_shortfall: Option<SpiritShortfall>,
+}
+
+/// The build reserves more Spirit than it has. PoB still calculates every
+/// reserving skill as running; the game would not run them all.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SpiritShortfall {
+    pub spirit: f64,
+    pub reserved: f64,
+    /// How much more Spirit the reservations need.
+    pub short: f64,
+    /// What each skill reserves, most first.
+    #[serde(default)]
+    pub skills: Vec<SpiritReservation>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SpiritReservation {
+    pub name: String,
+    pub spirit: f64,
 }
 
 /// A config option a skill reads, or a resource the build has (Rage,

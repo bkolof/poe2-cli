@@ -14,7 +14,7 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, UnsetConfig,
+    ConfigValue, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup, SpiritShortfall, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::Search;
@@ -38,11 +38,32 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
         println!("Warning: {main_skill} {problem}; choose another main skill with --skill");
     }
 
+    if let Some(shortfall) = &info.spirit_shortfall {
+        println!("Warning: {}", spirit_shortfall_line(shortfall));
+    }
+
     if let Some(unset) = &info.unset_config {
         println!("{}", unset_config_line(unset));
     }
 
     println!();
+}
+
+/// "The skills reserve 120 Spirit, 20 more than the build's 100: Herald of
+/// Ice 30, ...", and what that does to PoB's numbers.
+pub fn spirit_shortfall_line(shortfall: &SpiritShortfall) -> String {
+    let skills: Vec<String> = shortfall
+        .skills
+        .iter()
+        .map(|s| format!("{} {}", s.name, thousands(s.spirit)))
+        .collect();
+    format!(
+        "the skills reserve {} Spirit, {} more than the build's {}: {}. PoB still counts every one as running; the game would not, so DPS and EHP include skills that cannot be active",
+        thousands(shortfall.reserved),
+        thousands(shortfall.short),
+        thousands(shortfall.spirit),
+        skills.join(", ")
+    )
 }
 
 /// "Unset config, counted as 0: Total Resonance Count (Trinity), Rage (up to
@@ -1573,7 +1594,7 @@ pub fn still_counted(problem: &str) -> bool {
     problem.contains("Spirit than the build has") || problem.contains(", the build would have")
 }
 
-fn capitalise(text: &str) -> String {
+pub fn capitalise(text: &str) -> String {
     let mut chars = text.chars();
     chars
         .next()
@@ -1690,5 +1711,29 @@ mod tests {
         assert_eq!(score(&impact, Rank::Balanced), 3.0);
         assert_eq!(score(&impact, Rank::Dps), 5.0);
         assert_eq!(score(&impact, Rank::Ehp), -2.0);
+    }
+
+    #[test]
+    fn names_each_skill_short_of_spirit() {
+        let shortfall = SpiritShortfall {
+            spirit: 100.0,
+            reserved: 151.0,
+            short: 51.0,
+            skills: vec![
+                poe2::pob::model::SpiritReservation {
+                    name: "Cast on Critical".into(),
+                    spirit: 91.0,
+                },
+                poe2::pob::model::SpiritReservation {
+                    name: "Arctic Armour".into(),
+                    spirit: 30.0,
+                },
+            ],
+        };
+
+        assert_eq!(
+            spirit_shortfall_line(&shortfall),
+            "the skills reserve 151 Spirit, 51 more than the build's 100: Cast on Critical 91, Arctic Armour 30. PoB still counts every one as running; the game would not, so DPS and EHP include skills that cannot be active"
+        );
     }
 }

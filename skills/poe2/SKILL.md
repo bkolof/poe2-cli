@@ -105,6 +105,13 @@ runes, craft, trade search and scan, report, export, ...).
   build's maximum), and charges a mod in the build scales with. PoB counts
   them as 0. poe.ninja's choice of main skill can differ from the one the
   user plays: check the header.
+- When the skills reserve more Spirit than the build has, every header (and
+  the top of `report`'s page) says so first: each skill's reservation, the
+  total and the shortfall (`build.spiritShortfall` in `--json`). PoB still
+  calculates every reserving skill as running, so its DPS and EHP include a
+  skill the game would not run, and gaining Spirit never shows as a gain in
+  PoB's numbers. Tell the user, ask which skill they keep off in the game,
+  and look for Spirit before other upgrades.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
   `export --skill` saves the choice in the code.

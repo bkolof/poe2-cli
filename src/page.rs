@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Rank;
-use crate::report::{config_value, score, thousands};
+use crate::report::{capitalise, config_value, score, spirit_shortfall_line, thousands};
 use crate::shop::{PricedListing, SlotSearch};
 
 /// Top moves smaller than this, in percent by the ranking, are not worth a
@@ -342,6 +342,14 @@ impl Page {
         }
 
         let _ = writeln!(html, "<p class=\"sub\">{line}</p>");
+
+        if let Some(shortfall) = &self.info.spirit_shortfall {
+            let _ = writeln!(
+                html,
+                "<p class=\"warn\"><strong>Spirit:</strong> {}.</p>",
+                esc(&capitalise(&spirit_shortfall_line(shortfall)))
+            );
+        }
     }
 
     fn moves_section(&self, html: &mut String) {

@@ -1612,3 +1612,46 @@ fn player_stats(build_xml: &str) -> Vec<(String, f64)> {
         })
         .collect()
 }
+
+/// The fixture reserving more Spirit than it has: the amulet's +43 to Spirit
+/// taken out, which leaves 100, and an Arctic Armour group added after the
+/// others, which reserves 30 more than the 90 of the heralds and Wind Dancer.
+fn spirit_short_xml() -> String {
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    let xml = xml.replacen("+43 to Spirit\n", "", 1);
+    let end = xml.rfind("</Skill>").unwrap() + "</Skill>".len();
+    let group = "\n<Skill enabled=\"true\" label=\"\"><Gem enabled=\"true\" level=\"10\" nameSpec=\"Arctic Armour\" quality=\"0\" count=\"1\"/></Skill>";
+    format!("{}{group}{}", &xml[..end], &xml[end..])
+}
+
+#[test]
+fn headlines_a_spirit_shortfall() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    assert!(pob.info().unwrap().spirit_shortfall.is_none());
+
+    pob.load(&spirit_short_xml()).unwrap();
+    let info = pob.info().unwrap();
+    assert_eq!(info.main_skill.as_deref(), Some("Falling Thunder"));
+    let shortfall = info.spirit_shortfall.unwrap();
+    assert_eq!(
+        (shortfall.spirit, shortfall.reserved, shortfall.short),
+        (100.0, 120.0, 20.0)
+    );
+    let skills: Vec<(&str, f64)> = shortfall
+        .skills
+        .iter()
+        .map(|s| (s.name.as_str(), s.spirit))
+        .collect();
+    assert_eq!(
+        skills,
+        [
+            ("Arctic Armour", 30.0),
+            ("Herald of Ash", 30.0),
+            ("Herald of Ice", 30.0),
+            ("Wind Dancer", 30.0)
+        ]
+    );
+}

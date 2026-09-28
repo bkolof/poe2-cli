@@ -521,6 +521,42 @@ local function unsetSkillConfig()
 	return #unset > 0 and unset or nil
 end
 
+-- The skills that reserve Spirit, when together they reserve more than the
+-- build has. PoB only shows that as a warning: its calculation still counts
+-- every one of them as running, so its DPS and EHP include a skill the game
+-- would not run.
+local function spiritShortfall()
+	local output = build.calcsTab.mainOutput
+
+	if (output.SpiritUnreserved or 0) >= 0 then
+		return nil
+	end
+
+	local skills = {}
+
+	for _, activeSkill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
+		local reserved = activeSkill.skillData.SpiritReservedBase
+
+		if reserved and reserved > 0 then
+			table.insert(skills, {
+				name = build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill),
+				spirit = reserved,
+			})
+		end
+	end
+
+	table.sort(skills, function(a, b)
+		return a.spirit > b.spirit or (a.spirit == b.spirit and a.name < b.name)
+	end)
+
+	return {
+		spirit = output.Spirit or 0,
+		reserved = (output.Spirit or 0) - output.SpiritUnreserved,
+		short = -output.SpiritUnreserved,
+		skills = skills,
+	}
+end
+
 function poe2.info()
 	local ascendancy = build.spec.curAscendClassName
 
@@ -533,6 +569,7 @@ function poe2.info()
 		mainSkill = build.calcsTab.calcs.getActiveSkillDisplayName(build.calcsTab.mainEnv.player.mainSkill),
 		mainSkillProblem = mainSkillProblem(),
 		unsetConfig = unsetSkillConfig(),
+		spiritShortfall = spiritShortfall(),
 	}
 end
 
