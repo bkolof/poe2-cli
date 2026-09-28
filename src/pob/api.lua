@@ -300,7 +300,6 @@ local function problems(baseOutput, output, warnings)
 
 	for _, keep in ipairs(unmetKeeps(baseOutput)) do
 		local before, after = keptValue(baseOutput, keep.stat) or 0, keptValue(output, keep.stat) or 0
-
 		local worse = unmetMove(keep, before, after) == "worse"
 
 		if worse and keep == spiritKeep then
@@ -666,8 +665,10 @@ end
 -- takes as always true while a charm is equipped.
 local function needsActiveCharm(mod)
 	for _, tag in ipairs(mod) do
-		if tag.type == "Condition" and (tag.var == "UsingCharm" or (tag.varList and table.concat(tag.varList, ","):find("UsingCharm"))) then
-			return true
+		for _, var in ipairs(tag.type == "Condition" and (tag.varList or { tag.var }) or {}) do
+			if var == "UsingCharm" then
+				return true
+			end
 		end
 	end
 
@@ -1325,8 +1326,10 @@ local function whatIfTogether(request, override)
 		return { output = output, warnings = itemWarningLines() }
 	end)
 
-	if charmed then
-		table.insert(notes, charmNote("the changes'"))
+	local charmNoted = charmed and charmNote("the changes'")
+
+	if charmNoted then
+		table.insert(notes, charmNoted)
 	end
 
 	return {
@@ -1408,9 +1411,9 @@ function poe2.whatIf(request)
 
 	if not request.item then
 		local output = calcFunc(override)
-		local charmed = nodesNeedActiveCharm(override.addNodes)
+		local note = nodesNeedActiveCharm(override.addNodes) and charmNote("the passives'")
 
-		return { points = points, passives = passives, notes = charmed and { charmNote("the passives'") } or nil, results = { {
+		return { points = points, passives = passives, notes = note and { note } or nil, results = { {
 			changes = compare(baseOutput, output),
 			problems = problems(baseOutput, output),
 			thresholds = thresholdMoves(baseOutput, output),
@@ -1515,12 +1518,13 @@ function poe2.whatIf(request)
 
 	table.sort(results, function(a, b) return a.slot < b.slot end)
 	local charmed = anyNeedsActiveCharm(itemMods(item)) or nodesNeedActiveCharm(override.addNodes)
+	local note = charmed and charmNote("the item's")
 
 	return {
 		item = item.name,
 		points = points,
 		passives = passives,
-		notes = charmed and { charmNote("the item's") } or nil,
+		notes = note and { note } or nil,
 		results = results,
 	}
 end
