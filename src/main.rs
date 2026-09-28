@@ -1507,10 +1507,9 @@ impl TradeMarket {
             by,
         );
 
+        // Each such listing is marked where it is listed.
         if let Some(charmed) = pob.charm_listings(&bodies)? {
-            search
-                .notes
-                .push(format!("{} ({})", charmed.note, charmed.names.join(", ")));
+            search.notes.push(charm_listings_note(&charmed.note));
         }
 
         let urls = trade::listing_urls(&self.league, &bodies);
@@ -1600,6 +1599,12 @@ impl TradeMarket {
             }),
         )
     }
+}
+
+/// The note on the fetched listings with "while you have an active Charm"
+/// mods: how many, and that they are ranked without them and marked.
+fn charm_listings_note(note: &str) -> String {
+    format!("{note}; they are ranked without those mods, marked \"active-Charm mods not ranked\"")
 }
 
 /// For a build short on Spirit, a weighted search in a slot whose items can
@@ -2253,5 +2258,15 @@ mod tests {
         assert!(note.unwrap().starts_with(
             "The build is 20 Spirit short; dropping Convalescence (30), its smallest Spirit skill, covers that, so this search requires Spirit 20"
         ));
+    }
+
+    #[test]
+    fn notes_charm_listings_by_count() {
+        assert_eq!(
+            charm_listings_note(
+                "not modelled: charm uptime; PoB counts 13 listings' \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (Silver Charm: Used when you become Frozen)"
+            ),
+            "not modelled: charm uptime; PoB counts 13 listings' \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (Silver Charm: Used when you become Frozen); they are ranked without those mods, marked \"active-Charm mods not ranked\""
+        );
     }
 }

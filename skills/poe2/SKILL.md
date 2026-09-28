@@ -131,9 +131,10 @@ runes, craft, trade search and scan, report, export, ...).
   uptime from the charm's condition and say that PoB's number is an upper
   bound. Trade searches calculate and rank listings with such mods without
   them, a lower bound, so a jewel with "increased Damage while you have an
-  active Charm" no longer tops jewel searches on it; each such listing is
-  marked "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%"
-  (`charm` in `--json`: the lines and PoB's impact with them). When the
+  active Charm" no longer tops jewel searches on it; a note counts such
+  listings and each is marked "active-Charm mods not ranked; with them DPS
+  +10.8%, EHP +0.0%" (`charm` in `--json`: the lines and PoB's impact with
+  them). When the
   charm is up most of the time, weigh the listing between the two.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
