@@ -1048,6 +1048,10 @@ pub struct SlotSpirit {
     /// How items for the slot have Spirit: "mod" (amulets, body armours),
     /// "property" (sceptres), or none.
     pub rolls: Option<String>,
+    /// For a build short on Spirit, its smallest reservation, which the
+    /// player can drop to need less.
+    #[serde(default)]
+    pub smallest: Option<SpiritReservation>,
 }
 
 /// A trade listing as PoB calculates it in the searched slot.

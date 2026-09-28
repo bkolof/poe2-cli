@@ -1868,3 +1868,20 @@ fn ranks_listings_without_their_charm_mods() {
     // The item text stays the listing's own.
     assert!(charmed.item_text.contains("while you have an active Charm"));
 }
+
+#[test]
+fn names_the_smallest_spirit_reservation_for_searches() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    assert!(pob.slot_spirit("Amulet").unwrap().smallest.is_none());
+
+    // Four skills reserve 30 each; ties go by name, so the last is smallest.
+    pob.load(&spirit_short_xml()).unwrap();
+    let smallest = pob.slot_spirit("Amulet").unwrap().smallest.unwrap();
+    assert_eq!(
+        (smallest.name.as_str(), smallest.spirit),
+        ("Wind Dancer", 30.0)
+    );
+}

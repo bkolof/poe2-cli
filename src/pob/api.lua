@@ -2710,17 +2710,20 @@ end
 -- The Spirit the item in a slot gives the build, calculated with the slot
 -- emptied, and how items for the slot can have Spirit: amulets and body
 -- armours as a mod, sceptres as a property of the base. For trade searches of
--- a build short on Spirit.
+-- a build short on Spirit, with its smallest reservation, as dropping that
+-- skill lowers the Spirit a new item needs.
 function poe2.slotSpirit(slotName)
 	local name, slot = findSlot(slotName)
 	local item = build.itemsTab.items[slot.selItemId]
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local without = calcFunc({ repSlotName = name })
 	local kind = item and item.base and item.base.type
+	local shortfall = spiritShortfall()
 
 	return {
 		spirit = (baseOutput.Spirit or 0) - (without.Spirit or 0),
 		rolls = (kind == "Amulet" or kind == "Body Armour") and "mod" or kind == "Sceptre" and "property" or nil,
+		smallest = shortfall and shortfall.skills[#shortfall.skills],
 	}
 end
 

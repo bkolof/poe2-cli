@@ -1638,8 +1638,7 @@ fn cover_spirit(
     let Some(rolls) = item.rolls.as_deref().filter(|_| !own) else {
         return Ok((additions, None));
     };
-    let need = (item.spirit + short).ceil();
-    let short = if item.spirit > 0.0 {
+    let mut short_text = if item.spirit > 0.0 {
         format!(
             "The build is {} Spirit short and the {slot} gives {}",
             report::thousands(short),
@@ -1648,6 +1647,35 @@ fn cover_spirit(
     } else {
         format!("The build is {} Spirit short", report::thousands(short))
     };
+    // Dropping the smallest reservation lowers what an item must give. The
+    // search requires only what is left then, so items that close most of
+    // the gap surface too, and the partial credit ranks those that close
+    // all of it first. When dropping it covers the shortfall on its own, the
+    // search keeps looking for items that let the build keep every skill.
+    let mut lowered = false;
+    let target = match &item.smallest {
+        Some(skill) if skill.spirit < short => {
+            short_text.push_str(&format!(
+                "; dropping {} ({}), its smallest Spirit skill, leaves it {} short",
+                skill.name,
+                report::thousands(skill.spirit),
+                report::thousands(short - skill.spirit)
+            ));
+            lowered = true;
+            short - skill.spirit
+        }
+        Some(skill) => {
+            short_text.push_str(&format!(
+                "; dropping {} ({}), its smallest Spirit skill, covers that",
+                skill.name,
+                report::thousands(skill.spirit)
+            ));
+            short
+        }
+        None => short,
+    };
+    let need = (item.spirit + target).ceil();
+    let short = short_text;
     let (flag, value) = if rolls == "property" {
         (format!("--filter spirit={need}"), format!("spirit={need}"))
     } else {
@@ -1673,10 +1701,18 @@ fn cover_spirit(
     }
 
     additions.min_weight = Some(0.0);
+    let (more, what) = if lowered {
+        (
+            "; listings with more rank higher for covering more of the shortfall",
+            "even that",
+        )
+    } else {
+        ("", "the shortfall")
+    };
     Ok((
         additions,
         Some(format!(
-            "{short}, so this search requires Spirit {need} ({flag}) and a PoB weight of at least 0, as PoB gives Spirit no weight. When nothing matches, no single item covers the shortfall. Your own --min-weight or Spirit requirement replaces this"
+            "{short}, so this search requires Spirit {need} ({flag}) and a PoB weight of at least 0, as PoB gives Spirit no weight{more}. When nothing matches, no single item covers {what}. Your own --min-weight or Spirit requirement replaces this"
         )),
     ))
 }
@@ -2087,6 +2123,7 @@ mod tests {
         let item = |spirit, rolls: Option<&str>| SlotSpirit {
             spirit,
             rolls: rolls.map(Into::into),
+            smallest: None,
         };
         let none = Additions::default();
 
@@ -2176,5 +2213,44 @@ mod tests {
         // Jewellery and jewels have no attribute requirements to cap.
         let (kept, note) = cap_requirements(None, &Additions::default()).unwrap();
         assert!(kept.filter.is_empty() && note.is_none());
+    }
+
+    #[test]
+    fn searches_less_spirit_when_a_skill_can_be_dropped() {
+        let item = |spirit, smallest: f64| SlotSpirit {
+            spirit,
+            rolls: Some("mod".into()),
+            smallest: Some(poe2::pob::model::SpiritReservation {
+                name: "Convalescence".into(),
+                spirit: smallest,
+            }),
+        };
+        let none = Additions::default();
+
+        // 51 short, and dropping a 30 Spirit skill leaves 21: items that
+        // give 21 surface, and the partial credit ranks the rest.
+        let (body, note) = cover_spirit(51.0, &item(0.0, 30.0), "Body Armour", &none).unwrap();
+        assert_eq!(body.require[0].range.min, Some(21.0));
+        assert_eq!(body.min_weight, Some(0.0));
+        let note = note.unwrap();
+        assert!(
+            note.starts_with(
+                "The build is 51 Spirit short; dropping Convalescence (30), its smallest Spirit skill, leaves it 21 short, so this search requires Spirit 21 (--require \"spirit=21\")"
+            ),
+            "{note}"
+        );
+        assert!(note.contains("listings with more rank higher"));
+
+        // With the current item's Spirit on top.
+        let (amulet, _) = cover_spirit(51.0, &item(43.0, 30.0), "Amulet", &none).unwrap();
+        assert_eq!(amulet.require[0].range.min, Some(64.0));
+
+        // A skill that covers the shortfall on its own is named, and the
+        // search still looks for items that keep every skill.
+        let (amulet, note) = cover_spirit(20.0, &item(0.0, 30.0), "Amulet", &none).unwrap();
+        assert_eq!(amulet.require[0].range.min, Some(20.0));
+        assert!(note.unwrap().starts_with(
+            "The build is 20 Spirit short; dropping Convalescence (30), its smallest Spirit skill, covers that, so this search requires Spirit 20"
+        ));
     }
 }

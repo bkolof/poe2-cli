@@ -506,9 +506,15 @@ from poe.ninja, for the character's league.
   amulet, body armour or sceptre requires Spirit on its own: what the
   current item gives plus the shortfall (`--require "spirit=N"`, or
   `--filter spirit=N` for a sceptre's base Spirit), with PoB's minimum weight
-  at 0, else it would leave out nearly every item with Spirit. The output
-  says so in a note. When nothing matches, no single item covers the
-  shortfall: combine slots or reserve less. Your own `--min-weight` keeps
+  at 0, else it would leave out nearly every item with Spirit. When the
+  build's smallest Spirit skill reserves less than the shortfall, the
+  requirement is only what dropping that skill would leave short, so items
+  that close most of the gap show up too; the partial credit (see above)
+  ranks those that cover all of it first. The note says so and names the
+  skill: ask the user whether they would drop it. When dropping it covers
+  the shortfall on its own, the search still requires all of it, for items
+  that let the build keep every skill. When nothing matches, no single item
+  covers it: combine slots or reserve less. Your own `--min-weight` keeps
   that minimum (the note then gives the flags to add), and your own Spirit
   `--require` or `--filter` replaces the automatic one.
 - `--name` (a unique) or `--base` (an item base) replaces PoB's weighted
