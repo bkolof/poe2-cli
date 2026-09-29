@@ -1070,9 +1070,11 @@ fn utc(time: &str) -> String {
 
 fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % plus EHP %",
+        Rank::Balanced => {
+            "DPS % plus EHP %, or the lowest max hit % in place of EHP when it falls further or Runic Ward changes"
+        }
         Rank::Dps => "DPS %",
-        Rank::Ehp => "EHP %",
+        Rank::Ehp => "EHP %, or the lowest max hit % when it falls further or Runic Ward changes",
     }
 }
 

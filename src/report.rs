@@ -1826,9 +1826,11 @@ pub fn impact_columns(impact: &Impact) -> String {
 
 pub fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % + EHP %",
+        Rank::Balanced => {
+            "DPS % + EHP % (or the lowest max hit % in place of EHP when it falls further or Runic Ward changes)"
+        }
         Rank::Dps => "DPS %",
-        Rank::Ehp => "EHP %",
+        Rank::Ehp => "EHP % (or the lowest max hit % when it falls further or Runic Ward changes)",
     }
 }
 
