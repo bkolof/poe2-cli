@@ -1707,17 +1707,14 @@ fn cover_spirit(
 
     additions.min_weight = Some(0.0);
     let (more, what) = if lowered {
-        (
-            "; listings with more rank higher for covering more of the shortfall",
-            "even that",
-        )
+        (", and listings with more rank higher", "even that")
     } else {
         ("", "the shortfall")
     };
     Ok((
         additions,
         Some(format!(
-            "{short}, so this search requires Spirit {need} ({flag}) and a PoB weight of at least 0, as PoB gives Spirit no weight{more}. When nothing matches, no single item covers {what}. Your own --min-weight or Spirit requirement replaces this"
+            "{short}, so this search requires Spirit {need} ({flag}){more}; if nothing matches, no single item covers {what}. PoB gives Spirit no weight, so the search takes any PoB weight; your own --min-weight or Spirit requirement replaces both"
         )),
     ))
 }
@@ -2257,6 +2254,40 @@ mod tests {
         assert!(note.unwrap().starts_with(
             "The build is 20 Spirit short; dropping Convalescence (30), its smallest Spirit skill, covers that, so this search requires Spirit 20"
         ));
+    }
+
+    #[test]
+    fn notes_the_spirit_requirement_then_how_to_override_it() {
+        let item = SlotSpirit {
+            spirit: 0.0,
+            rolls: Some("mod".into()),
+            smallest: Some(poe2::pob::model::SpiritReservation {
+                name: "Convalescence".into(),
+                spirit: 30.0,
+            }),
+        };
+        let none = Additions::default();
+
+        let (_, note) = cover_spirit(51.0, &item, "Body Armour", &none).unwrap();
+        assert_eq!(
+            note.unwrap(),
+            "The build is 51 Spirit short; dropping Convalescence (30), its smallest Spirit skill, leaves it 21 short, so this search requires Spirit 21 (--require \"spirit=21\"), and listings with more rank higher; if nothing matches, no single item covers even that. PoB gives Spirit no weight, so the search takes any PoB weight; your own --min-weight or Spirit requirement replaces both"
+        );
+
+        let (_, note) = cover_spirit(
+            20.0,
+            &SlotSpirit {
+                smallest: None,
+                ..item
+            },
+            "Amulet",
+            &none,
+        )
+        .unwrap();
+        assert_eq!(
+            note.unwrap(),
+            "The build is 20 Spirit short, so this search requires Spirit 20 (--require \"spirit=20\"); if nothing matches, no single item covers the shortfall. PoB gives Spirit no weight, so the search takes any PoB weight; your own --min-weight or Spirit requirement replaces both"
+        );
     }
 
     #[test]
