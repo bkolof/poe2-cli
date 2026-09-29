@@ -560,8 +560,8 @@ pub struct WhatIfResult {
     /// Thresholds the build fails that the change meets or moves toward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<ThresholdMove>,
-    /// The headline numbers rankings use, with Runic Ward before and after
-    /// when the change moves it; problems and thresholds are the ones above.
+    /// The headline numbers rankings use, such as the average max hit;
+    /// problems and thresholds are the ones above.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impact: Option<Impact>,
 }
@@ -599,14 +599,6 @@ pub struct Impact {
     pub average_max_hit_percent: Option<f64>,
     pub life: f64,
     pub energy_shield: f64,
-    /// The build's Runic Ward before and after, when the change moves it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ward: Option<WardChange>,
-    /// PoB's number of hits the build survives (`TotalNumberOfHits`) before
-    /// and after, which its EHP is a multiple of; none when PoB counts it as
-    /// endless.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hits: Option<HitsChange>,
     /// What the change breaks that the build depends on: Spirit short of
     /// reservations and unmet attribute requirements (which PoB still counts
     /// and the game would not), capped resistances, 100% crit chance and
@@ -626,25 +618,11 @@ pub struct Impact {
     pub conditions: Vec<String>,
 }
 
-/// PoB's Runic Ward total before and after a change.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct WardChange {
-    pub before: f64,
-    pub after: f64,
-}
-
 /// PoB's max hit of one damage type before and after a change.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MaxHitChange {
     /// "Physical", "Fire", "Cold", "Lightning" or "Chaos".
     pub kind: String,
-    pub before: f64,
-    pub after: f64,
-}
-
-/// PoB's hits survived before and after a change.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct HitsChange {
     pub before: f64,
     pub after: f64,
 }

@@ -654,8 +654,6 @@ mod tests {
             average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: None,
             conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: vec![ThresholdMove {

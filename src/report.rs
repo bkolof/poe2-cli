@@ -4,8 +4,8 @@ use std::time::SystemTime;
 
 use poe2::ninja::{Character, CharacterSummary};
 use poe2::pob::model::{
-    BuildInfo, GemInfo, GemLevel, Impact, MaxHitChange, ModInfo, SidebarRow, SkillDps,
-    SlotUpgrades, TreeSuggestion, UniqueInfo, WhatIf,
+    BuildInfo, GemInfo, GemLevel, Impact, ModInfo, SidebarRow, SkillDps, SlotUpgrades,
+    TreeSuggestion, UniqueInfo, WhatIf,
 };
 
 use crate::Rank;
@@ -646,10 +646,6 @@ pub fn what_if(result: &WhatIf) {
             println!("  Gain: {}", threshold_note(threshold));
         }
 
-        for note in entry.impact.iter().flat_map(whatif_notes) {
-            println!("  Note: {note}");
-        }
-
         for change in &entry.changes {
             let percent = change
                 .percent
@@ -674,7 +670,6 @@ pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
         "Ranked per point by {}. Totals include the path to each passive.",
         rank_name(by)
     );
-    print_whole_hits(suggestions.iter().map(|s| &s.impact));
     println!();
 
     for suggestion in suggestions {
@@ -692,7 +687,7 @@ pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
             println!("{:>52}{}", "", suggestion.stats.join("; "));
         }
 
-        for note in row_notes(&suggestion.impact) {
+        for note in impact_notes(&suggestion.impact) {
             println!("{:>52}{note}", "");
         }
     }
@@ -719,7 +714,6 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
     }
 
     println!("Ranked by {}:", rank_name(by));
-    print_whole_hits(upgrades.upgrades.iter().map(|u| &u.impact));
     println!();
 
     for upgrade in &upgrades.upgrades {
@@ -742,7 +736,7 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
             upgrade.level
         );
 
-        for note in row_notes(&upgrade.impact) {
+        for note in impact_notes(&upgrade.impact) {
             println!("{:>60}{note}", "");
         }
     }
@@ -901,10 +895,8 @@ fn uniques_for_lines(
     rates: &Rates,
     by: Rank,
 ) -> Vec<String> {
-    let whole_hits = whole_hits_line(uniques.iter().map(|u| &u.candidate.impact))
-        .map_or(String::new(), |line| format!("\n{}.", capitalise(&line)));
     let mut lines = vec![format!(
-        "Uniques for {slot}, ranked by {}, priced by poe.ninja in {league}:{whole_hits}\n",
+        "Uniques for {slot}, ranked by {}, priced by poe.ninja in {league}:\n",
         rank_name(by)
     )];
     let (upgrades, broken): (Vec<&PricedUnique>, Vec<&PricedUnique>) =
@@ -917,7 +909,7 @@ fn uniques_for_lines(
     for unique in &upgrades {
         let c = &unique.candidate;
         let mut notes = unique_level(unique);
-        notes.extend(row_notes(&c.impact));
+        notes.extend(impact_notes(&c.impact));
         lines.push(unique_row(unique, rates, &notes));
     }
 
@@ -942,7 +934,7 @@ fn uniques_for_lines(
         }
 
         notes.extend(c.impact.problems.iter().cloned());
-        notes.extend(row_notes(&c.impact));
+        notes.extend(impact_notes(&c.impact));
         lines.push(unique_row(unique, rates, &notes));
     }
 
@@ -1017,7 +1009,6 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
         left_out(found.fetched, found.calculated, found.listings.len())
     );
     let best: Vec<&PricedListing> = found.listings.iter().filter(|l| l.best_value).collect();
-    print_whole_hits(best.iter().map(|l| &l.listing.impact));
     println!();
 
     if best.is_empty() {
@@ -1352,13 +1343,6 @@ pub fn trade_scan(
     println!(
         "Best upgrades per slot in {league}{within}, ranked by {}.",
         rank_name(by)
-    );
-    print_whole_hits(
-        found
-            .iter()
-            .flat_map(|s| &s.listings)
-            .filter(|l| l.best_value)
-            .map(|l| &l.listing.impact),
     );
     println!("Each slot's biggest upgrade comes first, then cheaper ones.\n");
 
@@ -1735,7 +1719,7 @@ fn offer_price(offer: &Offer, rates: &Rates) -> String {
 /// What a listing's row notes, on the terminal and the page: thresholds,
 /// how defence was ranked, and active-Charm mods left out.
 pub fn listing_notes(listing: &PricedListing) -> Vec<String> {
-    let mut notes = row_notes(&listing.listing.impact);
+    let mut notes = impact_notes(&listing.listing.impact);
     notes.extend(listing.listing.charm.as_ref().map(charm_listing_note));
     notes
 }
@@ -1823,88 +1807,10 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
     (total + credit) / f64::from(impact.points.max(1))
 }
 
-/// Scores that show the same to a tenth tie, and a ranking orders them by
-/// the average max hit change instead. Where defence counts the lowest max
-/// hit, every change that lifts the lowest type past the next one scores the
-/// same, as that type then caps it; the average tells a big gain from a
-/// small one. A window measured from the first of a run could leave two
-/// rows that read the same apart and out of that order.
-fn score_tie(score: f64) -> f64 {
-    (score * 10.0).round()
-}
-
-/// The average change of PoB's max hits, in percent, over the damage types
-/// it reports.
-pub fn average_max_hit(impact: &Impact) -> Option<f64> {
-    let changes: Vec<f64> = impact.max_hits.iter().filter_map(max_hit_change).collect();
-    (!changes.is_empty()).then(|| changes.iter().sum::<f64>() / changes.len() as f64)
-}
-
-fn max_hit_change(max_hit: &MaxHitChange) -> Option<f64> {
-    (max_hit.before != 0.0).then(|| max_hit.after / max_hit.before * 100.0 - 100.0)
-}
-
-/// Sorts rows best first by score, then breaks ties (see `break_ties`).
-pub fn rank_by_score<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl Fn(&T) -> &Impact) {
+/// Sorts rows best first by score. The sort is stable, so ties keep the
+/// order they came in.
+pub fn rank_by_score<T>(rows: &mut [T], score: impl Fn(&T) -> f64) {
     rows.sort_by(|a, b| score(b).total_cmp(&score(a)));
-    break_ties(rows, score, impact);
-}
-
-/// Among rows sorted best first by score, puts those that tie (see
-/// `score_tie`) in order of the average max hit change, highest first. It
-/// only orders ties: no score changes.
-pub fn break_ties<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl Fn(&T) -> &Impact) {
-    let average = |row: &T| average_max_hit(impact(row)).unwrap_or(f64::NEG_INFINITY);
-
-    for tied in rows.chunk_by_mut(|a, b| score_tie(score(a)) == score_tie(score(b))) {
-        tied.sort_by(|a, b| average(b).total_cmp(&average(a)));
-    }
-}
-
-/// How much further another type's max hit must rise than the lowest max
-/// hit's change, in points, for a row to name it.
-const MAX_HIT_SPREAD: f64 = 10.0;
-
-/// "chaos max hit +54.2%; the lowest is now physical (+2.9%)": when another
-/// type, the one that was lowest or any other, moves much further in the
-/// better direction than the lowest: it rises more, or falls less while the
-/// lowest falls. The lowest max hit alone cannot show that a change lifted
-/// the weakest type past the next one, which then caps the gain. A type
-/// that moves about as the lowest does, or worse, adds nothing to it.
-pub fn lowest_type_note(impact: &Impact) -> Option<String> {
-    type_note(impact, true)
-}
-
-/// `lowest_type_note`, with the lowest max hit's change left out unless
-/// `with_lowest`: a row whose other note already gives it says it once.
-fn type_note(impact: &Impact, with_lowest: bool) -> Option<String> {
-    let lowest = impact.max_hit_percent?;
-    let known = || impact.max_hits.iter().filter(|m| m.before != 0.0);
-    let before = known().min_by(|a, b| a.before.total_cmp(&b.before))?;
-    let after = known().min_by(|a, b| a.after.total_cmp(&b.after))?;
-    let line = |max_hit: &MaxHitChange, now: &str| {
-        let value = if with_lowest {
-            format!(" ({lowest:+.1}%)")
-        } else {
-            String::new()
-        };
-        format!(
-            "{} max hit {:+.1}%; the lowest is {now} {}{value}",
-            max_hit.kind.to_lowercase(),
-            max_hit_change(max_hit).unwrap_or(0.0),
-            after.kind.to_lowercase()
-        )
-    };
-    let spread = |max_hit: &MaxHitChange| max_hit_change(max_hit).unwrap_or(0.0) - lowest;
-
-    if before.kind != after.kind {
-        return (spread(before) > MAX_HIT_SPREAD).then(|| line(before, "now"));
-    }
-
-    let furthest = known()
-        .filter(|m| m.kind != after.kind)
-        .max_by(|a, b| spread(a).total_cmp(&spread(b)))?;
-    (spread(furthest) > MAX_HIT_SPREAD).then(|| line(furthest, "still"))
 }
 
 /// One threshold's credit (see `THRESHOLD_CREDIT`).
@@ -1937,38 +1843,6 @@ pub fn score_text(score: f64, impact: &Impact) -> String {
     text
 }
 
-/// The max hit change that stands in for EHP: when the lowest max hit falls
-/// by more than EHP moves, so defence counts the worse of the two, or when
-/// the change moves Runic Ward. PoB's EHP can miss what a build loses. It
-/// adds Runic Ward on top of life and energy shield and swings far more with
-/// it than the ward is worth, so an item that brings or takes some (a
-/// Runeforged base, a Ward rune) ranks mostly by ward in either direction;
-/// and a build whose EHP barely depends on energy shield shows EHP flat
-/// while an item takes a quarter of it. The ranking then counts the max hit,
-/// so EHP alone cannot hide such a loss or fake a gain. The same goes for a
-/// build whose hits survived come out whole (see `quantised_hits`): its EHP
-/// moves in steps of a whole hit, so a big gain and a small one tie.
-pub fn ehp_by_max_hit(impact: &Impact) -> Option<f64> {
-    let max_hit = impact.max_hit_percent?;
-    (impact.ward.is_some()
-        || quantised_hits(impact).is_some()
-        || (max_hit < 0.0 && max_hit < impact.ehp_percent))
-        .then_some(max_hit)
-}
-
-/// How close to a whole number PoB's hits survived must be, before and
-/// after, for its EHP to count as moving in whole-hit steps.
-const WHOLE_HITS: f64 = 0.01;
-
-/// The hits the build survives before a change, when PoB's simulation lands
-/// on whole hits both before and after it. PoB's EHP is the hits survived
-/// times the enemy's hit, so it then moves only in steps of one hit.
-pub fn quantised_hits(impact: &Impact) -> Option<f64> {
-    let hits = impact.hits.as_ref()?;
-    let whole = |value: f64| (value - value.round()).abs() <= WHOLE_HITS;
-    (hits.before >= 1.0 && whole(hits.before) && whole(hits.after)).then_some(hits.before)
-}
-
 /// The defence a ranking counts: the mean of EHP % and the average max hit
 /// change, or EHP % without max hits. PoB's EHP counts evasion, block and
 /// deflection, which max hits leave out, but adds Runic Ward on top of life
@@ -1984,132 +1858,12 @@ pub fn defence_percent(impact: &Impact) -> f64 {
 }
 
 /// What a candidate does that its numbers alone do not show: thresholds the
-/// build fails that it meets or moves toward, EHP ranked by the max hit (and
-/// then how the lowest type moved), and config conditions its value depends
-/// on. Each note is complete in itself; a ranked list's rows use
-/// `row_notes`.
+/// build fails that it meets or moves toward, and conditions its value
+/// depends on (config conditions, and active charms).
 pub fn impact_notes(impact: &Impact) -> Vec<String> {
-    notes(impact, false)
-}
-
-/// `impact_notes` for a row of a ranked list, whose header says once that
-/// defence counts the lowest max hit because the hits survived are whole
-/// (`whole_hits_line`): the row keeps only its own lowest max hit change for
-/// that, or how the lowest type moved.
-pub fn row_notes(impact: &Impact) -> Vec<String> {
-    notes(impact, true)
-}
-
-fn notes(impact: &Impact, listed: bool) -> Vec<String> {
     let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
-    let by_max_hit = ehp_by_max_hit(impact);
-    let types = |with_lowest| by_max_hit.and_then(|_| type_note(impact, with_lowest));
-
-    match by_max_hit {
-        Some(max_hit) if listed && impact.ward.is_none() && quantised_hits(impact).is_some() => {
-            if defence_moves(impact) {
-                notes.push(types(true).unwrap_or_else(|| format!("lowest max hit {max_hit:+.1}%")));
-            }
-        }
-        _ => {
-            let defence = defence_note(impact);
-            // A row reads as one line, and the defence note gives the
-            // lowest max hit already.
-            let types = types(!listed || defence.is_none());
-            notes.extend(defence);
-            notes.extend(types);
-        }
-    }
-
     notes.extend(impact.conditions.iter().cloned());
     notes
-}
-
-/// Whether a change moves EHP or any max hit, as shown to a tenth of a
-/// percent. A change that moves neither needs no word on how defence is
-/// counted.
-fn defence_moves(impact: &Impact) -> bool {
-    let moves = |percent: f64| percent.abs() >= 0.05;
-    moves(impact.ehp_percent)
-        || impact.max_hit_percent.is_some_and(moves)
-        || impact.max_hits.iter().filter_map(max_hit_change).any(moves)
-}
-
-/// "defence: the lowest max hit, as PoB's EHP moves in whole hits here (26
-/// hits, steps of 3.8%)", for the header of a ranked list with a row whose
-/// defence changes and counts the lowest max hit for that reason.
-pub fn whole_hits_line<'a>(impacts: impl IntoIterator<Item = &'a Impact>) -> Option<String> {
-    let hits = impacts.into_iter().find_map(|impact| {
-        (impact.max_hit_percent.is_some() && defence_moves(impact))
-            .then(|| quantised_hits(impact))
-            .flatten()
-    })?;
-    Some(format!(
-        "defence: the lowest max hit, as {}",
-        whole_hits(hits)
-    ))
-}
-
-/// `whole_hits_line` on a line of its own under a ranked list's header.
-pub fn print_whole_hits<'a>(impacts: impl IntoIterator<Item = &'a Impact>) {
-    if let Some(line) = whole_hits_line(impacts) {
-        println!("{}.", capitalise(&line));
-    }
-}
-
-/// "PoB's EHP moves in whole hits here (26 hits, steps of 3.8%)".
-fn whole_hits(hits: f64) -> String {
-    format!(
-        "PoB's EHP moves in whole hits here ({hits:.0} hits, steps of {:.1}%)",
-        100.0 / hits.round()
-    )
-}
-
-/// Why a ranking counts the lowest max hit rather than EHP, when it does.
-/// For whole hits, only when the change moves EHP or a max hit.
-pub fn defence_note(impact: &Impact) -> Option<String> {
-    defence_sentence(impact, "ranked by")
-}
-
-/// `defence_note`, with how the ranking counts the change said by `ranked`.
-fn defence_sentence(impact: &Impact, ranked: &str) -> Option<String> {
-    let max_hit = ehp_by_max_hit(impact)?;
-
-    match (&impact.ward, quantised_hits(impact)) {
-        (Some(ward), _) => Some(format!(
-            "Runic Ward {:.0} to {:.0}: {ranked} the lowest max hit ({max_hit:+.1}%) rather than EHP ({:+.1}%)",
-            ward.before, ward.after, impact.ehp_percent
-        )),
-        (None, Some(hits)) => defence_moves(impact).then(|| {
-            format!(
-                "{}: {ranked} the lowest max hit ({max_hit:+.1}%)",
-                whole_hits(hits)
-            )
-        }),
-        (None, None) => Some(format!(
-            "EHP {:+.1}% but the lowest max hit {max_hit:+.1}%: ranked by the max hit",
-            impact.ehp_percent
-        )),
-    }
-}
-
-/// `defence_note` for a change that moves Runic Ward, or whose hits survived
-/// are whole: what `whatif` says, as the rankings would count the change.
-/// `whatif` ranks nothing itself, so it says how searches rank.
-pub fn ward_note(impact: &Impact) -> Option<String> {
-    (impact.ward.is_some() || quantised_hits(impact).is_some())
-        .then(|| defence_sentence(impact, "searches rank by"))
-        .flatten()
-}
-
-/// What `whatif` notes about how the rankings would count a change: PoB's
-/// EHP swings with Runic Ward far more than the ward is worth, and moves in
-/// whole-hit steps where the hits survived are whole (`ward_note`); then how
-/// the lowest type moved, as a ranked row says it, so a big gain on one type
-/// that counts as a small one reads as such.
-pub fn whatif_notes(impact: &Impact) -> Vec<String> {
-    let types = ehp_by_max_hit(impact).and_then(|_| lowest_type_note(impact));
-    ward_note(impact).into_iter().chain(types).collect()
 }
 
 /// "meets --keep CritChance>=100 (92 to 100)", or for Spirit, "covers the
@@ -2237,7 +1991,6 @@ pub fn capitalise(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use poe2::pob::model::WardChange;
 
     #[test]
     fn groups_thousands() {
@@ -2340,8 +2093,6 @@ mod tests {
             average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: None,
             conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
@@ -2363,8 +2114,6 @@ mod tests {
             average_max_hit_percent,
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: None,
             conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
@@ -2429,8 +2178,6 @@ mod tests {
             average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: None,
             conditions: Vec::new(),
             problems: Vec::new(),
             thresholds,
@@ -2539,37 +2286,6 @@ mod tests {
     }
 
     #[test]
-    fn notes_the_ward_in_whatif_as_rankings_count_it() {
-        let impact = |max_hit_percent, ward: Option<(f64, f64)>| Impact {
-            points: 0,
-            dps_percent: 0.0,
-            ehp_percent: -38.5,
-            max_hit_percent,
-            max_hits: Vec::new(),
-            average_max_hit_percent: None,
-            life: 0.0,
-            energy_shield: 0.0,
-            ward: ward.map(|(before, after)| WardChange { before, after }),
-            hits: None,
-            conditions: Vec::new(),
-            problems: Vec::new(),
-            thresholds: Vec::new(),
-        };
-
-        let plain = impact(Some(3.4), Some((117.0, 67.0)));
-        assert_eq!(
-            ward_note(&plain).unwrap(),
-            "Runic Ward 117 to 67: searches rank by the lowest max hit (+3.4%) rather than EHP (-38.5%)"
-        );
-        assert_eq!(impact_notes(&plain), [defence_note(&plain).unwrap()]);
-
-        // Only for a change that moves the ward, and with a max hit.
-        assert!(ward_note(&impact(Some(-40.0), None)).is_none());
-        assert!(defence_note(&impact(Some(-40.0), None)).is_some());
-        assert!(ward_note(&impact(None, Some((117.0, 67.0)))).is_none());
-    }
-
-    #[test]
     fn lists_uniques_that_break_something_apart() {
         use poe2::pob::model::UniqueCandidate;
 
@@ -2583,8 +2299,6 @@ mod tests {
                 average_max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
-                ward: None,
-                hits: None,
                 conditions: Vec::new(),
                 problems: problems.iter().map(|p| p.to_string()).collect(),
                 thresholds: Vec::new(),
@@ -2714,8 +2428,6 @@ mod tests {
             average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: None,
             problems: Vec::new(),
             thresholds: Vec::new(),
             conditions: vec![
@@ -2727,10 +2439,7 @@ mod tests {
         assert_eq!(score(&impact, Rank::Dps), 5.0);
         assert_eq!(
             impact_notes(&impact),
-            [
-                "EHP +1.0% but the lowest max hit -4.0%: ranked by the max hit",
-                "counts only while the enemy is Ignited; the config assumes it is"
-            ]
+            ["counts only while the enemy is Ignited; the config assumes it is"]
         );
     }
 
@@ -2766,8 +2475,6 @@ mod tests {
             average_max_hit_percent: Some(-26.6),
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: None,
             conditions: Vec::new(),
             problems: Vec::new(),
             thresholds,
@@ -2805,32 +2512,6 @@ mod tests {
     }
 
     #[test]
-    fn marks_listings_ranked_without_their_charm_mods() {
-        let charm = ListingCharm {
-            lines: vec!["20% increased Damage while you have an active Charm".into()],
-            impact: Impact {
-                points: 1,
-                dps_percent: 10.84,
-                ehp_percent: 0.0,
-                max_hit_percent: None,
-                max_hits: Vec::new(),
-                average_max_hit_percent: None,
-                life: 0.0,
-                energy_shield: 0.0,
-                ward: None,
-                hits: None,
-                conditions: Vec::new(),
-                problems: Vec::new(),
-                thresholds: Vec::new(),
-            },
-        };
-        assert_eq!(
-            charm_listing_note(&charm),
-            "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%"
-        );
-    }
-
-    #[test]
     fn counts_each_rejected_listing_once() {
         let listing = |meets_requirements, problems: &[&str]| PricedListing {
             listing: poe2::pob::model::Listing {
@@ -2851,8 +2532,6 @@ mod tests {
                     average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
-                    ward: None,
-                    hits: None,
                     conditions: Vec::new(),
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
@@ -2905,8 +2584,6 @@ mod tests {
                     average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
-                    ward: None,
-                    hits: None,
                     conditions: Vec::new(),
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
@@ -3051,8 +2728,6 @@ mod tests {
                     average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: -2659.0,
-                    ward: None,
-                    hits: None,
                     conditions: Vec::new(),
                     problems: vec![format!(
                         "lowest max hit falls by more than 20%: {max_hit:.1}%"
@@ -3085,373 +2760,5 @@ mod tests {
                 "Keep what the Body Armour gives: --filter es=168 (half its 337 energy shield, which give 76% of the build's).",
             ]
         );
-    }
-
-    /// An impact ranked by the lowest max hit, as with whole hits, with each
-    /// type's max hit before and after.
-    fn max_hits_impact(max_hit_percent: f64, max_hits: &[(&str, f64, f64)]) -> Impact {
-        use poe2::pob::model::{HitsChange, MaxHitChange};
-
-        Impact {
-            points: 1,
-            dps_percent: 0.0,
-            ehp_percent: 3.8,
-            max_hit_percent: Some(max_hit_percent),
-            max_hits: max_hits
-                .iter()
-                .map(|&(kind, before, after)| MaxHitChange {
-                    kind: kind.into(),
-                    before,
-                    after,
-                })
-                .collect(),
-            average_max_hit_percent: None,
-            life: 0.0,
-            energy_shield: 0.0,
-            ward: None,
-            hits: Some(HitsChange {
-                before: 26.0,
-                after: 27.0,
-            }),
-            conditions: Vec::new(),
-            problems: Vec::new(),
-            thresholds: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn orders_tied_scores_by_the_average_max_hit() {
-        // Chaos is lowest at 7,224, physical next at 7,430. Chaos resistance
-        // lifts chaos past physical, and both rows score the physical cap.
-        let big = max_hits_impact(
-            2.85,
-            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
-        );
-        let small = max_hits_impact(
-            2.85,
-            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 7500.0)],
-        );
-        assert!(average_max_hit(&big).unwrap() > average_max_hit(&small).unwrap());
-
-        let mut rows = vec![("small", 2.9, &small), ("big", 2.86, &big)];
-        rank_by_score(&mut rows, |r| r.1, |r| r.2);
-        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
-        assert_eq!(names, ["big", "small"]);
-
-        // Scores further apart than a tie keep their order, whatever the
-        // average; scores stay as they were.
-        let mut rows = vec![("big", 2.8, &big), ("small", 2.9, &small)];
-        rank_by_score(&mut rows, |r| r.1, |r| r.2);
-        let order: Vec<(&str, f64)> = rows.iter().map(|r| (r.0, r.1)).collect();
-        assert_eq!(order, [("small", 2.9), ("big", 2.8)]);
-
-        // Without max hits, ties keep their order.
-        let none = Impact {
-            max_hits: Vec::new(),
-            ..max_hits_impact(2.85, &[])
-        };
-        assert_eq!(average_max_hit(&none), None);
-        let mut rows = vec![
-            ("first", 1.0, &none),
-            ("second", 1.0, &none),
-            ("big", 1.0, &big),
-        ];
-        rank_by_score(&mut rows, |r| r.1, |r| r.2);
-        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
-        assert_eq!(names, ["big", "first", "second"]);
-    }
-
-    #[test]
-    fn orders_scores_that_show_the_same_by_the_average_max_hit() {
-        // The live Amulet upgrades: the global defences mod moves every type
-        // a little, chaos resistance and the resistance pairs lift chaos past
-        // physical. All read 2.9, further apart than the old window.
-        let global = max_hits_impact(
-            2.94,
-            &[
-                ("Physical", 7430.0, 7749.0),
-                ("Fire", 9000.0, 9378.0),
-                ("Chaos", 7224.0, 7434.0),
-            ],
-        );
-        let chaos = max_hits_impact(
-            2.86,
-            &[
-                ("Physical", 7430.0, 7430.0),
-                ("Fire", 9000.0, 9000.0),
-                ("Chaos", 7224.0, 11140.0),
-            ],
-        );
-        let pair = max_hits_impact(
-            2.86,
-            &[
-                ("Physical", 7430.0, 7430.0),
-                ("Fire", 9000.0, 9000.0),
-                ("Chaos", 7224.0, 9059.0),
-            ],
-        );
-        let mut rows = vec![
-            ("global", 2.94, &global),
-            ("pair", 2.86, &pair),
-            ("chaos", 2.86, &chaos),
-        ];
-        rank_by_score(&mut rows, |r| r.1, |r| r.2);
-        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
-        assert_eq!(names, ["chaos", "pair", "global"]);
-
-        // Rows that read differently keep the score order, so the scores
-        // shown never go up down a list.
-        let mut rows = vec![("chaos", 2.86, &chaos), ("global", 2.96, &global)];
-        rank_by_score(&mut rows, |r| r.1, |r| r.2);
-        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
-        assert_eq!(names, ["global", "chaos"]);
-
-        // A score just below zero ties one just above: both read 0.0.
-        let mut rows = vec![("global", 0.04, &global), ("chaos", -0.04, &chaos)];
-        break_ties(&mut rows, |r| r.1, |r| r.2);
-        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
-        assert_eq!(names, ["chaos", "global"]);
-    }
-
-    #[test]
-    fn notes_when_the_lowest_max_hit_type_changes() {
-        // Chaos lifted past physical: the lowest is physical now.
-        let passed = max_hits_impact(
-            2.9,
-            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
-        );
-        assert_eq!(
-            lowest_type_note(&passed).unwrap(),
-            "chaos max hit +54.2%; the lowest is now physical (+2.9%)"
-        );
-        assert!(
-            impact_notes(&passed)
-                .contains(&"chaos max hit +54.2%; the lowest is now physical (+2.9%)".into())
-        );
-
-        // Another type moving much more than the lowest.
-        let fire = max_hits_impact(
-            1.0,
-            &[
-                ("Physical", 7430.0, 7430.0),
-                ("Fire", 9000.0, 11700.0),
-                ("Chaos", 7224.0, 7296.0),
-            ],
-        );
-        assert_eq!(
-            lowest_type_note(&fire).unwrap(),
-            "fire max hit +30.0%; the lowest is still chaos (+1.0%)"
-        );
-
-        // Every type moving alike, or no per-type max hits: no note.
-        let alike = max_hits_impact(
-            5.0,
-            &[("Physical", 7430.0, 7800.0), ("Chaos", 7224.0, 7585.0)],
-        );
-        assert_eq!(lowest_type_note(&alike), None);
-        assert_eq!(lowest_type_note(&max_hits_impact(5.0, &[])), None);
-
-        // Rankings that count EHP leave it out of the row's notes.
-        let by_ehp = Impact {
-            hits: None,
-            ..max_hits_impact(
-                2.9,
-                &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
-            )
-        };
-        assert!(impact_notes(&by_ehp).is_empty());
-    }
-
-    #[test]
-    fn names_another_type_only_when_it_moves_much_further_the_better_way() {
-        // Plague Curtain: chaos falls 8.7%, physical is now lowest at -10.1%
-        // of the old lowest. Chaos moved about as the lowest did.
-        let plague = max_hits_impact(
-            -10.1,
-            &[("Physical", 7430.0, 6494.0), ("Chaos", 7224.0, 6596.0)],
-        );
-        assert_eq!(lowest_type_note(&plague), None);
-        assert!(
-            row_notes(&plague)
-                .iter()
-                .all(|n| !n.contains("the lowest is"))
-        );
-
-        // Chaos falls little while the lowest falls far: named.
-        let held = max_hits_impact(
-            -15.0,
-            &[("Physical", 7430.0, 6140.0), ("Chaos", 7224.0, 7080.0)],
-        );
-        assert_eq!(
-            lowest_type_note(&held).unwrap(),
-            "chaos max hit -2.0%; the lowest is now physical (-15.0%)"
-        );
-
-        // Another type falling much further than the lowest: not named.
-        let fire = max_hits_impact(
-            1.0,
-            &[
-                ("Physical", 7430.0, 7430.0),
-                ("Fire", 9000.0, 7200.0),
-                ("Chaos", 7224.0, 7296.0),
-            ],
-        );
-        assert_eq!(lowest_type_note(&fire), None);
-    }
-
-    #[test]
-    fn gives_the_lowest_max_hit_once_in_a_row() {
-        use poe2::pob::model::WardChange;
-
-        // The boots: Runic Ward falls, chaos rises, physical is now lowest.
-        let boots = Impact {
-            ehp_percent: -34.6,
-            ward: Some(WardChange {
-                before: 117.0,
-                after: 67.0,
-            }),
-            hits: None,
-            ..max_hits_impact(
-                3.0,
-                &[("Physical", 7430.0, 7430.0), ("Chaos", 7214.0, 9313.0)],
-            )
-        };
-        assert_eq!(
-            row_notes(&boots).join("; "),
-            "Runic Ward 117 to 67: ranked by the lowest max hit (+3.0%) rather than EHP (-34.6%); \
-             chaos max hit +29.1%; the lowest is now physical"
-        );
-        // Standing alone, each note stays complete.
-        assert_eq!(
-            impact_notes(&boots)[1],
-            "chaos max hit +29.1%; the lowest is now physical (+3.0%)"
-        );
-    }
-
-    #[test]
-    fn whatif_says_how_the_lowest_type_moved() {
-        let step = "PoB's EHP moves in whole hits here (26 hits, steps of 3.8%)";
-        let chaos = max_hits_impact(
-            2.9,
-            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
-        );
-        assert_eq!(
-            whatif_notes(&chaos),
-            [
-                format!("{step}: searches rank by the lowest max hit (+2.9%)"),
-                "chaos max hit +54.2%; the lowest is now physical (+2.9%)".into(),
-            ]
-        );
-
-        // Counted by EHP, whatif notes neither.
-        let by_ehp = Impact {
-            hits: None,
-            ..max_hits_impact(
-                2.9,
-                &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
-            )
-        };
-        assert!(whatif_notes(&by_ehp).is_empty());
-    }
-
-    #[test]
-    fn notes_whole_hits_only_with_a_defence_change_and_once_per_list() {
-        use poe2::pob::model::UniqueCandidate;
-
-        let step = "PoB's EHP moves in whole hits here (26 hits, steps of 3.8%)";
-        // Pure DPS: neither EHP nor any max hit moves.
-        let dps = || Impact {
-            dps_percent: 4.0,
-            ehp_percent: 0.0,
-            ..max_hits_impact(
-                0.0,
-                &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 7224.0)],
-            )
-        };
-        assert_eq!(defence_note(&dps()), None);
-        assert_eq!(ward_note(&dps()), None);
-        assert!(impact_notes(&dps()).is_empty());
-        assert!(row_notes(&dps()).is_empty());
-        assert_eq!(whole_hits_line([&dps()]), None);
-
-        // A defence change: the full note alone, and in a list the header
-        // says it once while the row keeps its own max hit change.
-        let armour = || {
-            max_hits_impact(
-                1.5,
-                &[("Physical", 7430.0, 7600.0), ("Chaos", 7224.0, 7332.0)],
-            )
-        };
-        assert_eq!(
-            impact_notes(&armour()),
-            [format!("{step}: ranked by the lowest max hit (+1.5%)")]
-        );
-        assert_eq!(row_notes(&armour()), ["lowest max hit +1.5%"]);
-        assert_eq!(
-            whole_hits_line([&dps(), &armour()]).unwrap(),
-            format!("defence: the lowest max hit, as {step}")
-        );
-
-        // How the lowest type moved says the lowest max hit's change too.
-        let chaos = max_hits_impact(
-            2.9,
-            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
-        );
-        assert_eq!(
-            row_notes(&chaos),
-            ["chaos max hit +54.2%; the lowest is now physical (+2.9%)"]
-        );
-
-        let unique = |name: &str, impact: Impact| PricedUnique {
-            score: 1.0,
-            score_base: 1.0,
-            score_credit: 0.0,
-            upgrade: true,
-            divines: None,
-            listings: None,
-            equippable: true,
-            candidate: UniqueCandidate {
-                name: name.into(),
-                base: "Solar Amulet".into(),
-                level_required: 1,
-                meets_requirements: true,
-                impact,
-            },
-        };
-        let rates = Rates {
-            league: "Test".into(),
-            currencies: Vec::new(),
-        };
-        let lines = uniques_for_lines(
-            "Amulet",
-            "Test",
-            &[unique("Choir", dps()), unique("Plate", armour())],
-            &rates,
-            Rank::Balanced,
-        );
-        assert_eq!(
-            lines[0],
-            format!(
-                "Uniques for Amulet, ranked by {}, priced by poe.ninja in Test:\nDefence: the lowest max hit, as {step}.\n",
-                rank_name(Rank::Balanced)
-            )
-        );
-        assert!(lines[1].ends_with("Choir (Solar Amulet)"), "{}", lines[1]);
-        assert!(
-            lines[2].ends_with("Plate (Solar Amulet, lowest max hit +1.5%)"),
-            "{}",
-            lines[2]
-        );
-        assert_eq!(lines.concat().matches("whole hits").count(), 1);
-
-        // Only pure DPS rows: no header note.
-        let lines = uniques_for_lines(
-            "Amulet",
-            "Test",
-            &[unique("Choir", dps())],
-            &rates,
-            Rank::Dps,
-        );
-        assert!(!lines.concat().contains("whole hits"));
     }
 }

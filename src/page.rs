@@ -24,8 +24,8 @@ use serde_json::Value;
 use crate::Rank;
 use crate::report::{
     addition_lines, capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line,
-    left_out, listing_notes, pob_warnings, rank_by_score, rejections, row_notes, score, score_text,
-    spirit_shortfall_line, thousands, whole_hits_line,
+    impact_notes, left_out, listing_notes, pob_warnings, rank_by_score, rejections, score,
+    score_text, spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -198,7 +198,7 @@ pub fn gather(
     let sheet = pob.sheet()?;
     let mut tree = pob.tree_suggestions(TREE_DISTANCE)?;
     tree.retain(|s| score(&s.impact, by) > 0.0);
-    rank_by_score(&mut tree, |s| score(&s.impact, by), |s| &s.impact);
+    rank_by_score(&mut tree, |s| score(&s.impact, by));
     tree.truncate(TREE_SUGGESTIONS);
     // PoB estimates the level the allocated passives need; the levels
     // beyond it are points to spend.
@@ -314,22 +314,6 @@ fn top_moves(scan: Option<&Scan>, tree: &[TreeSuggestion], unspent: u32, by: Ran
 }
 
 impl Page {
-    fn move_impact(&self, candidate: &Move) -> &Impact {
-        match candidate.kind {
-            MoveKind::Buy { search, listing } => {
-                &self
-                    .scan
-                    .as_ref()
-                    .expect("buy moves come from a scan")
-                    .searches[search]
-                    .listings[listing]
-                    .listing
-                    .impact
-            }
-            MoveKind::Allocate(index) => &self.tree[index].impact,
-        }
-    }
-
     pub fn render(&self) -> String {
         let mut html = String::with_capacity(64 * 1024);
         let class = self.info.ascendancy.as_deref().unwrap_or(&self.info.class);
@@ -423,7 +407,6 @@ impl Page {
                 "<p>Ranked by gain per cost ({}), as Path of Building calculates each one on its own. Passives for unspent points cost nothing and come first.</p>",
                 rank_phrase(self.by)
             );
-            whole_hits_note(html, self.moves.iter().map(|m| self.move_impact(m)));
         }
 
         for candidate in &self.moves {
@@ -621,14 +604,6 @@ impl Page {
             "<p>PoB weighted a trade search for each slot{within} in {}{fetched}, and calculated the best matches. Each row is the best value at its price: nothing cheaper is as good, or within half a point of it. Listings sell, so check them before you buy.</p>",
             esc(&scan.league)
         );
-        whole_hits_note(
-            html,
-            scan.searches
-                .iter()
-                .flat_map(|s| &s.listings)
-                .filter(|l| l.best_value)
-                .map(|l| &l.listing.impact),
-        );
         let top = |s: &ScanSlot| {
             s.listings
                 .iter()
@@ -749,7 +724,6 @@ impl Page {
             "<p>{unspent}{required} The best passives within {TREE_DISTANCE} points, paths included, ranked per point by {}:</p>",
             rank_name(self.by)
         );
-        whole_hits_note(html, self.tree.iter().map(|s| &s.impact));
 
         if self.tree.is_empty() {
             html.push_str("<p>No passive within reach improves the build.</p>\n");
@@ -761,7 +735,7 @@ impl Page {
                 let stats: Vec<String> = suggestion.stats.iter().map(|s| esc(s)).collect();
                 // What terminal `tree` notes under each passive, such as the
                 // config conditions its value depends on.
-                let notes: String = row_notes(impact)
+                let notes: String = impact_notes(impact)
                     .iter()
                     .map(|n| format!("<br><span class=\"note\">{}</span>", esc(n)))
                     .collect();
@@ -941,14 +915,6 @@ fn allocate_card(
     );
 }
 
-/// The whole-hit note a list states once under its header, as the terminal
-/// does (`whole_hits_line`).
-fn whole_hits_note<'a>(html: &mut String, impacts: impl IntoIterator<Item = &'a Impact>) {
-    if let Some(line) = whole_hits_line(impacts) {
-        let _ = writeln!(html, "<p class=\"note\">{}.</p>", esc(&capitalise(&line)));
-    }
-}
-
 fn gain_line(html: &mut String, impact: &Impact) {
     let mut parts = vec![
         format!("{} DPS", percent(impact.dps_percent)),
@@ -967,7 +933,7 @@ fn gain_line(html: &mut String, impact: &Impact) {
 
     // Lowercase, as under the rows of the plan and the tree: a note
     // continues the gain line rather than starting a sentence of its own.
-    for note in row_notes(impact) {
+    for note in impact_notes(impact) {
         let _ = writeln!(html, "<p class=\"note\">{}</p>", esc(&note));
     }
 }
@@ -1532,8 +1498,6 @@ mod tests {
                     average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
-                    ward: None,
-                    hits: None,
                     conditions: Vec::new(),
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
@@ -1609,34 +1573,18 @@ mod tests {
     /// A top move's notes read as the plan's rows do, lowercase.
     #[test]
     fn writes_a_top_moves_notes_as_the_rows_do() {
-        use poe2::pob::model::{HitsChange, MaxHitChange};
-
         let impact = Impact {
             points: 1,
             dps_percent: 0.0,
             ehp_percent: 3.8,
             max_hit_percent: Some(3.0),
-            max_hits: vec![
-                MaxHitChange {
-                    kind: "Physical".into(),
-                    before: 7430.0,
-                    after: 7430.0,
-                },
-                MaxHitChange {
-                    kind: "Chaos".into(),
-                    before: 7214.0,
-                    after: 9313.0,
-                },
-            ],
-            average_max_hit_percent: None,
+            max_hits: Vec::new(),
+            average_max_hit_percent: Some(14.5),
             life: 0.0,
             energy_shield: 0.0,
-            ward: None,
-            hits: Some(HitsChange {
-                before: 26.0,
-                after: 27.0,
-            }),
-            conditions: Vec::new(),
+            conditions: vec![
+                "counts only while the enemy is Ignited; the config assumes it is".into(),
+            ],
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -1644,7 +1592,7 @@ mod tests {
         gain_line(&mut html, &impact);
         assert!(
             html.contains(
-                "<p class=\"note\">chaos max hit +29.1%; the lowest is now physical (+3.0%)</p>"
+                "<p class=\"note\">counts only while the enemy is Ignited; the config assumes it is</p>"
             ),
             "{html}"
         );

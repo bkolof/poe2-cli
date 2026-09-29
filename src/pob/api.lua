@@ -490,13 +490,6 @@ local function impact(baseOutput, output, points, warnings)
 		end
 	end
 
-	-- PoB's EHP swings far more with Runic Ward than the ward is worth, so
-	-- rankings count the max hit instead when the ward moves.
-	local oldWard, newWard = baseOutput.Ward or 0, output.Ward or 0
-	-- PoB's EHP is the hits survived times the enemy's hit, so where the
-	-- hits come out whole it moves only in whole-hit steps.
-	local oldHits, newHits = baseOutput.TotalNumberOfHits, output.TotalNumberOfHits
-
 	return {
 		points = points,
 		dpsPercent = percent("CombinedDPS"),
@@ -506,8 +499,6 @@ local function impact(baseOutput, output, points, warnings)
 		averageMaxHitPercent = changes > 0 and change / changes or nil,
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
-		ward = oldWard ~= newWard and { before = oldWard, after = newWard } or nil,
-		hits = finite(oldHits) and finite(newHits) and { before = oldHits, after = newHits } or nil,
 		problems = problems(baseOutput, output, warnings),
 		thresholds = thresholdMoves(baseOutput, output),
 	}

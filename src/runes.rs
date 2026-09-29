@@ -10,8 +10,7 @@ use serde::Serialize;
 
 use crate::Rank;
 use crate::report::{
-    impact_columns, impact_notes, print_whole_hits, rank_by_score, rank_name, row_notes, score,
-    score_credit, score_text,
+    impact_columns, impact_notes, rank_by_score, rank_name, score, score_credit, score_text,
 };
 
 /// The exchange overviews that price augments, by PoB's augment type.
@@ -114,7 +113,7 @@ pub fn rank(
                         choice,
                     })
                     .collect();
-                rank_by_score(&mut choices, |c| c.score, |c| &c.choice.impact);
+                rank_by_score(&mut choices, |c| c.score);
                 choices.truncate(limit);
                 choices
             };
@@ -150,12 +149,6 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
     println!(
         "Augments ranked by {}, priced on poe.ninja's Currency Exchange in {league}.",
         rank_name(by)
-    );
-    print_whole_hits(
-        slots
-            .iter()
-            .flat_map(|s| s.singles.iter().chain(&s.sets))
-            .map(|c| &c.choice.impact),
     );
 
     for priced in slots {
@@ -267,7 +260,7 @@ fn choice_line(choice: &PricedChoice, names: &str, note: &str, rates: &Rates) ->
     };
     let mut note = note.to_string();
 
-    for problem in impact.problems.iter().chain(&row_notes(impact)) {
+    for problem in impact.problems.iter().chain(&impact_notes(impact)) {
         note.push_str(&format!(", {problem}"));
     }
 
@@ -281,7 +274,7 @@ fn choice_line(choice: &PricedChoice, names: &str, note: &str, rates: &Rates) ->
 
 #[cfg(test)]
 mod tests {
-    use poe2::pob::model::{Impact, RuneSkips, ThresholdMove, WardChange};
+    use poe2::pob::model::{Impact, RuneSkips, ThresholdMove};
 
     use super::*;
 
@@ -299,8 +292,6 @@ mod tests {
                 average_max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
-                ward: None,
-                hits: None,
                 conditions: Vec::new(),
                 problems: Vec::new(),
                 thresholds: Vec::new(),
@@ -345,11 +336,6 @@ mod tests {
                 average_max_hit_percent: Some(-3.98),
                 life: 0.0,
                 energy_shield: -208.0,
-                ward: Some(WardChange {
-                    before: 117.0,
-                    after: 67.0,
-                }),
-                hits: None,
                 conditions: Vec::new(),
                 problems: Vec::new(),
                 thresholds: vec![ThresholdMove {
@@ -376,15 +362,14 @@ mod tests {
             "{line}"
         );
         assert!(line.ends_with(
-            "Rune of the Blossom, covers 14% of the Spirit shortfall (-20 to -7 unreserved), \
-             Runic Ward 117 to 67: ranked by the lowest max hit (-2.0%) rather than EHP (-0.0%)"
+            "Rune of the Blossom, covers 14% of the Spirit shortfall (-20 to -7 unreserved)"
         ));
 
         let json = serde_json::to_value(&priced).unwrap();
         assert!((json["score"].as_f64().unwrap() - 4.9).abs() < 1e-9);
         assert!((json["scoreBase"].as_f64().unwrap() + 2.0).abs() < 1e-9);
         assert!((json["scoreCredit"].as_f64().unwrap() - 6.9).abs() < 1e-9);
-        assert_eq!(json["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(json["notes"].as_array().unwrap().len(), 1);
         assert_eq!(json["runes"][0], "Rune of the Blossom");
         assert_eq!(json["divines"], 0.61);
     }

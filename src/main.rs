@@ -761,11 +761,7 @@ fn main() -> Result<()> {
             let (pob, loaded) = open(&build, &calc)?;
             let mut suggestions = pob.tree_suggestions(distance)?;
             suggestions.retain(|s| report::score(&s.impact, by) > 0.0);
-            report::rank_by_score(
-                &mut suggestions,
-                |s| report::score(&s.impact, by),
-                |s| &s.impact,
-            );
+            report::rank_by_score(&mut suggestions, |s| report::score(&s.impact, by));
             suggestions.truncate(limit);
 
             if json {
@@ -786,11 +782,7 @@ fn main() -> Result<()> {
             upgrades
                 .upgrades
                 .retain(|u| report::score(&u.impact, by) > 0.0);
-            report::rank_by_score(
-                &mut upgrades.upgrades,
-                |u| report::score(&u.impact, by),
-                |u| &u.impact,
-            );
+            report::rank_by_score(&mut upgrades.upgrades, |u| report::score(&u.impact, by));
             upgrades.upgrades.truncate(limit);
 
             if json {
