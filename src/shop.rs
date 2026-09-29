@@ -296,6 +296,7 @@ mod tests {
                 energy_shield: 0.0,
                 ward: None,
                 hits: None,
+                conditions: Vec::new(),
                 problems: Vec::new(),
                 thresholds: Vec::new(),
             },

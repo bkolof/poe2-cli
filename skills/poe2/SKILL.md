@@ -146,6 +146,17 @@ runes, craft, trade search and scan, report, export, ...).
   number. An unknown name lists similar options. `sheet` shows the config the
   build already sets; the rest is PoB's defaults (poe.ninja's for poe.ninja
   builds).
+- PoB counts a mod that needs a condition (an Ignited or Chilled enemy,
+  "Have you Crit Recently") at full value whenever the config sets that
+  condition, and imported configs often set several (the enemy Bleeding,
+  Ignited and Chilled at once). So `tree`, `upgrades`, trade
+  listings and `whatif` mark candidates whose value depends on a condition
+  the config sets, from PoB's reading of their mods: "counts only while the
+  enemy is Ignited; the config assumes it is" (`conditions` in `--json`;
+  `whatif`'s note starts "part of the change"). Rankings stay as PoB
+  calculates them. A lightning build ranking "against Ignited Enemies"
+  passives high usually does not ignite: ask, and turn the condition off with
+  `--config "Is the enemy Ignited=false"` when it does not hold.
 - Ask the user about the unset options the header names. Trinity's damage
   bonus does nothing until "Total Resonance Count" is set: ask their usual
   count (up to 300) and pass `--config "Total Resonance Count=N"`, or Trinity

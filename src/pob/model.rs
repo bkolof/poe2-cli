@@ -611,6 +611,11 @@ pub struct Impact {
     /// reservations) that the change meets or moves toward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<ThresholdMove>,
+    /// Notes for the candidate's mods that count only on a condition the
+    /// build's config sets ("counts only while the enemy is Ignited; the
+    /// config assumes it is"): PoB counts them as always on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<String>,
 }
 
 /// PoB's Runic Ward total before and after a change.

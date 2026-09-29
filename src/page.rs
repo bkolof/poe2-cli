@@ -1479,6 +1479,7 @@ mod tests {
                     energy_shield: 0.0,
                     ward: None,
                     hits: None,
+                    conditions: Vec::new(),
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },

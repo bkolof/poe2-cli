@@ -2620,3 +2620,81 @@ fn says_when_the_upgraded_item_cannot_be_changed() {
     let craft = pob.craft("Amulet", "Spirit").unwrap();
     assert_eq!(craft.locked.as_deref(), Some("sanctified"));
 }
+
+#[test]
+fn notes_config_conditions_a_candidate_depends_on() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    let chilled = "counts only while the enemy is Chilled; the config assumes it is";
+    let crit =
+        "counts only with \"Have you Crit Recently\" on in PoB's config; the config assumes it is";
+
+    // The fixture's config assumes the enemy is Chilled and Ignited, and that
+    // the character has crit recently: passives and mods that count only
+    // then say so, and the others do not.
+    let tree = pob.tree_suggestions(8).unwrap();
+    let chakra = tree
+        .iter()
+        .find(|s| s.name == "Chakra of Elements")
+        .unwrap();
+    assert_eq!(chakra.impact.conditions, [chilled]);
+    assert!(tree.iter().any(|s| s.impact.conditions.is_empty()));
+
+    let upgrades = pob.slot_upgrades("Gloves").unwrap();
+    let surge = upgrades
+        .upgrades
+        .iter()
+        .find(|u| u.text.contains("Arcane Surge"))
+        .unwrap();
+    assert_eq!(surge.impact.conditions, [crit]);
+
+    let body = r#"{"result": [{
+        "id": "ring",
+        "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
+        "item": {
+            "rarity": "Rare", "name": "Frost Loop", "typeLine": "Topaz Ring", "baseType": "Topaz Ring",
+            "ilvl": 81,
+            "explicitMods": [
+                {"description": "30% increased Damage with Hits against Chilled Enemies"},
+                {"description": "+40% to Lightning Resistance"}
+            ]
+        }
+    }]}"#;
+    let ring = pob
+        .evaluate_listings("Ring 2", &[body.into()])
+        .unwrap()
+        .remove(0);
+    assert_eq!(ring.impact.conditions, [chilled]);
+
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            mods: vec![SlotMod {
+                slot: "Gloves".into(),
+                add: Some("30% increased Damage with Hits against Chilled Enemies".into()),
+                remove: None,
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        whatif.notes,
+        [format!("part of the change {chilled}")],
+        "{:?}",
+        whatif.notes
+    );
+
+    // With the condition off in the config, nothing to note; PoB's numbers
+    // stay what it calculates.
+    pob.set_config(&["conditionEnemyChilled=false".parse().unwrap()])
+        .unwrap();
+    let ring = pob
+        .evaluate_listings("Ring 2", &[body.into()])
+        .unwrap()
+        .remove(0);
+    assert!(ring.impact.conditions.is_empty());
+    let tree = pob.tree_suggestions(8).unwrap();
+    let chakra = tree.iter().find(|s| s.name == "Chakra of Elements");
+    assert!(chakra.is_none_or(|s| s.impact.conditions.is_empty()));
+}

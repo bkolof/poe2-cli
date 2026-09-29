@@ -791,6 +791,102 @@ local function charmNote(what)
 		what, table.concat(uses, "; "))
 end
 
+-- The conditions the build's config sets, for the player and the enemy, with
+-- the option that sets each. PoB's check options add "Condition:X" flags to
+-- the player's or the enemy's mod list, and some imply others (an Ignited
+-- enemy is Burning).
+local function configConditions()
+	local found = { player = {}, enemy = {} }
+	local input = build.configTab.input
+
+	for _, option in ipairs(configOptions) do
+		if option.type == "check" and option.apply and input[option.var] then
+			local lists = { player = new("ModList"):ModList(), enemy = new("ModList"):ModList() }
+
+			if pcall(option.apply, true, lists.player, lists.enemy, build) then
+				for actor, list in pairs(lists) do
+					local set = false
+
+					for _, mod in ipairs(list) do
+						local condition = mod.type == "FLAG" and mod.name:match("^Condition:(.+)$")
+
+						if condition then
+							found[actor][condition] = found[actor][condition] or option
+							set = true
+						end
+					end
+
+					for _, implied in ipairs(set and (option.implyCondList or { option.implyCond }) or {}) do
+						found[actor][implied] = found[actor][implied] or option
+					end
+				end
+			end
+		end
+	end
+
+	return found
+end
+
+-- "counts only while the enemy is Ignited; the config assumes it is", or for
+-- the player's own conditions, the config option by its label.
+local function conditionNote(option)
+	local label = stripColors(option.label):gsub("[:?]%s*$", "")
+	local enemy = label:match("^Is the enemy (.+)$")
+
+	if enemy then
+		return string.format("counts only while the enemy is %s; the config assumes it is", enemy)
+	end
+
+	return string.format("counts only with \"%s\" on in PoB's config; the config assumes it is", label)
+end
+
+-- Notes for the mods among the lists whose value depends on a condition the
+-- build's config sets, one per config option. PoB counts such a mod as always
+-- on, so a candidate can rank on a condition the build rarely meets.
+local function assumedConditions(modLists, conditions)
+	conditions = conditions or configConditions()
+	local notes, seen = {}, {}
+
+	for _, list in ipairs(modLists) do
+		for _, mod in ipairs(list or {}) do
+			for _, tag in ipairs(mod) do
+				local actor = (tag.type == "Condition" and "player")
+					or (tag.type == "ActorCondition" and tag.actor == "enemy" and "enemy")
+
+				for _, var in ipairs(actor and not tag.neg and (tag.varList or { tag.var }) or {}) do
+					local option = conditions[actor][var]
+
+					if option and not seen[option] then
+						seen[option] = true
+						table.insert(notes, conditionNote(option))
+					end
+				end
+			end
+		end
+	end
+
+	return #notes > 0 and notes or nil
+end
+
+-- `assumedConditions` for a what-if, added to its notes: what of the change
+-- counts only on a condition the config assumes.
+local function noteAssumedConditions(notes, modLists)
+	for _, note in ipairs(assumedConditions(modLists) or {}) do
+		table.insert(notes, "part of the change " .. note)
+	end
+end
+
+-- The mods of passives, for `assumedConditions`.
+local function nodeMods(nodes)
+	local lists = {}
+
+	for node in pairs(nodes or {}) do
+		table.insert(lists, node.modList)
+	end
+
+	return lists
+end
+
 -- The enemy PoB calculates against. Its config defaults to a Guardian or
 -- Pinnacle Boss, which most builds never change: DPS against a boss's
 -- resistances and damage taken, and max hits against its damage.
@@ -1307,6 +1403,7 @@ local function whatIfTogether(request, override)
 	local baseWarnings = itemWarningLines()
 	local actions, notes, supports = {}, {}, {}
 	local charmed = nodesNeedActiveCharm(override.addNodes)
+	local modLists = nodeMods(override.addNodes)
 
 	local measured = withChanges(function()
 		local itemsTab = build.itemsTab
@@ -1326,6 +1423,7 @@ local function whatIfTogether(request, override)
 			end
 
 			charmed = charmed or anyNeedsActiveCharm(itemMods(item))
+			table.insert(modLists, itemMods(item))
 			equip(name, item)
 			table.insert(actions, string.format("equipping %s in %s%s", item.name, name,
 				current and (", replacing " .. current.name) or ""))
@@ -1337,6 +1435,11 @@ local function whatIfTogether(request, override)
 
 		for _, change in ipairs(request.mods or {}) do
 			charmed = charmed or (change.add and anyNeedsActiveCharm(modLib.parseMod(change.add)))
+
+			if change.add then
+				table.insert(modLists, (modLib.parseMod(change.add)))
+			end
+
 			table.insert(actions, changeMod(change))
 		end
 
@@ -1378,6 +1481,8 @@ local function whatIfTogether(request, override)
 	if charmNoted then
 		table.insert(notes, charmNoted)
 	end
+
+	noteAssumedConditions(notes, modLists)
 
 	return {
 		actions = actions,
@@ -1460,8 +1565,10 @@ function poe2.whatIf(request)
 	if not request.item then
 		local output = calcFunc(override)
 		local note = nodesNeedActiveCharm(override.addNodes) and charmNote("the passives'")
+		local notes = { note or nil }
+		noteAssumedConditions(notes, nodeMods(override.addNodes))
 
-		return { points = points, passives = passives, notes = note and { note } or nil, results = { {
+		return { points = points, passives = passives, notes = #notes > 0 and notes or nil, results = { {
 			changes = compare(baseOutput, output),
 			problems = problems(baseOutput, output),
 			thresholds = thresholdMoves(baseOutput, output),
@@ -1569,12 +1676,16 @@ function poe2.whatIf(request)
 	table.sort(results, function(a, b) return a.slot < b.slot end)
 	local charmed = anyNeedsActiveCharm(itemMods(item)) or nodesNeedActiveCharm(override.addNodes)
 	local note = charmed and charmNote("the item's")
+	local notes = { note or nil }
+	local modLists = nodeMods(override.addNodes)
+	table.insert(modLists, itemMods(item))
+	noteAssumedConditions(notes, modLists)
 
 	return {
 		item = item.name,
 		points = points,
 		passives = passives,
-		notes = note and { note } or nil,
+		notes = #notes > 0 and notes or nil,
 		results = results,
 	}
 end
@@ -1584,6 +1695,7 @@ end
 function poe2.treeSuggestions(maxDistance)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local granted = build.calcsTab.mainEnv.grantedPassives
+	local conditions = configConditions()
 	local suggestions = {}
 
 	for nodeId, node in pairs(build.spec.nodes) do
@@ -1601,6 +1713,7 @@ function poe2.treeSuggestions(maxDistance)
 			result.name = node.dn
 			result.kind = node.type
 			result.stats = node.sd
+			result.conditions = assumedConditions(nodeMods(path), conditions)
 			table.insert(suggestions, result)
 		end
 	end
@@ -1780,11 +1893,12 @@ function poe2.slotUpgrades(slotName)
 
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local raw = item:BuildRaw()
+	local conditions = configConditions()
 	local upgrades = {}
 
 	for _, tier in pairs(best) do
 		local testItem = new("Item"):Item(raw)
-		local lines = {}
+		local lines, mods = {}, {}
 		-- PoB's crafting lists call a mod without a type, such as an essence's
 		-- own, a suffix.
 		local affix = tier.mod.type or "Suffix"
@@ -1792,6 +1906,7 @@ function poe2.slotUpgrades(slotName)
 		for _, line in ipairs(tier.mod) do
 			local rolled = itemLib.applyRange(line, 0.5)
 			table.insert(lines, rolled)
+			table.insert(mods, (modLib.parseMod(rolled)))
 			table.insert(testItem.explicitModLines, { line = rolled, custom = true })
 		end
 
@@ -1802,6 +1917,7 @@ function poe2.slotUpgrades(slotName)
 		result.level = tier.level or 1
 		result.source = tier.source
 		result.fits = use.free[affix] > 0
+		result.conditions = assumedConditions(mods, conditions)
 		table.insert(upgrades, result)
 	end
 
@@ -4108,6 +4224,7 @@ function poe2.evaluateListings(slotName, bodies)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 	local charms = #activeCharms() > 0
+	local conditions = configConditions()
 	local results = {}
 
 	for _, listing in ipairs(listings) do
@@ -4138,6 +4255,7 @@ function poe2.evaluateListings(slotName, bodies)
 			result.whisper = listing.whisper
 			result.itemText = listing.item_string
 			result.meetsRequirements = meetsRequirements(output, name)
+			result.conditions = assumedConditions({ itemMods(item) }, conditions)
 			table.insert(results, result)
 		end
 	end

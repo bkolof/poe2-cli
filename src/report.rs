@@ -1864,10 +1864,12 @@ pub fn defence_percent(impact: &Impact) -> f64 {
 }
 
 /// What a candidate does that its numbers alone do not show: thresholds the
-/// build fails that it meets or moves toward, and EHP ranked by the max hit.
+/// build fails that it meets or moves toward, EHP ranked by the max hit, and
+/// config conditions its value depends on.
 pub fn impact_notes(impact: &Impact) -> Vec<String> {
     let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
     notes.extend(defence_note(impact));
+    notes.extend(impact.conditions.iter().cloned());
     notes
 }
 
@@ -2124,6 +2126,7 @@ mod tests {
             energy_shield: 0.0,
             ward: None,
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2176,6 +2179,7 @@ mod tests {
             energy_shield: 0.0,
             ward: None,
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds,
         };
@@ -2293,6 +2297,7 @@ mod tests {
             energy_shield: 0.0,
             ward: None,
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2326,6 +2331,7 @@ mod tests {
             energy_shield: 0.0,
             ward: None,
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2369,6 +2375,7 @@ mod tests {
             energy_shield: 0.0,
             ward: ward.map(|(before, after)| WardChange { before, after }),
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2422,6 +2429,7 @@ mod tests {
             energy_shield: 0.0,
             ward: ward.map(|(before, after)| WardChange { before, after }),
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2452,6 +2460,7 @@ mod tests {
             energy_shield: 0.0,
             ward: None,
             hits: hits.map(|(before, after)| HitsChange { before, after }),
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2531,6 +2540,7 @@ mod tests {
                 energy_shield: 0.0,
                 ward: None,
                 hits: None,
+                conditions: Vec::new(),
                 problems: problems.iter().map(|p| p.to_string()).collect(),
                 thresholds: Vec::new(),
             };
@@ -2649,6 +2659,35 @@ mod tests {
     }
 
     #[test]
+    fn notes_the_config_conditions_a_candidate_depends_on() {
+        let impact = Impact {
+            points: 1,
+            dps_percent: 5.0,
+            ehp_percent: 1.0,
+            max_hit_percent: Some(-4.0),
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: None,
+            hits: None,
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+            conditions: vec![
+                "counts only while the enemy is Ignited; the config assumes it is".into(),
+            ],
+        };
+
+        // Rankings stay as PoB calculates; the row says what they assume.
+        assert_eq!(score(&impact, Rank::Dps), 5.0);
+        assert_eq!(
+            impact_notes(&impact),
+            [
+                "EHP +1.0% but the lowest max hit -4.0%: ranked by the max hit",
+                "counts only while the enemy is Ignited; the config assumes it is"
+            ]
+        );
+    }
+
+    #[test]
     fn shows_threshold_credit_apart_from_the_score() {
         let threshold = |keep: &str, progress, fixed| ThresholdMove {
             keep: keep.into(),
@@ -2667,6 +2706,7 @@ mod tests {
             energy_shield: 0.0,
             ward: None,
             hits: None,
+            conditions: Vec::new(),
             problems: Vec::new(),
             thresholds,
         };
@@ -2715,6 +2755,7 @@ mod tests {
                 energy_shield: 0.0,
                 ward: None,
                 hits: None,
+                conditions: Vec::new(),
                 problems: Vec::new(),
                 thresholds: Vec::new(),
             },
@@ -2746,6 +2787,7 @@ mod tests {
                     energy_shield: 0.0,
                     ward: None,
                     hits: None,
+                    conditions: Vec::new(),
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
@@ -2797,6 +2839,7 @@ mod tests {
                     energy_shield: 0.0,
                     ward: None,
                     hits: None,
+                    conditions: Vec::new(),
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
@@ -2910,6 +2953,7 @@ mod tests {
                     energy_shield: -2659.0,
                     ward: None,
                     hits: None,
+                    conditions: Vec::new(),
                     problems: vec![format!(
                         "lowest max hit falls by more than 20%: {max_hit:.1}%"
                     )],
