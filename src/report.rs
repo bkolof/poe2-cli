@@ -963,7 +963,7 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
 /// Why fewer listings are ranked than were fetched: those PoB could not
 /// read, and those the budget left out after calculating them, at poe.ninja's
 /// rates, which differ from the ones the site's price filter uses.
-fn left_out(fetched: usize, calculated: usize, ranked: usize) -> String {
+pub fn left_out(fetched: usize, calculated: usize, ranked: usize) -> String {
     let mut reasons = Vec::new();
 
     if calculated < fetched {
@@ -985,71 +985,64 @@ fn left_out(fetched: usize, calculated: usize, ranked: usize) -> String {
 }
 
 /// Why the listings that are not best value were rejected, each counted
-/// once: those the build cannot wear, then those that break something it
-/// depends on, by problem. For problems that come from losing what the
-/// slot's item gives (`needs`), the requirement that keeps it.
-fn rejected(listings: &[PricedListing], needs: &[SlotNeed], slot: &str) -> Vec<String> {
-    let mut lines = Vec::new();
+/// once, as the terminal and the page show it.
+pub struct Rejected {
+    /// Listings the build cannot wear.
+    pub unwearable: usize,
+    /// Listings the build can wear that break something it depends on.
+    pub broken: usize,
+    /// Each kind of problem, with how many listings have it.
+    pub problems: Vec<(String, usize)>,
+    /// For problems that come from losing what the slot's item gives
+    /// (`needs`), the requirements that keep it.
+    pub keeps: Vec<String>,
+}
+
+/// `Rejected` for a search's listings, with what the build needs from the
+/// slot's item.
+pub fn rejections(listings: &[PricedListing], needs: &[SlotNeed]) -> Rejected {
     let unwearable = listings
         .iter()
         .filter(|l| !l.listing.meets_requirements)
         .count();
-
-    if unwearable > 0 {
-        lines.push(format!(
-            "\n{unwearable} more would need higher attributes than the build has."
-        ));
-    }
-
     // Unwearable listings break their own requirements too; they are counted
     // above.
     let broken: Vec<&PricedListing> = listings
         .iter()
         .filter(|l| l.listing.meets_requirements && !l.listing.impact.problems.is_empty())
         .collect();
-
-    if !broken.is_empty() {
-        lines.push(format!(
-            "{} more would break something the build depends on:",
-            broken.len()
-        ));
-        // The same problem with different numbers counts once: the numbers
-        // follow ", the build would have" or the last ": " (PoB's own item
-        // warnings excepted, which name what they are about there).
-        let kind = |problem: &str| -> String {
-            if problem.contains("Spirit than the build has") {
-                "too little Spirit for the build's reservations".into()
-            } else if let Some((kind, _)) = problem.split_once(", the build would have") {
-                kind.into()
-            } else if let Some((kind, _)) = problem
-                .rsplit_once(": ")
-                .filter(|_| !problem.starts_with("You "))
-            {
-                kind.into()
-            } else {
-                problem.into()
-            }
-        };
-        let mut problems: Vec<(String, usize)> = Vec::new();
-
-        for problem in broken.iter().flat_map(|l| &l.listing.impact.problems) {
-            let kind = kind(problem);
-
-            match problems.iter_mut().find(|(k, _)| *k == kind) {
-                Some((_, count)) => *count += 1,
-                None => problems.push((kind, 1)),
-            }
+    // The same problem with different numbers counts once: the numbers
+    // follow ", the build would have" or the last ": " (PoB's own item
+    // warnings excepted, which name what they are about there).
+    let kind = |problem: &str| -> String {
+        if problem.contains("Spirit than the build has") {
+            "too little Spirit for the build's reservations".into()
+        } else if let Some((kind, _)) = problem.split_once(", the build would have") {
+            kind.into()
+        } else if let Some((kind, _)) = problem
+            .rsplit_once(": ")
+            .filter(|_| !problem.starts_with("You "))
+        {
+            kind.into()
+        } else {
+            problem.into()
         }
+    };
+    let mut problems: Vec<(String, usize)> = Vec::new();
 
-        for (problem, count) in &problems {
-            lines.push(format!("  {problem} ({count})"));
+    for problem in broken.iter().flat_map(|l| &l.listing.impact.problems) {
+        let kind = kind(problem);
+
+        match problems.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, count)) => *count += 1,
+            None => problems.push((kind, 1)),
         }
     }
 
-    let problems = || listings.iter().flat_map(|l| &l.listing.impact.problems);
-    let keeps: Vec<String> = needs
+    let all = || listings.iter().flat_map(|l| &l.listing.impact.problems);
+    let keeps = needs
         .iter()
-        .filter(|n| problems().any(|p| p.contains(&n.problem)))
+        .filter(|n| all().any(|p| p.contains(&n.problem)))
         .map(|n| {
             let flag = if n.filter {
                 format!("--filter {}={}", n.stat, n.value)
@@ -1060,8 +1053,44 @@ fn rejected(listings: &[PricedListing], needs: &[SlotNeed], slot: &str) -> Vec<S
         })
         .collect();
 
-    if !keeps.is_empty() {
-        lines.push(format!("Keep what the {slot} gives: {}.", keeps.join("; ")));
+    Rejected {
+        unwearable,
+        broken: broken.len(),
+        problems,
+        keeps,
+    }
+}
+
+/// Why the listings that are not best value were rejected: those the build
+/// cannot wear, then those that break something it depends on, by problem,
+/// and the requirements that keep what the slot's item gives.
+fn rejected(listings: &[PricedListing], needs: &[SlotNeed], slot: &str) -> Vec<String> {
+    let rejected = rejections(listings, needs);
+    let mut lines = Vec::new();
+
+    if rejected.unwearable > 0 {
+        lines.push(format!(
+            "\n{} more would need higher attributes than the build has.",
+            rejected.unwearable
+        ));
+    }
+
+    if rejected.broken > 0 {
+        lines.push(format!(
+            "{} more would break something the build depends on:",
+            rejected.broken
+        ));
+    }
+
+    for (problem, count) in &rejected.problems {
+        lines.push(format!("  {problem} ({count})"));
+    }
+
+    if !rejected.keeps.is_empty() {
+        lines.push(format!(
+            "Keep what the {slot} gives: {}.",
+            rejected.keeps.join("; ")
+        ));
     }
 
     lines

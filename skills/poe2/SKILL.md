@@ -756,7 +756,9 @@ Asked for a page, report or something to send someone, run `poe2 report`; do
 not write HTML yourself. It lays out the top moves by gain per cost (passives
 for unspent points first, then one listing per slot) with PoB's before and
 after, key stats and the config PoB assumes, warnings, the upgrade plan per
-slot with trade links, the best passives, a "Copy PoB code" button and the
+slot with trade links (with why listings were left out and the requirement
+that keeps what the slot's item gives, as `trade search` says it), the best
+passives, a "Copy PoB code" button and the
 sources with when the listings were fetched. Write only the notes, in
 markdown (`--notes FILE` or `-`): the why, what to do first, what to skip and
 what PoB does not model, from what the commands showed. Raw HTML in notes

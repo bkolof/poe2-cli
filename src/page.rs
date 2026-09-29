@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use poe2::ninja::{self, Snapshot};
 use poe2::pob::model::{
-    BuildInfo, Impact, Sheet, SidebarRow, StatChange, TreeSuggestion, WhatIfRequest,
+    BuildInfo, Impact, Sheet, SidebarRow, SlotNeed, StatChange, TreeSuggestion, WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
 use poe2::source::LoadedBuild;
@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::Rank;
 use crate::report::{
     capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line, impact_notes,
-    score, spirit_shortfall_line, thousands,
+    left_out, rejections, score, spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -61,6 +61,16 @@ pub struct ScanSlot {
     /// The trade site query, to run the search again.
     pub query: Value,
     pub listings: Vec<PricedListing>,
+    /// How many listings were fetched and calculated, to say why fewer are
+    /// ranked; scans saved before they recorded it have neither.
+    #[serde(default)]
+    pub fetched: usize,
+    #[serde(default)]
+    pub calculated: usize,
+    /// What the build needs from the slot's item, for the hint on rejected
+    /// listings.
+    #[serde(default)]
+    pub needs: Vec<SlotNeed>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,6 +116,9 @@ impl Scan {
                     total: s.total,
                     query: s.search.query,
                     listings: s.listings,
+                    fetched: s.fetched,
+                    calculated: s.calculated,
+                    needs: s.needs,
                 })
                 .collect(),
             skipped: skipped
@@ -594,9 +607,9 @@ impl Page {
             });
             let _ = writeln!(
                 html,
-                "<article class=\"slotplan\">\n<h3>{}</h3>\n<p class=\"sub\">{total} listings match; PoB calculated the best {}. <a href=\"{}\" target=\"_blank\" rel=\"noopener\">Run the search</a> (under your own trade site login) or <a href=\"{}\" target=\"_blank\" rel=\"noopener\">see its results</a> (until the site forgets them).</p>",
+                "<article class=\"slotplan\">\n<h3>{}</h3>\n<p class=\"sub\">{total} listings match; {}. <a href=\"{}\" target=\"_blank\" rel=\"noopener\">Run the search</a> (under your own trade site login) or <a href=\"{}\" target=\"_blank\" rel=\"noopener\">see its results</a> (until the site forgets them).</p>",
                 esc(&search.slot),
-                search.listings.len(),
+                esc(&calculated(search)),
                 esc(&trade::query_url(&scan.league, &search.query)),
                 esc(&search.url)
             );
@@ -632,41 +645,7 @@ impl Page {
                 html.push_str("</tbody></table></div>\n");
             }
 
-            let unwearable = search
-                .listings
-                .iter()
-                .filter(|l| !l.listing.meets_requirements)
-                .count();
-            let mut problems: Vec<&str> = Vec::new();
-
-            for problem in search
-                .listings
-                .iter()
-                .flat_map(|l| &l.listing.impact.problems)
-            {
-                if !problems.contains(&problem.as_str()) {
-                    problems.push(problem);
-                }
-            }
-
-            if unwearable > 0 || !problems.is_empty() {
-                html.push_str("<ul class=\"skipped\">\n");
-
-                if unwearable > 0 {
-                    let _ = writeln!(
-                        html,
-                        "<li>Left out {unwearable}: the build lacks the attributes to wear them.</li>"
-                    );
-                }
-
-                // PoB still counts what these break; the game would not.
-                for problem in problems.iter().take(3) {
-                    let _ = writeln!(html, "<li>Left out: {}.</li>", esc(problem));
-                }
-
-                html.push_str("</ul>\n");
-            }
-
+            html.push_str(&rejected_list(search));
             html.push_str("</article>\n");
         }
 
@@ -1168,6 +1147,65 @@ textarea{display:block;width:100%;margin-top:10px;font-family:var(--mono);font-s
 
 /// The "Copy PoB code" button: the clipboard API where the page is allowed
 /// it, else selecting the text so that it can be copied by hand.
+/// How many listings of a slot's search PoB ranked, and why fewer than were
+/// fetched, as the terminal says it.
+fn calculated(search: &ScanSlot) -> String {
+    format!(
+        "PoB calculated the best {}{}",
+        search.listings.len(),
+        left_out(search.fetched, search.calculated, search.listings.len())
+    )
+}
+
+/// The listings of a slot's search that are not best value, counted as the
+/// terminal counts them, with the requirements that keep what the slot's
+/// item gives.
+fn rejected_list(search: &ScanSlot) -> String {
+    let rejected = rejections(&search.listings, &search.needs);
+    let mut html = String::new();
+
+    if rejected.unwearable == 0 && rejected.broken == 0 {
+        return html;
+    }
+
+    html.push_str("<ul class=\"skipped\">\n");
+
+    if rejected.unwearable > 0 {
+        let _ = writeln!(
+            html,
+            "<li>Left out {}: the build lacks the attributes to wear them.</li>",
+            rejected.unwearable
+        );
+    }
+
+    // PoB still counts what these break; the game would not.
+    if rejected.broken > 0 {
+        let problems: Vec<String> = rejected
+            .problems
+            .iter()
+            .map(|(problem, count)| format!("{problem} ({count})"))
+            .collect();
+        let _ = writeln!(
+            html,
+            "<li>Left out {}: they break something the build depends on: {}.</li>",
+            rejected.broken,
+            esc(&problems.join("; "))
+        );
+    }
+
+    if !rejected.keeps.is_empty() {
+        let _ = writeln!(
+            html,
+            "<li>Keep what the {} gives: {}.</li>",
+            esc(&search.slot),
+            esc(&rejected.keeps.join("; "))
+        );
+    }
+
+    html.push_str("</ul>\n");
+    html
+}
+
 const SCRIPT: &str = r#"
 document.getElementById("copy-code").addEventListener("click", function () {
   var button = this, code = document.getElementById("pob-code");
@@ -1313,5 +1351,92 @@ mod tests {
         assert_eq!(divines(1.5), "1.50 div");
         assert_eq!(percent(-0.04), "<span class=\"flat\">0.0%</span>");
         assert_eq!(percent(2.345), "<span class=\"up\">+2.3%</span>");
+    }
+
+    #[test]
+    fn says_why_listings_were_left_out_as_the_terminal_does() {
+        let listing = |meets_requirements, problems: &[&str]| PricedListing {
+            listing: poe2::pob::model::Listing {
+                id: String::new(),
+                name: String::new(),
+                amount: None,
+                currency: None,
+                seller: None,
+                whisper: None,
+                item_text: String::new(),
+                meets_requirements,
+                impact: Impact {
+                    points: 1,
+                    dps_percent: 1.0,
+                    ehp_percent: 0.0,
+                    max_hit_percent: None,
+                    life: 0.0,
+                    energy_shield: 0.0,
+                    problems: problems.iter().map(|p| p.to_string()).collect(),
+                    thresholds: Vec::new(),
+                },
+                charm: None,
+            },
+            divines: Some(1.0),
+            score: 1.0,
+            best_value: false,
+            url: None,
+        };
+        let search = ScanSlot {
+            slot: "Amulet".into(),
+            url: String::new(),
+            total: None,
+            query: Value::Null,
+            listings: vec![
+                listing(true, &[]),
+                listing(false, &["Belt needs 80 Strength, the build would have 69"]),
+                listing(
+                    true,
+                    &[
+                        "Fire resistance falls below its cap: 58%, 19% short",
+                        "lowest max hit falls by more than 20%: -27.9%",
+                    ],
+                ),
+                listing(
+                    true,
+                    &["Fire resistance falls below its cap: 70%, 5% short"],
+                ),
+            ],
+            fetched: 30,
+            calculated: 30,
+            needs: vec![SlotNeed {
+                stat: "fire resistance".into(),
+                value: 19.0,
+                reason: "Fire resistance is capped, 19% short without it".into(),
+                problem: "Fire resistance falls below its cap".into(),
+                filter: false,
+                defence: false,
+            }],
+        };
+
+        assert_eq!(
+            calculated(&search),
+            "PoB calculated the best 4 (of the 30 fetched, 26 over the budget at poe.ninja's rates or priced in a currency it does not list)"
+        );
+        // Each listing counted once, and each kind of problem once per listing.
+        assert_eq!(
+            rejected_list(&search),
+            "<ul class=\"skipped\">\n\
+             <li>Left out 1: the build lacks the attributes to wear them.</li>\n\
+             <li>Left out 2: they break something the build depends on: Fire resistance falls below its cap (2); lowest max hit falls by more than 20% (1).</li>\n\
+             <li>Keep what the Amulet gives: --require &quot;fire resistance=19&quot; (Fire resistance is capped, 19% short without it).</li>\n\
+             </ul>\n"
+        );
+
+        // A scan saved before it recorded the fetch says nothing more.
+        let old = ScanSlot {
+            fetched: 0,
+            calculated: 0,
+            listings: vec![listing(true, &[])],
+            needs: Vec::new(),
+            ..search
+        };
+        assert_eq!(calculated(&old), "PoB calculated the best 1");
+        assert_eq!(rejected_list(&old), "");
     }
 }
