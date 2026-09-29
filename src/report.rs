@@ -2302,4 +2302,56 @@ mod tests {
         // Nothing to warn of: no blank line of its own.
         assert_eq!(header_lines(&info(None), None).len(), 3);
     }
+
+    #[test]
+    fn rejects_a_big_max_hit_loss_with_the_defence_that_keeps_it() {
+        let listing = |max_hit: f64| PricedListing {
+            listing: poe2::pob::model::Listing {
+                id: String::new(),
+                name: String::new(),
+                amount: None,
+                currency: None,
+                seller: None,
+                whisper: None,
+                item_text: String::new(),
+                meets_requirements: true,
+                impact: Impact {
+                    points: 1,
+                    dps_percent: 1.0,
+                    ehp_percent: 4.5,
+                    max_hit_percent: Some(max_hit),
+                    life: 0.0,
+                    energy_shield: -2659.0,
+                    problems: vec![format!(
+                        "lowest max hit falls by more than 20%: {max_hit:.1}%"
+                    )],
+                    thresholds: Vec::new(),
+                },
+                charm: None,
+            },
+            divines: Some(1.0),
+            score: 1.0,
+            best_value: false,
+            url: None,
+        };
+        let needs = [SlotNeed {
+            stat: "es".into(),
+            value: 168.0,
+            reason: "half its 337 energy shield, which give 76% of the build's".into(),
+            problem: "lowest max hit falls by more than".into(),
+            filter: true,
+            defence: true,
+        }];
+
+        // Different losses count as one problem.
+        let lines = rejected(&[listing(-34.0), listing(-31.9)], &needs, "Body Armour");
+        assert_eq!(
+            lines,
+            [
+                "2 more would break something the build depends on:",
+                "  lowest max hit falls by more than 20% (2)",
+                "Keep what the Body Armour gives: --filter es=168 (half its 337 energy shield, which give 76% of the build's).",
+            ]
+        );
+    }
 }

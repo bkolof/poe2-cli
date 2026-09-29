@@ -539,6 +539,13 @@ from poe.ninja, for the character's league.
   Without it the site's first listings are the ones PoB's sum favours, which
   can all trade that defence away for Spirit. A note says what was added;
   your own filter or requirement on it replaces it.
+- A listing that lowers the lowest max hit by more than 20% is a problem
+  ("lowest max hit falls by more than 20%: -34.0%"), like a resistance
+  below its cap, so the Spirit credit alone cannot make it best value. The
+  rejected list then ends with the requirement that keeps the main defence:
+  "Keep what the Body Armour gives: --filter es=168 (half its 337 energy
+  shield, which give 76% of the build's)". Smaller losses are ranked as
+  usual, by EHP or the max hit.
 - `--name` (a unique) or `--base` (an item base) replaces PoB's weighted
   search: it finds those items, cheapest first, and still calculates each in
   the slot. The advanced options below apply too, except `--min-weight` and

@@ -2044,4 +2044,47 @@ fn keeps_what_the_item_protects_the_build_with() {
         defence.reason,
         "half its 337 energy shield, which give 76% of the build's"
     );
+
+    // Coats that cover the Spirit shortfall: one without energy shield loses
+    // more than a fifth of the lowest max hit, which is a problem, so the
+    // Spirit credit cannot make it best value; an energy shield base loses
+    // less, which is not.
+    let coat = |base: &str| {
+        let body = format!(
+            r#"{{"result": [{{
+            "id": "coat",
+            "listing": {{"price": {{"amount": 1, "currency": "exalted"}}, "account": {{"name": "Seller#1234"}}}},
+            "item": {{
+                "rarity": "Rare", "name": "Grim Shell", "typeLine": "{base}", "baseType": "{base}",
+                "ilvl": 80,
+                "explicitMods": [{{"description": "+50 to Spirit", "hash": "stat.explicit.stat_3981240776"}}]
+            }}
+        }}]}}"#
+        );
+        pob.evaluate_listings("Body Armour", &[body])
+            .unwrap()
+            .remove(0)
+            .impact
+    };
+    let max_hit_problem = |impact: &poe2::pob::model::Impact| {
+        impact
+            .problems
+            .iter()
+            .find(|p| p.contains(&defence.problem))
+            .cloned()
+    };
+
+    let garb = coat("Hermit Garb");
+    assert!(garb.thresholds[0].fixed);
+    assert!(garb.max_hit_percent.unwrap() < -20.0);
+    let problem = max_hit_problem(&garb).unwrap();
+    assert!(
+        problem.starts_with("lowest max hit falls by more than 20%: -"),
+        "{problem}"
+    );
+
+    let robe = coat("Vile Robe");
+    assert!(robe.thresholds[0].fixed);
+    assert!(robe.max_hit_percent.unwrap() < 0.0);
+    assert_eq!(max_hit_problem(&robe), None);
 }

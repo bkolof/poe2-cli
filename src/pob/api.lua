@@ -3948,6 +3948,12 @@ local function disableCharmLines(item)
 	return lines
 end
 
+-- How far, in percent, a trade listing may lower the lowest max hit before
+-- that is a problem. Ordinary swaps trade a few percent between defences, and
+-- ranking by EHP or the max hit weighs that; a fifth of the biggest hit the
+-- build survives is a loss the player feels as deaths to hits it survived.
+local maxHitLoss = 20
+
 -- Trade listings calculated in a slot. PoB counts "while you have an active
 -- Charm" mods as always on while a charm is equipped, which the game does
 -- only for a charm's duration after its condition, so a jewel with such
@@ -3977,6 +3983,15 @@ function poe2.evaluateListings(slotName, bodies)
 				local counted = result
 				output, result = calculate()
 				result.charm = { lines = charmLines, impact = counted }
+			end
+
+			-- A listing that gives up much of what keeps the build alive is a
+			-- problem, like a resistance below its cap: a threshold credit
+			-- (a Spirit coat) could otherwise rank it best value.
+			if (result.maxHitPercent or 0) < -maxHitLoss then
+				result.problems = result.problems or {}
+				table.insert(result.problems, string.format("lowest max hit falls by more than %d%%: %.1f%%",
+					maxHitLoss, result.maxHitPercent))
 			end
 
 			result.id = listing.id
