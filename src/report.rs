@@ -1845,14 +1845,16 @@ pub fn break_ties<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl Fn(
     }
 }
 
-/// How far another type's max hit must move from the lowest max hit's
-/// change, in points, for a row to name it.
+/// How much further another type's max hit must rise than the lowest max
+/// hit's change, in points, for a row to name it.
 const MAX_HIT_SPREAD: f64 = 10.0;
 
-/// "chaos max hit +54.2%; the lowest is now physical (+2.9%)": when the
-/// lowest type changes, or another type moves much more or less than the
-/// lowest. The lowest max hit alone cannot show that a change lifted the
-/// weakest type past the next one, which then caps the gain.
+/// "chaos max hit +54.2%; the lowest is now physical (+2.9%)": when another
+/// type, the one that was lowest or any other, moves much further in the
+/// better direction than the lowest: it rises more, or falls less while the
+/// lowest falls. The lowest max hit alone cannot show that a change lifted
+/// the weakest type past the next one, which then caps the gain. A type
+/// that moves about as the lowest does, or worse, adds nothing to it.
 pub fn lowest_type_note(impact: &Impact) -> Option<String> {
     let lowest = impact.max_hit_percent?;
     let known = || impact.max_hits.iter().filter(|m| m.before != 0.0);
@@ -1866,12 +1868,12 @@ pub fn lowest_type_note(impact: &Impact) -> Option<String> {
             after.kind.to_lowercase()
         )
     };
+    let spread = |max_hit: &MaxHitChange| max_hit_change(max_hit).unwrap_or(0.0) - lowest;
 
     if before.kind != after.kind {
-        return Some(line(before, "now"));
+        return (spread(before) > MAX_HIT_SPREAD).then(|| line(before, "now"));
     }
 
-    let spread = |max_hit: &MaxHitChange| (max_hit_change(max_hit).unwrap_or(0.0) - lowest).abs();
     let furthest = known()
         .filter(|m| m.kind != after.kind)
         .max_by(|a, b| spread(a).total_cmp(&spread(b)))?;
@@ -3357,6 +3359,43 @@ mod tests {
             )
         };
         assert!(impact_notes(&by_ehp).is_empty());
+    }
+
+    #[test]
+    fn names_another_type_only_when_it_moves_much_further_the_better_way() {
+        // Plague Curtain: chaos falls 8.7%, physical is now lowest at -10.1%
+        // of the old lowest. Chaos moved about as the lowest did.
+        let plague = max_hits_impact(
+            -10.1,
+            &[("Physical", 7430.0, 6494.0), ("Chaos", 7224.0, 6596.0)],
+        );
+        assert_eq!(lowest_type_note(&plague), None);
+        assert!(
+            row_notes(&plague)
+                .iter()
+                .all(|n| !n.contains("the lowest is"))
+        );
+
+        // Chaos falls little while the lowest falls far: named.
+        let held = max_hits_impact(
+            -15.0,
+            &[("Physical", 7430.0, 6140.0), ("Chaos", 7224.0, 7080.0)],
+        );
+        assert_eq!(
+            lowest_type_note(&held).unwrap(),
+            "chaos max hit -2.0%; the lowest is now physical (-15.0%)"
+        );
+
+        // Another type falling much further than the lowest: not named.
+        let fire = max_hits_impact(
+            1.0,
+            &[
+                ("Physical", 7430.0, 7430.0),
+                ("Fire", 9000.0, 7200.0),
+                ("Chaos", 7224.0, 7296.0),
+            ],
+        );
+        assert_eq!(lowest_type_note(&fire), None);
     }
 
     #[test]
