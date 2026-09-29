@@ -909,6 +909,23 @@ local function assumedConditions(modLists, conditions)
 	return #options > 0 and { conditionNote(options) } or nil
 end
 
+-- A candidate's notes with the charm note added when its mods include
+-- "while you have an active Charm" ones and the build has charms: PoB counts
+-- those as always on, and the game only on each charm's condition.
+local function withCharmNote(notes, modLists)
+	for _, list in ipairs(modLists) do
+		local note = anyNeedsActiveCharm(list) and charmNote("its")
+
+		if note then
+			notes = notes or {}
+			table.insert(notes, note)
+			break
+		end
+	end
+
+	return notes
+end
+
 -- `assumedConditions` for a what-if, added to its notes: what of the change
 -- counts only on a condition the config assumes.
 local function noteAssumedConditions(notes, modLists)
@@ -1754,7 +1771,8 @@ function poe2.treeSuggestions(maxDistance)
 			result.name = node.dn
 			result.kind = node.type
 			result.stats = node.sd
-			result.conditions = assumedConditions(nodeMods(path), conditions)
+			local mods = nodeMods(path)
+			result.conditions = withCharmNote(assumedConditions(mods, conditions), mods)
 			table.insert(suggestions, result)
 		end
 	end
@@ -1958,7 +1976,7 @@ function poe2.slotUpgrades(slotName)
 		result.level = tier.level or 1
 		result.source = tier.source
 		result.fits = use.free[affix] > 0
-		result.conditions = assumedConditions(mods, conditions)
+		result.conditions = withCharmNote(assumedConditions(mods, conditions), mods)
 		table.insert(upgrades, result)
 	end
 
@@ -2032,6 +2050,7 @@ function poe2.uniquesForSlot(slotName)
 				result.base = item.baseName
 				result.levelRequired = item.requirements.level or 0
 				result.meetsRequirements = meetsRequirements(output, name)
+				result.conditions = withCharmNote(nil, { itemMods(item) })
 				table.insert(candidates, result)
 			end
 		end
@@ -4218,40 +4237,13 @@ function poe2.charmListings(bodies)
 	return note and { names = names, note = note } or nil
 end
 
--- Disables an item's "while you have an active Charm" mod lines, as PoB's
--- item editor does when a line is clicked, and returns their text; nil when
--- it has none.
-local function disableCharmLines(item)
-	local lines = {}
-
-	for _, modLines in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
-		for _, modLine in ipairs(modLines or {}) do
-			if not modLine.disabled and anyNeedsActiveCharm(modLine.modList) then
-				modLine.disabled = true
-				table.insert(lines, modLine.line)
-			end
-		end
-	end
-
-	if #lines == 0 then
-		return nil
-	end
-
-	item:BuildAndParseRaw()
-	return lines
-end
-
--- Trade listings calculated in a slot. PoB counts "while you have an active
--- Charm" mods as always on while a charm is equipped, which the game does
--- only for a charm's duration after its condition, so a jewel with such
--- damage would top every search. Listings with such mods are calculated and
--- ranked without them, as a lower bound, with PoB's number beside it.
+-- Trade listings calculated in a slot, each as PoB counts it; a listing
+-- with "while you have an active Charm" mods says so (`withCharmNote`).
 function poe2.evaluateListings(slotName, bodies)
 	local name = findSlot(slotName)
 	local listings = tradeListings(bodies)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
-	local charms = #activeCharms() > 0
 	local conditions = configConditions()
 	local results = {}
 
@@ -4259,22 +4251,10 @@ function poe2.evaluateListings(slotName, bodies)
 		local item = new("Item"):Item(listing.item_string)
 
 		if item.base then
-			local function calculate()
-				local output, warnings = withItemWarnings(function() return calcFunc({ repSlotName = name, repItem = item }) end)
-				return output, impact(baseOutput, output, 1, newWarnings(baseWarnings, warnings))
-			end
-
-			local output, result = calculate()
-			local charmLines = charms and disableCharmLines(item)
-
-			if charmLines then
-				local counted = result
-				output, result = calculate()
-				result.charm = { lines = charmLines, impact = counted }
-			end
-
+			local output, warnings = withItemWarnings(function() return calcFunc({ repSlotName = name, repItem = item }) end)
+			local result = impact(baseOutput, output, 1, newWarnings(baseWarnings, warnings))
+			local mods = { itemMods(item) }
 			addMaxHitLoss(result)
-
 			result.id = listing.id
 			result.name = item.name
 			result.amount = listing.amount
@@ -4283,7 +4263,7 @@ function poe2.evaluateListings(slotName, bodies)
 			result.whisper = listing.whisper
 			result.itemText = listing.item_string
 			result.meetsRequirements = meetsRequirements(output, name)
-			result.conditions = assumedConditions({ itemMods(item) }, conditions)
+			result.conditions = withCharmNote(assumedConditions(mods, conditions), mods)
 			table.insert(results, result)
 		end
 	end

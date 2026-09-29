@@ -23,9 +23,9 @@ use serde_json::Value;
 
 use crate::Rank;
 use crate::report::{
-    addition_lines, capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line,
-    impact_notes, left_out, listing_notes, pob_warnings, rank_by_score, rejections, score,
-    score_text, spirit_shortfall_line, thousands,
+    addition_lines, capitalise, charm_uptime_line, config_value, enemy_line, impact_notes,
+    left_out, pob_warnings, rank_by_score, rejections, score, score_text, spirit_shortfall_line,
+    thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -645,7 +645,7 @@ impl Page {
                         ),
                         None => esc(&listing.listing.name),
                     };
-                    let notes: String = listing_notes(listing)
+                    let notes: String = impact_notes(&listing.listing.impact)
                         .iter()
                         .map(|n| format!("<br><span class=\"note\">{}</span>", esc(n)))
                         .collect();
@@ -838,15 +838,6 @@ fn buy_card(html: &mut String, search: &ScanSlot, listing: &PricedListing, chang
         in_divines(listing)
     );
     gain_line(html, &listing.listing.impact);
-
-    if let Some(charm) = &listing.listing.charm {
-        let _ = writeln!(
-            html,
-            "<p class=\"note\">{}</p>",
-            esc(&charm_listing_note(charm))
-        );
-    }
-
     changes_table(html, changes);
 
     if !mods.is_empty() {
@@ -1502,7 +1493,6 @@ mod tests {
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
-                charm: None,
             },
             divines: Some(1.0),
             score: 1.0,

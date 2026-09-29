@@ -14,8 +14,8 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    CharmUptime, ConfigValue, Enemy, Gem, ListingCharm, Passive, Passives, Sheet, SheetItem,
-    SkillGroup, SlotNeed, SpiritShortfall, ThresholdMove, UnsetConfig,
+    CharmUptime, ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup,
+    SlotNeed, SpiritShortfall, ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::{Group, Search};
@@ -101,16 +101,6 @@ pub fn charm_uptime_line(uptime: &CharmUptime) -> String {
         "not modelled: charm uptime; PoB counts the \"while you have an active Charm\" mods of {} as always on, but the game uses charms only on their condition ({})",
         uptime.sources.join(", "),
         charms.join("; ")
-    )
-}
-
-/// "active-Charm mods not ranked; with them DPS +10.8%, EHP +0.0%": the
-/// marker of a listing ranked without its "while you have an active Charm"
-/// mods, with PoB's numbers that count them as always on.
-pub fn charm_listing_note(charm: &ListingCharm) -> String {
-    format!(
-        "active-Charm mods not ranked; with them DPS {:+.1}%, EHP {:+.1}%",
-        charm.impact.dps_percent, charm.impact.ehp_percent
     )
 }
 
@@ -1716,17 +1706,9 @@ fn offer_price(offer: &Offer, rates: &Rates) -> String {
     }
 }
 
-/// What a listing's row notes, on the terminal and the page: thresholds,
-/// how defence was ranked, and active-Charm mods left out.
-pub fn listing_notes(listing: &PricedListing) -> Vec<String> {
-    let mut notes = impact_notes(&listing.listing.impact);
-    notes.extend(listing.listing.charm.as_ref().map(charm_listing_note));
-    notes
-}
-
 fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
     let price = listing.divines.map_or("?".into(), |d| rates.format(d));
-    let notes = listing_notes(listing);
+    let notes = impact_notes(&listing.listing.impact);
     let notes = if notes.is_empty() {
         String::new()
     } else {
@@ -2536,7 +2518,6 @@ mod tests {
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
-                charm: None,
             },
             divines: Some(1.0),
             score: 1.0,
@@ -2588,7 +2569,6 @@ mod tests {
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
-                charm: None,
             },
             divines: Some(1.0),
             score: 1.0,
@@ -2734,7 +2714,6 @@ mod tests {
                     )],
                     thresholds: Vec::new(),
                 },
-                charm: None,
             },
             divines: Some(1.0),
             score: 1.0,

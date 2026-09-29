@@ -1637,9 +1637,9 @@ fn top_up(within: usize, fetch: usize, fetched: usize, found: usize) -> usize {
 }
 
 /// The note on the fetched listings with "while you have an active Charm"
-/// mods: how many, and that they are ranked without them and marked.
+/// mods: how many, and that each says so where it is listed.
 fn charm_listings_note(note: &str) -> String {
-    format!("{note}; they are ranked without those mods, marked \"active-Charm mods not ranked\"")
+    format!("{note}; each notes it where it is listed")
 }
 
 /// For a build short on Spirit, a weighted search in a slot whose items can
@@ -2432,7 +2432,7 @@ mod tests {
             charm_listings_note(
                 "not modelled: charm uptime; PoB counts 13 listings' \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (Silver Charm: Used when you become Frozen)"
             ),
-            "not modelled: charm uptime; PoB counts 13 listings' \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (Silver Charm: Used when you become Frozen); they are ranked without those mods, marked \"active-Charm mods not ranked\""
+            "not modelled: charm uptime; PoB counts 13 listings' \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (Silver Charm: Used when you become Frozen); each notes it where it is listed"
         );
     }
 
