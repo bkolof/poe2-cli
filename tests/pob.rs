@@ -2698,3 +2698,47 @@ fn notes_config_conditions_a_candidate_depends_on() {
     let chakra = tree.iter().find(|s| s.name == "Chakra of Elements");
     assert!(chakra.is_none_or(|s| s.impact.conditions.is_empty()));
 }
+
+#[test]
+fn the_report_carries_the_passives_config_conditions() {
+    if installed().is_none() {
+        return;
+    }
+
+    // The fixture's config assumes the character has been hit recently, and
+    // `poe2 tree` notes the passives that count only then. The report ranks
+    // the same passives, and its tree section carries the same notes.
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/koftespies.pob");
+    let poe2 = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_poe2"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let tree = poe2(&["tree", fixture, "--distance", "4", "--limit", "8"]);
+    let notes: Vec<&str> = tree
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("counts only"))
+        .collect();
+    assert!(!notes.is_empty(), "{tree}");
+
+    let dir = std::env::temp_dir().join(format!("poe2-report-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("report.html");
+    poe2(&["report", fixture, "--no-scan", "-o", page.to_str().unwrap()]);
+    let html = std::fs::read_to_string(&page).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let section = &html[html.find("id=\"tree\"").unwrap()..];
+    let section = &section[..section.find("</section>").unwrap()];
+
+    for note in notes {
+        let escaped = note.replace('"', "&quot;").replace('\'', "&#39;");
+        assert!(
+            section.contains(&format!("<span class=\"note\">{escaped}</span>")),
+            "{note} not in {section}"
+        );
+    }
+}

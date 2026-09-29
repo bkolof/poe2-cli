@@ -730,9 +730,15 @@ impl Page {
             for suggestion in &self.tree {
                 let impact = &suggestion.impact;
                 let stats: Vec<String> = suggestion.stats.iter().map(|s| esc(s)).collect();
+                // What terminal `tree` notes under each passive, such as the
+                // config conditions its value depends on.
+                let notes: String = impact_notes(impact)
+                    .iter()
+                    .map(|n| format!("<br><span class=\"note\">{}</span>", esc(n)))
+                    .collect();
                 let _ = writeln!(
                     html,
-                    "<tr><td class=\"l\"><strong>{}</strong> <span class=\"note\">{}</span></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"l small\">{}</td></tr>",
+                    "<tr><td class=\"l\"><strong>{}</strong> <span class=\"note\">{}</span>{notes}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"l small\">{}</td></tr>",
                     esc(&suggestion.name),
                     esc(&suggestion.kind.to_lowercase()),
                     impact.points,
