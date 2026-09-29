@@ -1696,8 +1696,7 @@ pub const THRESHOLD_CREDIT: f64 = 100.0;
 
 /// The ranking score per passive point, with the credit for thresholds the
 /// build fails that a change meets or moves toward. Defence is EHP %, or the
-/// lowest max hit's change when EHP rises while that falls (see
-/// `defence_percent`).
+/// lowest max hit's change when that falls further (see `defence_percent`).
 pub fn score(impact: &Impact, by: Rank) -> f64 {
     let total = match by {
         Rank::Balanced => impact.dps_percent + defence_percent(impact),
@@ -1712,15 +1711,18 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
     (total + credit) / f64::from(impact.points.max(1))
 }
 
-/// The max hit change that stands in for EHP when EHP rises while the lowest
-/// max hit falls. PoB's EHP adds pools such as Runic Ward on top of life and
-/// energy shield, so an item that brings one (a Blacksteel base, a Ward rune)
-/// can raise EHP a lot while every hit the build survives gets smaller. The
-/// ranking then counts the max hit, so EHP alone cannot carry such an item.
+/// The max hit change that stands in for EHP when the lowest max hit falls
+/// by more than EHP moves: defence counts the worse of the two. PoB's EHP
+/// can miss what a build loses. It adds pools such as Runic Ward on top of
+/// life and energy shield, so an item that brings one (a Blacksteel base, a
+/// Ward rune) can raise EHP a lot while every hit the build survives gets
+/// smaller; and a build whose EHP barely depends on energy shield shows EHP
+/// flat while an item takes a quarter of it. The ranking then counts the max
+/// hit, so EHP alone cannot hide such a loss.
 pub fn ehp_by_max_hit(impact: &Impact) -> Option<f64> {
     impact
         .max_hit_percent
-        .filter(|&max_hit| impact.ehp_percent > 0.0 && max_hit < 0.0)
+        .filter(|&max_hit| max_hit < 0.0 && max_hit < impact.ehp_percent)
 }
 
 /// The defence a ranking counts: EHP %, or the lowest max hit's change when
@@ -2143,11 +2145,52 @@ mod tests {
             ["EHP +92.0% but the lowest max hit -5.0%: ranked by the max hit"]
         );
 
-        // Both up, both down, or no max hit: EHP counts as it is.
-        for (ehp, max_hit) in [(10.0, Some(3.0)), (-4.0, Some(-6.0)), (10.0, None)] {
+        // Both up, EHP falling more, or no max hit: EHP counts as it is.
+        for (ehp, max_hit) in [(10.0, Some(3.0)), (-6.0, Some(-4.0)), (10.0, None)] {
             let impact = impact(ehp, max_hit);
             assert_eq!(score(&impact, Rank::Ehp), ehp);
             assert!(impact_notes(&impact).is_empty());
+        }
+    }
+
+    #[test]
+    fn ranks_defence_by_the_worse_of_ehp_and_the_max_hit() {
+        let impact = |ehp_percent, max_hit_percent| Impact {
+            points: 1,
+            dps_percent: 0.0,
+            ehp_percent,
+            max_hit_percent: Some(max_hit_percent),
+            life: 0.0,
+            energy_shield: 0.0,
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+
+        // EHP flat, rising, or falling less than the max hit: the max hit.
+        for (ehp, max_hit) in [(-0.002, -13.3), (0.0, -9.0), (5.0, -2.0), (-4.0, -6.0)] {
+            assert_eq!(defence_percent(&impact(ehp, max_hit)), max_hit);
+            assert_eq!(score(&impact(ehp, max_hit), Rank::Ehp), max_hit);
+        }
+
+        assert_eq!(
+            impact_notes(&impact(-0.002, -13.3)),
+            ["EHP -0.0% but the lowest max hit -13.3%: ranked by the max hit"]
+        );
+        assert_eq!(
+            impact_notes(&impact(-4.0, -6.0)),
+            ["EHP -4.0% but the lowest max hit -6.0%: ranked by the max hit"]
+        );
+
+        // EHP falling more, both rising, or the max hit unchanged: EHP.
+        for (ehp, max_hit) in [
+            (-6.0, -4.0),
+            (-5.0, -5.0),
+            (4.0, 7.0),
+            (-3.0, 2.0),
+            (-1.0, 0.0),
+        ] {
+            assert_eq!(defence_percent(&impact(ehp, max_hit)), ehp);
+            assert!(impact_notes(&impact(ehp, max_hit)).is_empty());
         }
     }
 

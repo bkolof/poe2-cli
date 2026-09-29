@@ -1808,8 +1808,8 @@ end
 local maxAugmentSets = 120
 
 -- As `score` on the Rust side ranks, before the passive points: the
--- ranking's percent, with the lowest max hit's change for EHP when EHP rises
--- while that falls, and up to 100 for each threshold the build fails that
+-- ranking's percent, with the lowest max hit's change for EHP when that falls
+-- further than EHP moves, and up to 100 for each threshold the build fails that
 -- the change meets or moves toward.
 local function rankScore(result, by)
 	local credit = 0
@@ -1819,8 +1819,10 @@ local function rankScore(result, by)
 		credit = credit + 50 * (math.min(threshold.progress, 1) + (threshold.fixed and 1 or 0))
 	end
 
-	if defence > 0 and (result.maxHitPercent or 0) < 0 then
-		defence = result.maxHitPercent
+	local maxHit = result.maxHitPercent or 0
+
+	if maxHit < 0 and maxHit < defence then
+		defence = maxHit
 	end
 
 	if by == "dps" then

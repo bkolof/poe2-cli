@@ -217,12 +217,15 @@ runes, craft, trade search and scan, report, export, ...).
   that grant "+5 to any Attribute" count as worth nothing until allocated,
   so paths through them look slightly worse than they are.
 - Rankings (`tree`, `upgrades`, `runes`, `uniques-for`, `craft`, trade
-  searches and `report`) count EHP %, except when EHP rises while the lowest
-  max hit falls. PoB's EHP adds pools such as Runic Ward (Blacksteel bases,
-  Ward runes) on top of life and energy shield, so such an item can show
-  EHP +92% while every hit the build survives gets smaller. Then the lowest
-  max hit's change counts instead, and the line says "EHP +92.0% but the
-  lowest max hit -5.0%: ranked by the max hit". Tell the user both numbers.
+  searches and `report`) count EHP %, except when the lowest max hit falls
+  by more: defence is then the worse of the two. PoB's EHP adds pools such
+  as Runic Ward (Blacksteel bases, Ward runes) on top of life and energy
+  shield, so such an item can show EHP +92% while every hit the build
+  survives gets smaller; and a build whose EHP barely depends on energy
+  shield shows EHP -0.0% for an item that takes a quarter of it. Then the
+  lowest max hit's change counts instead, and the line says "EHP -0.0% but
+  the lowest max hit -13.3%: ranked by the max hit". Tell the user both
+  numbers.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes. It includes
   the mods only an essence or desecration gives, marked with the essence or

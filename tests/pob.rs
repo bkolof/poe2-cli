@@ -2088,3 +2088,68 @@ fn keeps_what_the_item_protects_the_build_with() {
     assert!(robe.max_hit_percent.unwrap() < 0.0);
     assert_eq!(max_hit_problem(&robe), None);
 }
+
+#[test]
+fn ranks_defence_by_the_worse_of_ehp_and_the_max_hit() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // Ring 2 without its chaos resistance: EHP falls, and the lowest max hit
+    // (chaos) falls much further, which is what the ranking then counts.
+    let body = r#"{"result": [{
+        "id": "ring",
+        "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
+        "item": {
+            "rarity": "Rare", "name": "Hate Gyre", "typeLine": "Topaz Ring", "baseType": "Topaz Ring",
+            "ilvl": 81,
+            "implicitMods": [{"description": "+22% to Lightning Resistance"}],
+            "explicitMods": [
+                {"description": "Adds 14 to 23 Cold damage to Attacks"},
+                {"description": "27% increased Chaos Damage"},
+                {"description": "+28 to maximum Life"},
+                {"description": "+37% to Cold Resistance"},
+                {"description": "Leech 6.29% of Physical Attack Damage as Mana"}
+            ]
+        }
+    }]}"#;
+    let ring = pob
+        .evaluate_listings("Ring 2", &[body.into()])
+        .unwrap()
+        .remove(0)
+        .impact;
+    let max_hit = ring.max_hit_percent.unwrap();
+    assert!(ring.ehp_percent < 0.0);
+    assert!(max_hit < ring.ehp_percent - 5.0, "{ring:?}");
+
+    // The rune ranking by EHP counts the worse of the two whenever the max
+    // hit falls, also when EHP falls with it.
+    let defence = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
+        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
+        _ => impact.ehp_percent,
+    };
+    let runes = pob
+        .runes(&RunesRequest {
+            slot: None,
+            by: "ehp".into(),
+        })
+        .unwrap();
+    let singles: Vec<_> = runes.slots.iter().flat_map(|s| &s.singles).collect();
+
+    for slot in &runes.slots {
+        assert!(
+            slot.singles
+                .windows(2)
+                .all(|w| defence(&w[0].impact) >= defence(&w[1].impact)),
+            "{}",
+            slot.slot
+        );
+    }
+
+    assert!(singles.iter().any(|c| {
+        c.impact
+            .max_hit_percent
+            .is_some_and(|max_hit| max_hit < c.impact.ehp_percent && c.impact.ehp_percent < 0.0)
+    }));
+}
