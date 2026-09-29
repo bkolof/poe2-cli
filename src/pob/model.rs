@@ -611,6 +611,11 @@ pub struct ThresholdMove {
     pub progress: f64,
     /// Whether the build meets it after the change.
     pub fixed: bool,
+    /// For Spirit it only moves toward, the build's smallest Spirit skill,
+    /// without which it covers the shortfall: trade searches ask for that
+    /// much less.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

@@ -355,6 +355,42 @@ local function problems(baseOutput, output, warnings)
 	return #found > 0 and found or nil
 end
 
+-- The skills that reserve Spirit, when together they reserve more than the
+-- build has. PoB only shows that as a warning: its calculation still counts
+-- every one of them as running, so its DPS and EHP include a skill the game
+-- would not run.
+local function spiritShortfall()
+	local output = build.calcsTab.mainOutput
+
+	if (output.SpiritUnreserved or 0) >= 0 then
+		return nil
+	end
+
+	local skills = {}
+
+	for _, activeSkill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
+		local reserved = activeSkill.skillData.SpiritReservedBase
+
+		if reserved and reserved > 0 then
+			table.insert(skills, {
+				name = build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill),
+				spirit = reserved,
+			})
+		end
+	end
+
+	table.sort(skills, function(a, b)
+		return a.spirit > b.spirit or (a.spirit == b.spirit and a.name < b.name)
+	end)
+
+	return {
+		spirit = output.Spirit or 0,
+		reserved = (output.Spirit or 0) - output.SpiritUnreserved,
+		short = -output.SpiritUnreserved,
+		skills = skills,
+	}
+end
+
 -- The thresholds the build fails that a change meets or moves toward, which
 -- the ranking credits (see `score` on the Rust side).
 local function thresholdMoves(baseOutput, output)
@@ -364,6 +400,20 @@ local function thresholdMoves(baseOutput, output)
 		local before, after = keptValue(baseOutput, keep.stat) or 0, keptValue(output, keep.stat) or 0
 		local move, progress = unmetMove(keep, before, after)
 
+		-- Trade searches for Spirit ask for less than the shortfall when the
+		-- player can drop the smallest Spirit skill, and credit only against
+		-- the full one, so a change that covers it without that skill says so.
+		local without
+
+		if move == "closer" and keep == spiritKeep then
+			local shortfall = spiritShortfall()
+			local smallest = shortfall and shortfall.skills[#shortfall.skills]
+
+			if smallest and after + smallest.spirit >= 0 then
+				without = smallest.name
+			end
+		end
+
 		if move == "fixed" or move == "closer" then
 			table.insert(found, {
 				keep = keep.stat .. keep.op .. formatKept(keep.value),
@@ -371,6 +421,7 @@ local function thresholdMoves(baseOutput, output)
 				after = after,
 				progress = progress,
 				fixed = move == "fixed",
+				without = without,
 			})
 		end
 	end
@@ -599,42 +650,6 @@ local function unsetSkillConfig()
 	end
 
 	return #unset > 0 and unset or nil
-end
-
--- The skills that reserve Spirit, when together they reserve more than the
--- build has. PoB only shows that as a warning: its calculation still counts
--- every one of them as running, so its DPS and EHP include a skill the game
--- would not run.
-local function spiritShortfall()
-	local output = build.calcsTab.mainOutput
-
-	if (output.SpiritUnreserved or 0) >= 0 then
-		return nil
-	end
-
-	local skills = {}
-
-	for _, activeSkill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
-		local reserved = activeSkill.skillData.SpiritReservedBase
-
-		if reserved and reserved > 0 then
-			table.insert(skills, {
-				name = build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill),
-				spirit = reserved,
-			})
-		end
-	end
-
-	table.sort(skills, function(a, b)
-		return a.spirit > b.spirit or (a.spirit == b.spirit and a.name < b.name)
-	end)
-
-	return {
-		spirit = output.Spirit or 0,
-		reserved = (output.Spirit or 0) - output.SpiritUnreserved,
-		short = -output.SpiritUnreserved,
-		skills = skills,
-	}
 end
 
 -- How many charms PoB's calculation counts, as it does; it only reports the

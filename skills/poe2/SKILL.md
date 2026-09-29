@@ -515,7 +515,10 @@ from poe.ninja, for the character's league.
   requirement is only what dropping that skill would leave short, so items
   that close most of the gap show up too; the partial credit (see above)
   ranks those that cover all of it first. The note says so and names the
-  skill: ask the user whether they would drop it. When dropping it covers
+  skill: ask the user whether they would drop it. A listing that covers
+  the shortfall only without that skill is marked "covers 67% of the Spirit
+  shortfall (-51 to -17 unreserved), all of it without Convalescence"
+  (`without` in its `thresholds`). When dropping it covers
   the shortfall on its own, the search still requires all of it, for items
   that let the build keep every skill. When nothing matches, no single item
   covers it: combine slots or reserve less. Your own `--min-weight` keeps

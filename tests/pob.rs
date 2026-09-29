@@ -1991,3 +1991,35 @@ fn judges_listing_requirements_as_whatif_does() {
             .any(|p| p.contains("Strength")),
     );
 }
+
+#[test]
+fn names_the_skill_without_which_spirit_is_covered() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&spirit_short_xml()).unwrap();
+    let short = pob.info().unwrap().spirit_shortfall.unwrap().short;
+    let amulet = |spirit: f64| {
+        let item = format!("Rarity: Rare\nTest Charm\nLunar Amulet\n+{spirit} to Spirit");
+        pob.what_if(&WhatIfRequest {
+            item: Some(item),
+            slot: Some("Amulet".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .results
+        .remove(0)
+        .thresholds
+    };
+    let base = pob.slot_spirit("Amulet").unwrap().spirit;
+
+    // Short of covering it with every skill, but enough without Wind Dancer,
+    // the smallest (30).
+    let close = amulet(base + short - 10.0);
+    assert!(!close[0].fixed);
+    assert_eq!(close[0].without.as_deref(), Some("Wind Dancer"));
+
+    // Covering it names no skill.
+    let covered = amulet(base + short);
+    assert!(covered[0].fixed);
+    assert!(covered[0].without.is_none());
+}

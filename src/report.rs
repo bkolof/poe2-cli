@@ -1691,7 +1691,9 @@ pub fn impact_notes(impact: &Impact) -> Vec<String> {
 }
 
 /// "meets --keep CritChance>=100 (92 to 100)", or for Spirit, "covers the
-/// Spirit shortfall (-20 to 5 unreserved)".
+/// Spirit shortfall (-20 to 5 unreserved)". Partial Spirit credit stays
+/// measured against the whole shortfall, and names the skill without which
+/// it covers it.
 pub fn threshold_note(threshold: &ThresholdMove) -> String {
     let number = |v: f64| {
         let text = format!("{v:.2}");
@@ -1706,8 +1708,14 @@ pub fn threshold_note(threshold: &ThresholdMove) -> String {
     match (threshold.keep == "SpiritUnreserved>=0", threshold.fixed) {
         (true, true) => format!("covers the Spirit shortfall ({values} unreserved)"),
         (true, false) => format!(
-            "covers {}% of the Spirit shortfall ({values} unreserved)",
-            (threshold.progress * 100.0).round()
+            "covers {}% of the Spirit shortfall ({values} unreserved){}",
+            (threshold.progress * 100.0).round(),
+            threshold
+                .without
+                .as_ref()
+                .map_or(String::new(), |skill| format!(
+                    ", all of it without {skill}"
+                ))
         ),
         (false, true) => format!("meets --keep {} ({values})", threshold.keep),
         (false, false) => format!(
@@ -1943,6 +1951,7 @@ mod tests {
             after,
             progress,
             fixed,
+            without: None,
         };
         let impact = |thresholds| Impact {
             points: 1,
@@ -1989,6 +1998,23 @@ mod tests {
         assert_eq!(
             threshold_note(&threshold("Life>=5000", 1754.0, 1854.0, 0.0308, false)),
             "closes 3% of the gap to --keep Life>=5000 (1754 to 1854)"
+        );
+    }
+
+    #[test]
+    fn names_the_skill_without_which_partial_spirit_covers_it() {
+        let threshold = ThresholdMove {
+            keep: "SpiritUnreserved>=0".into(),
+            before: -51.0,
+            after: -17.0,
+            progress: 34.0 / 51.0,
+            fixed: false,
+            without: Some("Convalescence".into()),
+        };
+
+        assert_eq!(
+            threshold_note(&threshold),
+            "covers 67% of the Spirit shortfall (-51 to -17 unreserved), all of it without Convalescence"
         );
     }
 
