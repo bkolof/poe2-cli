@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use anyhow::Result;
 use poe2::market::{self, EXCHANGE_TYPES, Rates};
 use poe2::pob::Pob;
-use poe2::pob::model::{Craft, ModSource};
+use poe2::pob::model::{Craft, Impact, ModSource};
 use poe2::trade::price::{self, Offer};
 use poe2::trade::query::{self, Additions, Filter, Range, Require};
 use poe2::trade::{self, Total};
@@ -497,6 +497,18 @@ fn rule_line(source: &ModSource) {
     }
 }
 
+/// "PoB's value, added at a middle roll: +0.0% DPS, +0.0% EHP (score 0.0 +
+/// 48 Spirit)": the score with its threshold credit apart, as rankings show
+/// it, so a credit does not read like a big DPS or defence gain.
+fn value_line(impact: &Impact, by: Rank) -> String {
+    format!(
+        "PoB's value, added at a middle roll: {:+.1}% DPS, {:+.1}% EHP (score {})",
+        impact.dps_percent,
+        impact.ehp_percent,
+        crate::report::score_text(crate::report::score(impact, by), impact)
+    )
+}
+
 fn take_and_value(source: &ModSource, by: Rank) {
     if source.can_take {
         println!("  The equipped item can take it.");
@@ -508,12 +520,7 @@ fn take_and_value(source: &ModSource, by: Rank) {
         return;
     };
     let impact = &value.impact;
-    println!(
-        "  PoB's value, added at a middle roll: {:+.1}% DPS, {:+.1}% EHP (score {:.1})",
-        impact.dps_percent,
-        impact.ehp_percent,
-        crate::report::score(impact, by)
-    );
+    println!("  {}", value_line(impact, by));
 
     for change in &value.changes {
         println!(
@@ -526,7 +533,7 @@ fn take_and_value(source: &ModSource, by: Rank) {
         println!("    Breaks: {problem}");
     }
 
-    if let Some(note) = crate::report::defence_note(impact) {
+    for note in crate::report::impact_notes(impact) {
         println!("    Note: {note}");
     }
 
@@ -632,6 +639,41 @@ mod tests {
         ]));
         assert!(target(&several).unwrap_err().contains("several mods match"));
         assert!(target(&craft(serde_json::json!([]))).is_err());
+    }
+
+    #[test]
+    fn splits_the_value_into_its_score_and_threshold_credit() {
+        use poe2::pob::model::ThresholdMove;
+
+        let impact = Impact {
+            points: 1,
+            dps_percent: 0.0,
+            ehp_percent: 0.0,
+            max_hit_percent: None,
+            max_hits: Vec::new(),
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: None,
+            hits: None,
+            conditions: Vec::new(),
+            problems: Vec::new(),
+            thresholds: vec![ThresholdMove {
+                keep: "SpiritUnreserved>=0".into(),
+                before: -50.0,
+                after: -2.0,
+                progress: 0.96,
+                fixed: false,
+                without: None,
+            }],
+        };
+        assert_eq!(
+            value_line(&impact, Rank::Balanced),
+            "PoB's value, added at a middle roll: +0.0% DPS, +0.0% EHP (score 0.0 + 48 Spirit)"
+        );
+        assert_eq!(
+            crate::report::impact_notes(&impact),
+            ["covers 96% of the Spirit shortfall (-50 to -2 unreserved)"]
+        );
     }
 
     #[test]

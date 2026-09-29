@@ -809,7 +809,9 @@ the same group. For Fists of Stone gloves (Martial Artist), PoB checks the
 Fists of Stone base, not the base the gloves really are; it says so.
 
 It shows PoB's value of adding the mod at a middle roll, and how PoB reads it
-(mod names and the config conditions they need). "Not modelled" notes say
+(mod names and the config conditions they need). The score splits off
+threshold credit as rankings do ("score 0.0 + 48 Spirit"), with the note
+that explains it ("covers 96% of the Spirit shortfall"). "Not modelled" notes say
 when PoB does not read part of the text, when a config condition is off (with
 the `--config` to turn it on), or when nothing changes. PoB's value counts
 only what it reads: if a guide wants a mod for something else (the Kurgal
