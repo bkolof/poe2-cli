@@ -24,8 +24,8 @@ use serde_json::Value;
 use crate::Rank;
 use crate::report::{
     addition_lines, capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line,
-    impact_notes, left_out, listing_notes, rejections, score, score_text, spirit_shortfall_line,
-    thousands,
+    impact_notes, left_out, listing_notes, rank_by_score, rejections, score, score_text,
+    spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -198,7 +198,7 @@ pub fn gather(
     let sheet = pob.sheet()?;
     let mut tree = pob.tree_suggestions(TREE_DISTANCE)?;
     tree.retain(|s| score(&s.impact, by) > 0.0);
-    tree.sort_by(|a, b| score(&b.impact, by).total_cmp(&score(&a.impact, by)));
+    rank_by_score(&mut tree, |s| score(&s.impact, by), |s| &s.impact);
     tree.truncate(TREE_SUGGESTIONS);
     // PoB estimates the level the allocated passives need; the levels
     // beyond it are points to spend.
@@ -1480,6 +1480,7 @@ mod tests {
                     dps_percent: 1.0,
                     ehp_percent: 0.0,
                     max_hit_percent: None,
+                    max_hits: Vec::new(),
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,

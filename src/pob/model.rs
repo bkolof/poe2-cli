@@ -589,6 +589,10 @@ pub struct Impact {
     /// The change in the lowest of PoB's max hits per damage type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_hit_percent: Option<f64>,
+    /// PoB's max hit per damage type before and after, for the types it
+    /// reports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_hits: Vec<MaxHitChange>,
     pub life: f64,
     pub energy_shield: f64,
     /// The build's Runic Ward before and after, when the change moves it.
@@ -621,6 +625,15 @@ pub struct Impact {
 /// PoB's Runic Ward total before and after a change.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WardChange {
+    pub before: f64,
+    pub after: f64,
+}
+
+/// PoB's max hit of one damage type before and after a change.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct MaxHitChange {
+    /// "Physical", "Fire", "Cold", "Lightning" or "Chaos".
+    pub kind: String,
     pub before: f64,
     pub after: f64,
 }

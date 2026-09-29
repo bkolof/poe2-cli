@@ -2742,3 +2742,27 @@ fn the_report_carries_the_passives_config_conditions() {
         );
     }
 }
+
+#[test]
+fn impacts_carry_each_types_max_hit() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // Every type PoB reports, and the lowest max hit's change is that of the
+    // lowest type before to the lowest after.
+    for suggestion in pob.tree_suggestions(4).unwrap() {
+        let impact = &suggestion.impact;
+        assert_eq!(impact.max_hits.len(), 5, "{impact:?}");
+        let lowest = |value: fn(&poe2::pob::model::MaxHitChange) -> f64| {
+            impact.max_hits.iter().map(value).fold(f64::INFINITY, f64::min)
+        };
+        let change = lowest(|m| m.after) / lowest(|m| m.before) * 100.0 - 100.0;
+        assert!(
+            (impact.max_hit_percent.unwrap() - change).abs() < 1e-6,
+            "{}: {impact:?}",
+            suggestion.name
+        );
+    }
+}

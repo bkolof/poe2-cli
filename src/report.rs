@@ -4,8 +4,8 @@ use std::time::SystemTime;
 
 use poe2::ninja::{Character, CharacterSummary};
 use poe2::pob::model::{
-    BuildInfo, GemInfo, GemLevel, Impact, ModInfo, SidebarRow, SkillDps, SlotUpgrades,
-    TreeSuggestion, UniqueInfo, WhatIf,
+    BuildInfo, GemInfo, GemLevel, Impact, MaxHitChange, ModInfo, SidebarRow, SkillDps,
+    SlotUpgrades, TreeSuggestion, UniqueInfo, WhatIf,
 };
 
 use crate::Rank;
@@ -1795,6 +1795,80 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
     (total + credit) / f64::from(impact.points.max(1))
 }
 
+/// How close two scores must be for a ranking to order them by the average
+/// max hit change instead. Where defence counts the lowest max hit, every
+/// change that lifts the lowest type past the next one scores the same, as
+/// that type then caps it; the average tells a big gain from a small one.
+pub const SCORE_TIE: f64 = 0.05;
+
+/// The average change of PoB's max hits, in percent, over the damage types
+/// it reports.
+pub fn average_max_hit(impact: &Impact) -> Option<f64> {
+    let changes: Vec<f64> = impact.max_hits.iter().filter_map(max_hit_change).collect();
+    (!changes.is_empty()).then(|| changes.iter().sum::<f64>() / changes.len() as f64)
+}
+
+fn max_hit_change(max_hit: &MaxHitChange) -> Option<f64> {
+    (max_hit.before != 0.0).then(|| max_hit.after / max_hit.before * 100.0 - 100.0)
+}
+
+/// Sorts rows best first by score, then breaks ties (see `break_ties`).
+pub fn rank_by_score<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl Fn(&T) -> &Impact) {
+    rows.sort_by(|a, b| score(b).total_cmp(&score(a)));
+    break_ties(rows, score, impact);
+}
+
+/// Among rows sorted best first by score, puts those within `SCORE_TIE` of
+/// the first of their run in order of the average max hit change, highest
+/// first. It only orders ties: no score changes.
+pub fn break_ties<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl Fn(&T) -> &Impact) {
+    let average = |row: &T| average_max_hit(impact(row)).unwrap_or(f64::NEG_INFINITY);
+    let mut start = 0;
+
+    while start < rows.len() {
+        let top = score(&rows[start]);
+        let tied = rows[start..]
+            .iter()
+            .take_while(|row| top - score(row) <= SCORE_TIE)
+            .count();
+        rows[start..start + tied].sort_by(|a, b| average(b).total_cmp(&average(a)));
+        start += tied;
+    }
+}
+
+/// How far another type's max hit must move from the lowest max hit's
+/// change, in points, for a row to name it.
+const MAX_HIT_SPREAD: f64 = 10.0;
+
+/// "chaos max hit +54.2%; the lowest is now physical (+2.9%)": when the
+/// lowest type changes, or another type moves much more or less than the
+/// lowest. The lowest max hit alone cannot show that a change lifted the
+/// weakest type past the next one, which then caps the gain.
+pub fn lowest_type_note(impact: &Impact) -> Option<String> {
+    let lowest = impact.max_hit_percent?;
+    let known = || impact.max_hits.iter().filter(|m| m.before != 0.0);
+    let before = known().min_by(|a, b| a.before.total_cmp(&b.before))?;
+    let after = known().min_by(|a, b| a.after.total_cmp(&b.after))?;
+    let line = |max_hit: &MaxHitChange, now: &str| {
+        format!(
+            "{} max hit {:+.1}%; the lowest is {now} {} ({lowest:+.1}%)",
+            max_hit.kind.to_lowercase(),
+            max_hit_change(max_hit).unwrap_or(0.0),
+            after.kind.to_lowercase()
+        )
+    };
+
+    if before.kind != after.kind {
+        return Some(line(before, "now"));
+    }
+
+    let spread = |max_hit: &MaxHitChange| (max_hit_change(max_hit).unwrap_or(0.0) - lowest).abs();
+    let furthest = known()
+        .filter(|m| m.kind != after.kind)
+        .max_by(|a, b| spread(a).total_cmp(&spread(b)))?;
+    (spread(furthest) > MAX_HIT_SPREAD).then(|| line(furthest, "still"))
+}
+
 /// One threshold's credit (see `THRESHOLD_CREDIT`).
 fn threshold_credit(threshold: &ThresholdMove) -> f64 {
     THRESHOLD_CREDIT / 2.0 * (threshold.progress.min(1.0) + f64::from(u8::from(threshold.fixed)))
@@ -1864,11 +1938,17 @@ pub fn defence_percent(impact: &Impact) -> f64 {
 }
 
 /// What a candidate does that its numbers alone do not show: thresholds the
-/// build fails that it meets or moves toward, EHP ranked by the max hit, and
-/// config conditions its value depends on.
+/// build fails that it meets or moves toward, EHP ranked by the max hit (and
+/// then how the lowest type moved), and config conditions its value depends
+/// on.
 pub fn impact_notes(impact: &Impact) -> Vec<String> {
     let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
     notes.extend(defence_note(impact));
+
+    if ehp_by_max_hit(impact).is_some() {
+        notes.extend(lowest_type_note(impact));
+    }
+
     notes.extend(impact.conditions.iter().cloned());
     notes
 }
@@ -2120,6 +2200,7 @@ mod tests {
             dps_percent: 10.0,
             ehp_percent: -4.0,
             max_hit_percent: None,
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2173,6 +2254,7 @@ mod tests {
             dps_percent: -20.0,
             ehp_percent: 0.0,
             max_hit_percent: None,
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2291,6 +2373,7 @@ mod tests {
             dps_percent: 2.0,
             ehp_percent,
             max_hit_percent,
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2325,6 +2408,7 @@ mod tests {
             dps_percent: 0.0,
             ehp_percent,
             max_hit_percent: Some(max_hit_percent),
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2369,6 +2453,7 @@ mod tests {
             dps_percent: 0.0,
             ehp_percent,
             max_hit_percent,
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: ward.map(|(before, after)| WardChange { before, after }),
@@ -2423,6 +2508,7 @@ mod tests {
             dps_percent: 0.0,
             ehp_percent: -38.5,
             max_hit_percent,
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: ward.map(|(before, after)| WardChange { before, after }),
@@ -2454,6 +2540,7 @@ mod tests {
             dps_percent: 1.0,
             ehp_percent,
             max_hit_percent,
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2534,6 +2621,7 @@ mod tests {
                 dps_percent,
                 ehp_percent: 0.0,
                 max_hit_percent: None,
+                max_hits: Vec::new(),
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -2663,6 +2751,7 @@ mod tests {
             dps_percent: 5.0,
             ehp_percent: 1.0,
             max_hit_percent: Some(-4.0),
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2713,6 +2802,7 @@ mod tests {
             dps_percent: 0.0,
             ehp_percent: -0.002,
             max_hit_percent: Some(-13.3),
+            max_hits: Vec::new(),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2762,6 +2852,7 @@ mod tests {
                 dps_percent: 10.84,
                 ehp_percent: 0.0,
                 max_hit_percent: None,
+                max_hits: Vec::new(),
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -2794,6 +2885,7 @@ mod tests {
                     dps_percent: 1.0,
                     ehp_percent: 0.0,
                     max_hit_percent: None,
+                    max_hits: Vec::new(),
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,
@@ -2846,6 +2938,7 @@ mod tests {
                     dps_percent: 1.0,
                     ehp_percent: 0.0,
                     max_hit_percent: None,
+                    max_hits: Vec::new(),
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,
@@ -2960,6 +3053,7 @@ mod tests {
                     dps_percent: 1.0,
                     ehp_percent: 4.5,
                     max_hit_percent: Some(max_hit),
+                    max_hits: Vec::new(),
                     life: 0.0,
                     energy_shield: -2659.0,
                     ward: None,
@@ -2996,5 +3090,127 @@ mod tests {
                 "Keep what the Body Armour gives: --filter es=168 (half its 337 energy shield, which give 76% of the build's).",
             ]
         );
+    }
+
+    /// An impact ranked by the lowest max hit, as with whole hits, with each
+    /// type's max hit before and after.
+    fn max_hits_impact(max_hit_percent: f64, max_hits: &[(&str, f64, f64)]) -> Impact {
+        use poe2::pob::model::{HitsChange, MaxHitChange};
+
+        Impact {
+            points: 1,
+            dps_percent: 0.0,
+            ehp_percent: 3.8,
+            max_hit_percent: Some(max_hit_percent),
+            max_hits: max_hits
+                .iter()
+                .map(|&(kind, before, after)| MaxHitChange {
+                    kind: kind.into(),
+                    before,
+                    after,
+                })
+                .collect(),
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: None,
+            hits: Some(HitsChange {
+                before: 26.0,
+                after: 27.0,
+            }),
+            conditions: Vec::new(),
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn orders_tied_scores_by_the_average_max_hit() {
+        // Chaos is lowest at 7,224, physical next at 7,430. Chaos resistance
+        // lifts chaos past physical, and both rows score the physical cap.
+        let big = max_hits_impact(
+            2.85,
+            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
+        );
+        let small = max_hits_impact(
+            2.85,
+            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 7500.0)],
+        );
+        assert!(average_max_hit(&big).unwrap() > average_max_hit(&small).unwrap());
+
+        let mut rows = vec![("small", 2.9, &small), ("big", 2.86, &big)];
+        rank_by_score(&mut rows, |r| r.1, |r| r.2);
+        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(names, ["big", "small"]);
+
+        // Scores further apart than a tie keep their order, whatever the
+        // average; scores stay as they were.
+        let mut rows = vec![("big", 2.8, &big), ("small", 2.9, &small)];
+        rank_by_score(&mut rows, |r| r.1, |r| r.2);
+        let order: Vec<(&str, f64)> = rows.iter().map(|r| (r.0, r.1)).collect();
+        assert_eq!(order, [("small", 2.9), ("big", 2.8)]);
+
+        // Without max hits, ties keep their order.
+        let none = Impact {
+            max_hits: Vec::new(),
+            ..max_hits_impact(2.85, &[])
+        };
+        assert_eq!(average_max_hit(&none), None);
+        let mut rows = vec![
+            ("first", 1.0, &none),
+            ("second", 1.0, &none),
+            ("big", 1.0, &big),
+        ];
+        rank_by_score(&mut rows, |r| r.1, |r| r.2);
+        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(names, ["big", "first", "second"]);
+    }
+
+    #[test]
+    fn notes_when_the_lowest_max_hit_type_changes() {
+        // Chaos lifted past physical: the lowest is physical now.
+        let passed = max_hits_impact(
+            2.9,
+            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
+        );
+        assert_eq!(
+            lowest_type_note(&passed).unwrap(),
+            "chaos max hit +54.2%; the lowest is now physical (+2.9%)"
+        );
+        assert!(
+            impact_notes(&passed)
+                .contains(&"chaos max hit +54.2%; the lowest is now physical (+2.9%)".into())
+        );
+
+        // Another type moving much more than the lowest.
+        let fire = max_hits_impact(
+            1.0,
+            &[
+                ("Physical", 7430.0, 7430.0),
+                ("Fire", 9000.0, 11700.0),
+                ("Chaos", 7224.0, 7296.0),
+            ],
+        );
+        assert_eq!(
+            lowest_type_note(&fire).unwrap(),
+            "fire max hit +30.0%; the lowest is still chaos (+1.0%)"
+        );
+
+        // Every type moving alike, or no per-type max hits: no note.
+        let alike = max_hits_impact(
+            5.0,
+            &[("Physical", 7430.0, 7800.0), ("Chaos", 7224.0, 7585.0)],
+        );
+        assert_eq!(lowest_type_note(&alike), None);
+        assert_eq!(lowest_type_note(&max_hits_impact(5.0, &[])), None);
+
+        // Rankings that count EHP leave it out of the row's notes.
+        let by_ehp = Impact {
+            hits: None,
+            ..max_hits_impact(
+                2.9,
+                &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
+            )
+        };
+        assert!(impact_notes(&by_ehp).is_empty());
     }
 }

@@ -468,6 +468,19 @@ local function impact(baseOutput, output, points, warnings)
 	end
 
 	local oldMaxHit, newMaxHit = lowestMaxHit(baseOutput), lowestMaxHit(output)
+	-- Each type's max hit before and after, which rankings use to order
+	-- ties, and to say when the lowest type changes: the lowest max hit
+	-- stops rising once another type is lower.
+	local maxHits = {}
+
+	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local before, after = baseOutput[kind .. "MaximumHitTaken"], output[kind .. "MaximumHitTaken"]
+
+		if before and after then
+			table.insert(maxHits, { kind = kind, before = before, after = after })
+		end
+	end
+
 	-- PoB's EHP swings far more with Runic Ward than the ward is worth, so
 	-- rankings count the max hit instead when the ward moves.
 	local oldWard, newWard = baseOutput.Ward or 0, output.Ward or 0
@@ -484,6 +497,7 @@ local function impact(baseOutput, output, points, warnings)
 		dpsPercent = percent("CombinedDPS"),
 		ehpPercent = percent("TotalEHP"),
 		maxHitPercent = oldMaxHit and newMaxHit and oldMaxHit ~= 0 and (newMaxHit / oldMaxHit * 100 - 100) or nil,
+		maxHits = #maxHits > 0 and maxHits or nil,
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
 		ward = oldWard ~= newWard and { before = oldWard, after = newWard } or nil,

@@ -10,7 +10,7 @@ use poe2::trade::query::Search;
 use serde::{Deserialize, Serialize};
 
 use crate::Rank;
-use crate::report::{score, score_credit};
+use crate::report::{break_ties, score, score_credit};
 
 /// The league to price in: the one given, the character's own, or the
 /// current challenge league.
@@ -97,6 +97,11 @@ pub fn rank_uniques(
         .collect();
 
     priced.sort_by(|a, b| b.upgrade.cmp(&a.upgrade).then(b.score.total_cmp(&a.score)));
+
+    for group in priced.chunk_by_mut(|a, b| a.upgrade == b.upgrade) {
+        break_ties(group, |u| u.score, |u| &u.candidate.impact);
+    }
+
     let (mut upgrades, mut broken) = (0, 0);
     priced.retain(|u| {
         let count = if u.upgrade {
@@ -250,21 +255,33 @@ pub fn rank_listings(
             .then(b.score.total_cmp(&a.score))
             .then_with(|| a.listing.id.cmp(&b.listing.id))
     });
+    let eligible = |listing: &PricedListing| {
+        listing.divines.is_some()
+            && listing.listing.meets_requirements
+            && listing.listing.impact.problems.is_empty()
+    };
     let mut best_so_far: Option<f64> = None;
 
-    for listing in &mut priced {
-        let eligible = listing.divines.is_some()
-            && listing.listing.meets_requirements
-            && listing.listing.impact.problems.is_empty();
-        let beats = match best_so_far {
-            Some(best) => listing.score > best + BEST_VALUE_MARGIN,
-            None => listing.score > 0.0,
+    for same_price in priced.chunk_by_mut(|a, b| a.divines == b.divines) {
+        break_ties(same_price, |l| l.score, |l| &l.listing.impact);
+        let beats = |score: f64| match best_so_far {
+            Some(best) => score > best + BEST_VALUE_MARGIN,
+            None => score > 0.0,
         };
-
-        if eligible && beats {
-            listing.best_value = true;
-            best_so_far = Some(listing.score);
-        }
+        let Some(pick) = same_price
+            .iter_mut()
+            .find(|l| eligible(l) && beats(l.score))
+        else {
+            continue;
+        };
+        pick.best_value = true;
+        // The tie order picks among listings a hair apart at one price; the
+        // next step is measured from the best of them, as without it.
+        best_so_far = same_price
+            .iter()
+            .filter(|l| eligible(l))
+            .map(|l| l.score)
+            .reduce(f64::max);
     }
 
     priced
@@ -292,6 +309,7 @@ mod tests {
                 dps_percent,
                 ehp_percent: 0.0,
                 max_hit_percent: None,
+                max_hits: Vec::new(),
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -491,5 +509,44 @@ mod tests {
         let ranked = rank_uniques(candidates, &[], None, 90, Rank::Dps, 1);
         let names: Vec<&str> = ranked.iter().map(|u| u.candidate.name.as_str()).collect();
         assert_eq!(names, ["big", "heavy"]);
+    }
+
+    #[test]
+    fn picks_the_higher_average_max_hit_among_tied_listings_at_a_price() {
+        use poe2::pob::model::MaxHitChange;
+
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: vec![Currency {
+                id: "exalted".into(),
+                name: "Exalted Orb".into(),
+                divines: 0.01,
+            }],
+        };
+        let with_chaos = |id: &str, exalted: f64, dps_percent: f64, chaos: f64| {
+            let mut listing = listing(id, exalted, dps_percent, true);
+            listing.impact.max_hits = vec![MaxHitChange {
+                kind: "Chaos".into(),
+                before: 7224.0,
+                after: chaos,
+            }];
+            listing
+        };
+        let listings = vec![
+            with_chaos("higher score", 10.0, 2.03, 7300.0),
+            with_chaos("more chaos", 10.0, 2.0, 11000.0),
+            with_chaos("next step", 20.0, 2.52, 7300.0),
+        ];
+
+        // At 10 exalted the two tie; the one with more max hit is best value.
+        // The step to the dearer listing is still measured from 2.03, which
+        // 2.52 does not beat by the margin.
+        let ranked = rank_listings(listings, &rates, None, Rank::Dps);
+        let order: Vec<String> = ranked
+            .iter()
+            .map(|l| format!("{}{}", l.listing.id, if l.best_value { "*" } else { "" }))
+            .collect();
+        assert_eq!(order, ["more chaos*", "higher score", "next step"]);
+        assert_eq!(ranked[0].score, 2.0);
     }
 }

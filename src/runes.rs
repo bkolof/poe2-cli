@@ -9,7 +9,9 @@ use poe2::pob::model::{RuneChoice, RuneSlot, Runes};
 use serde::Serialize;
 
 use crate::Rank;
-use crate::report::{impact_columns, impact_notes, rank_name, score, score_credit, score_text};
+use crate::report::{
+    impact_columns, impact_notes, rank_by_score, rank_name, score, score_credit, score_text,
+};
 
 /// The exchange overviews that price augments, by PoB's augment type.
 const AUGMENT_EXCHANGES: &[(&str, &str)] = &[
@@ -110,7 +112,7 @@ pub fn rank(
                         choice,
                     })
                     .collect();
-                choices.sort_by(|a, b| b.score.total_cmp(&a.score));
+                rank_by_score(&mut choices, |c| c.score, |c| &c.choice.impact);
                 choices.truncate(limit);
                 choices
             };
@@ -285,6 +287,7 @@ mod tests {
                 dps_percent: 1.0,
                 ehp_percent: 0.0,
                 max_hit_percent: None,
+                max_hits: Vec::new(),
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -329,6 +332,7 @@ mod tests {
                 dps_percent: 0.0,
                 ehp_percent: -0.02,
                 max_hit_percent: Some(-2.0),
+                max_hits: Vec::new(),
                 life: 0.0,
                 energy_shield: -208.0,
                 ward: Some(WardChange {
