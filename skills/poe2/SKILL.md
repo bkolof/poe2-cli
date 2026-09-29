@@ -289,7 +289,9 @@ runes, craft, trade search and scan, report, export, ...).
   lowest is still chaos" for another type). It names a type only when that
   moves more than 10 points further in the better direction than the
   lowest: it rises more, or falls less while the lowest falls. A type that
-  moves about as the lowest does, or worse, goes unnamed. `whatif` prints the same line as a note, so a
+  moves about as the lowest does, or worse, goes unnamed. A row whose Runic
+  Ward or EHP note already gives the lowest max hit leaves it out of this
+  one ("...; chaos max hit +29.1%; the lowest is now physical"). `whatif` prints the same line as a note, so a
   +54% chaos max hit that counts as +2.9% reads as such. Rankings (`upgrades`, `tree`, `uniques-for`,
   `runes`, and trade listings at one price) order scores that show the same
   to a tenth by the average change of the max hits over the damage types, so the

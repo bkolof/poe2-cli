@@ -1873,13 +1873,24 @@ const MAX_HIT_SPREAD: f64 = 10.0;
 /// the weakest type past the next one, which then caps the gain. A type
 /// that moves about as the lowest does, or worse, adds nothing to it.
 pub fn lowest_type_note(impact: &Impact) -> Option<String> {
+    type_note(impact, true)
+}
+
+/// `lowest_type_note`, with the lowest max hit's change left out unless
+/// `with_lowest`: a row whose other note already gives it says it once.
+fn type_note(impact: &Impact, with_lowest: bool) -> Option<String> {
     let lowest = impact.max_hit_percent?;
     let known = || impact.max_hits.iter().filter(|m| m.before != 0.0);
     let before = known().min_by(|a, b| a.before.total_cmp(&b.before))?;
     let after = known().min_by(|a, b| a.after.total_cmp(&b.after))?;
     let line = |max_hit: &MaxHitChange, now: &str| {
+        let value = if with_lowest {
+            format!(" ({lowest:+.1}%)")
+        } else {
+            String::new()
+        };
         format!(
-            "{} max hit {:+.1}%; the lowest is {now} {} ({lowest:+.1}%)",
+            "{} max hit {:+.1}%; the lowest is {now} {}{value}",
             max_hit.kind.to_lowercase(),
             max_hit_change(max_hit).unwrap_or(0.0),
             after.kind.to_lowercase()
@@ -1985,16 +1996,20 @@ pub fn row_notes(impact: &Impact) -> Vec<String> {
 fn notes(impact: &Impact, listed: bool) -> Vec<String> {
     let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
     let by_max_hit = ehp_by_max_hit(impact);
-    let types = by_max_hit.and_then(|_| lowest_type_note(impact));
+    let types = |with_lowest| by_max_hit.and_then(|_| type_note(impact, with_lowest));
 
     match by_max_hit {
         Some(max_hit) if listed && impact.ward.is_none() && quantised_hits(impact).is_some() => {
             if defence_moves(impact) {
-                notes.push(types.unwrap_or_else(|| format!("lowest max hit {max_hit:+.1}%")));
+                notes.push(types(true).unwrap_or_else(|| format!("lowest max hit {max_hit:+.1}%")));
             }
         }
         _ => {
-            notes.extend(defence_note(impact));
+            let defence = defence_note(impact);
+            // A row reads as one line, and the defence note gives the
+            // lowest max hit already.
+            let types = types(!listed || defence.is_none());
+            notes.extend(defence);
             notes.extend(types);
         }
     }
@@ -3443,6 +3458,35 @@ mod tests {
             ],
         );
         assert_eq!(lowest_type_note(&fire), None);
+    }
+
+    #[test]
+    fn gives_the_lowest_max_hit_once_in_a_row() {
+        use poe2::pob::model::WardChange;
+
+        // The boots: Runic Ward falls, chaos rises, physical is now lowest.
+        let boots = Impact {
+            ehp_percent: -34.6,
+            ward: Some(WardChange {
+                before: 117.0,
+                after: 67.0,
+            }),
+            hits: None,
+            ..max_hits_impact(
+                3.0,
+                &[("Physical", 7430.0, 7430.0), ("Chaos", 7214.0, 9313.0)],
+            )
+        };
+        assert_eq!(
+            row_notes(&boots).join("; "),
+            "Runic Ward 117 to 67: ranked by the lowest max hit (+3.0%) rather than EHP (-34.6%); \
+             chaos max hit +29.1%; the lowest is now physical"
+        );
+        // Standing alone, each note stays complete.
+        assert_eq!(
+            impact_notes(&boots)[1],
+            "chaos max hit +29.1%; the lowest is now physical (+3.0%)"
+        );
     }
 
     #[test]
