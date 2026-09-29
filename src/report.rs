@@ -656,7 +656,7 @@ pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
     }
 
     println!(
-        "Ranked by {} per point. Totals include the path to each passive.\n",
+        "Ranked per point by {}. Totals include the path to each passive.\n",
         rank_name(by)
     );
 
@@ -1949,11 +1949,9 @@ pub fn impact_columns(impact: &Impact) -> String {
 
 pub fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => {
-            "DPS % + EHP % (or the lowest max hit % in place of EHP when it falls further or Runic Ward changes)"
-        }
+        Rank::Balanced => "DPS % + defence % (defence: EHP, or the lowest max hit where noted)",
         Rank::Dps => "DPS %",
-        Rank::Ehp => "EHP % (or the lowest max hit % when it falls further or Runic Ward changes)",
+        Rank::Ehp => "defence % (EHP, or the lowest max hit where noted)",
     }
 }
 
@@ -2684,6 +2682,19 @@ mod tests {
                 "EHP +1.0% but the lowest max hit -4.0%: ranked by the max hit",
                 "counts only while the enemy is Ignited; the config assumes it is"
             ]
+        );
+    }
+
+    #[test]
+    fn names_the_ranking_briefly() {
+        assert_eq!(
+            rank_name(Rank::Balanced),
+            "DPS % + defence % (defence: EHP, or the lowest max hit where noted)"
+        );
+        assert_eq!(rank_name(Rank::Dps), "DPS %");
+        assert_eq!(
+            rank_name(Rank::Ehp),
+            "defence % (EHP, or the lowest max hit where noted)"
         );
     }
 

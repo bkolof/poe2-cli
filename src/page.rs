@@ -718,7 +718,7 @@ impl Page {
         };
         let _ = writeln!(
             html,
-            "<p>{unspent}{required} The best passives within {TREE_DISTANCE} points, paths included, ranked by {} per point:</p>",
+            "<p>{unspent}{required} The best passives within {TREE_DISTANCE} points, paths included, ranked per point by {}:</p>",
             rank_name(self.by)
         );
 
@@ -1104,11 +1104,9 @@ fn utc(time: &str) -> String {
 
 fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => {
-            "DPS % plus EHP %, or the lowest max hit % in place of EHP when it falls further or Runic Ward changes"
-        }
+        Rank::Balanced => "DPS % plus defence % (defence: EHP, or the lowest max hit where noted)",
         Rank::Dps => "DPS %",
-        Rank::Ehp => "EHP %, or the lowest max hit % when it falls further or Runic Ward changes",
+        Rank::Ehp => "defence % (EHP, or the lowest max hit where noted)",
     }
 }
 
@@ -1392,6 +1390,7 @@ mod tests {
             .unwrap()
             .render();
         let plan = &page[page.find("id=\"plan\"").unwrap()..page.find("id=\"tree\"").unwrap()];
+        assert!(page.contains("paths included, ranked per point by DPS % plus defence % (defence: EHP, or the lowest max hit where noted):</p>"));
 
         assert!(
             plan.contains("<li>Note: PoB gives movement speed no weight, so this search keeps what the Boots give, 30% movement speed: --require &quot;movement speed=30&quot;; your own movement speed requirement replaces it.</li>"),

@@ -235,11 +235,15 @@ runes, craft, trade search and scan, report, export, ...).
   that grant "+5 to any Attribute" count as worth nothing until allocated,
   so paths through them look slightly worse than they are.
 - Rankings (`tree`, `upgrades`, `runes`, `uniques-for`, `craft`, trade
-  searches and `report`) count EHP %, except when the lowest max hit falls
-  by more: defence is then the worse of the two. A build whose EHP barely
-  depends on energy shield shows EHP -0.0% for an item that takes a quarter
-  of it; the lowest max hit's change counts instead, and the line says
-  "EHP -0.0% but the lowest max hit -13.3%: ranked by the max hit".
+  searches and `report`) count defence, which headers name as "defence: EHP,
+  or the lowest max hit where noted". The full rule: defence is EHP %, but
+  the lowest max hit's change when that falls by more than EHP moves, when
+  the change moves Runic Ward, or when PoB's hits survived are whole before
+  and after (this point and the two below), and each row where that happens
+  says so. A build whose EHP barely depends on energy shield shows EHP -0.0%
+  for an item that takes a quarter of it; the lowest max hit's change counts
+  instead, and the line says "EHP -0.0% but the lowest max hit -13.3%:
+  ranked by the max hit".
 - PoB's EHP overweights Runic Ward: it adds the ward on top of life and
   energy shield and swings far more with it than the ward is worth. Taking
   off Runeforged boots with 50 ward can show EHP -38.5% while the max hit
