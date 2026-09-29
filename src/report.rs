@@ -2227,6 +2227,7 @@ mod tests {
             reason: reason.into(),
             problem: problem.into(),
             filter,
+            defence: false,
         };
         let needs = [
             need(

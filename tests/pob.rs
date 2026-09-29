@@ -2023,3 +2023,25 @@ fn names_the_skill_without_which_spirit_is_covered() {
     assert!(covered[0].fixed);
     assert!(covered[0].without.is_none());
 }
+
+#[test]
+fn keeps_what_the_item_protects_the_build_with() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&spirit_short_xml()).unwrap();
+
+    // The body armour's energy shield is most of the build's; a search that
+    // lowers PoB's minimum weight requires half of the item's own.
+    let defence = pob
+        .slot_needs("Body Armour")
+        .unwrap()
+        .into_iter()
+        .find(|n| n.defence)
+        .unwrap();
+    assert_eq!((defence.stat.as_str(), defence.value), ("es", 168.0));
+    assert!(defence.filter);
+    assert_eq!(
+        defence.reason,
+        "half its 337 energy shield, which give 76% of the build's"
+    );
+}

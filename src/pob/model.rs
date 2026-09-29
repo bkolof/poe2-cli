@@ -1071,9 +1071,14 @@ pub struct SlotNeed {
     pub reason: String,
     /// The part of a listing's problem that says it lacks this.
     pub problem: String,
-    /// Searched with the item filter instead: a sceptre's base Spirit.
+    /// Searched with the item filter instead: a sceptre's base Spirit, an
+    /// item's energy shield, armour or evasion.
     #[serde(default)]
     pub filter: bool,
+    /// The item's main defence, which searches that lower PoB's minimum
+    /// weight require.
+    #[serde(default)]
+    pub defence: bool,
 }
 
 /// A trade listing as PoB calculates it in the searched slot.

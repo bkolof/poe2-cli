@@ -16,8 +16,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
 use poe2::ninja::{self, Character};
 use poe2::pob::model::{
-    Attributes, ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotRunes,
-    SlotSpirit, TradeQueryRequest, TradeStat, WhatIfRequest,
+    Attributes, ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotNeed,
+    SlotRunes, SlotSpirit, TradeQueryRequest, TradeStat, WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
 use poe2::source::{LoadedBuild, Source};
@@ -1411,9 +1411,16 @@ impl TradeMarket {
                     jewel_type: jewel_type_id(*jewel_type).into(),
                 })?;
                 let (additions, spirit) = spirit_additions(pob, &slot, additions)?;
+                let (additions, defence) = keep_defence(
+                    &pob.slot_needs(&slot)?,
+                    pob_min_weight(&generated.query)?,
+                    &slot,
+                    &additions,
+                )?;
                 let (additions, caps) = cap_requirements(generated.attributes, &additions)?;
                 let mut search = additions.apply(&generated.query, generated.weights, resolve)?;
                 search.notes.extend(spirit);
+                search.notes.extend(defence);
                 search.notes.extend(caps);
                 search
             }
@@ -1715,6 +1722,73 @@ fn cover_spirit(
         additions,
         Some(format!(
             "{short}, so this search requires Spirit {need} ({flag}){more}; if nothing matches, no single item covers {what}. PoB gives Spirit no weight, so the search takes any PoB weight; your own --min-weight or Spirit requirement replaces both"
+        )),
+    ))
+}
+
+/// The minimum PoB's query sets for its weighted sum.
+fn pob_min_weight(query: &str) -> Result<Option<f64>> {
+    let query: serde_json::Value =
+        serde_json::from_str(query).context("PoB generated an invalid query")?;
+    Ok(query["query"]["stats"][0]["value"]["min"].as_f64())
+}
+
+/// A weighted search whose minimum weight is below PoB's (for Spirit, or the
+/// user's own) lets in items that give up what the slot's item protects the
+/// build with, as the minimum no longer asks for what PoB weighs. So it
+/// requires half the item's main defence (see `mainDefence` in `api.lua`),
+/// the requirement the rejected listings' hint gives. The user's own filter
+/// or requirement on that defence replaces it.
+fn keep_defence(
+    needs: &[SlotNeed],
+    pob_min: Option<f64>,
+    slot: &str,
+    additions: &Additions,
+) -> Result<(Additions, Option<String>)> {
+    let mut additions = additions.clone();
+    let lowered = matches!((additions.min_weight, pob_min), (Some(min), Some(pob)) if min < pob);
+    let Some(need) = needs.iter().find(|n| n.defence).filter(|_| lowered) else {
+        return Ok((additions, None));
+    };
+    let value = format!("{}={}", need.stat, need.value);
+    // "maximum life" is found by "life" too.
+    let word = need.stat.rsplit(' ').next().unwrap_or(&need.stat);
+    let (own, flag) = if need.filter {
+        (
+            additions.filter.iter().any(|f| f.id() == need.stat),
+            format!("--filter {value}"),
+        )
+    } else {
+        (
+            additions
+                .require
+                .iter()
+                .any(|r| r.stat.to_lowercase().contains(word)),
+            format!("--require \"{value}\""),
+        )
+    };
+
+    if own {
+        return Ok((additions, None));
+    }
+
+    if need.filter {
+        additions.filter.push(value.parse()?);
+    } else {
+        additions.require.push(value.parse()?);
+    }
+
+    Ok((
+        additions,
+        Some(format!(
+            "Below PoB's minimum weight, listings need not keep what the {slot} protects the build with, so this search requires {flag} ({}); your own {} {} replaces it",
+            need.reason,
+            if need.filter { "--filter" } else { "--require" },
+            if need.filter {
+                need.stat.as_str()
+            } else {
+                word
+            }
         )),
     ))
 }
@@ -2298,5 +2372,70 @@ mod tests {
             ),
             "not modelled: charm uptime; PoB counts 13 listings' \"while you have an active Charm\" mods as always on, but the game uses charms only on their condition (Silver Charm: Used when you become Frozen); they are ranked without those mods, marked \"active-Charm mods not ranked\""
         );
+    }
+
+    #[test]
+    fn keeps_the_main_defence_below_pobs_minimum_weight() {
+        let need = |stat: &str, value, filter| SlotNeed {
+            stat: stat.into(),
+            value,
+            reason: format!(
+                "half its {} {stat}, which give 76% of the build's",
+                value * 2.0
+            ),
+            problem: "lowest max hit falls by more than".into(),
+            filter,
+            defence: true,
+        };
+        let es = [need("es", 168.0, true)];
+        let with = |min_weight: Option<f64>| Additions {
+            min_weight,
+            ..Default::default()
+        };
+        let filters =
+            |a: &Additions| -> Vec<String> { a.filter.iter().map(|f| f.text.clone()).collect() };
+
+        // PoB's own minimum, or none lowered, needs nothing more.
+        for additions in [with(None), with(Some(10.0)), with(Some(25.0))] {
+            let (kept, note) = keep_defence(&es, Some(10.0), "Body Armour", &additions).unwrap();
+            assert!(kept.filter.is_empty() && note.is_none());
+        }
+
+        // The Spirit search's 0, or the user's own low minimum.
+        for min in [0.0, 4.0] {
+            let (kept, note) =
+                keep_defence(&es, Some(10.0), "Body Armour", &with(Some(min))).unwrap();
+            assert_eq!(filters(&kept), ["es=168"]);
+            assert_eq!(
+                note.unwrap(),
+                "Below PoB's minimum weight, listings need not keep what the Body Armour protects the build with, so this search requires --filter es=168 (half its 336 es, which give 76% of the build's); your own --filter es replaces it"
+            );
+        }
+
+        // The user's own filter on it replaces it.
+        let own = Additions {
+            filter: vec!["es=100".parse().unwrap()],
+            ..with(Some(0.0))
+        };
+        let (kept, note) = keep_defence(&es, Some(10.0), "Body Armour", &own).unwrap();
+        assert_eq!(filters(&kept), ["es=100"]);
+        assert!(note.is_none());
+
+        // Life is a stat to require, and any requirement on life replaces it.
+        let life = [need("maximum life", 52.0, false)];
+        let (kept, note) = keep_defence(&life, Some(10.0), "Amulet", &with(Some(0.0))).unwrap();
+        assert_eq!(kept.require[0].stat, "maximum life");
+        assert!(note.unwrap().contains("--require \"maximum life=52\""));
+        let own = Additions {
+            require: vec!["Life=80".parse().unwrap()],
+            ..with(Some(0.0))
+        };
+        let (kept, note) = keep_defence(&life, Some(10.0), "Amulet", &own).unwrap();
+        assert_eq!(kept.require.len(), 1);
+        assert!(note.is_none());
+
+        // An item that protects little has no main defence to keep.
+        let (kept, note) = keep_defence(&[], Some(10.0), "Ring 1", &with(Some(0.0))).unwrap();
+        assert!(kept.filter.is_empty() && kept.require.is_empty() && note.is_none());
     }
 }

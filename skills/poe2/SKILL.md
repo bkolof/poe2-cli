@@ -531,6 +531,14 @@ from poe.ninja, for the character's league.
   covers it: combine slots or reserve less. Your own `--min-weight` keeps
   that minimum (the note then gives the flags to add), and your own Spirit
   `--require` or `--filter` replaces the automatic one.
+- A weighted search whose minimum weight is below PoB's (the Spirit
+  search's 0, or your own low `--min-weight`) also requires half of the
+  slot item's main defence: the one it gives the build most of, energy
+  shield, armour, evasion or life, when at least a tenth of the build's.
+  That is `--filter es=N` (or `ar`, `ev`), or `--require "maximum life=N"`.
+  Without it the site's first listings are the ones PoB's sum favours, which
+  can all trade that defence away for Spirit. A note says what was added;
+  your own filter or requirement on it replaces it.
 - `--name` (a unique) or `--base` (an item base) replaces PoB's weighted
   search: it finds those items, cheapest first, and still calculates each in
   the slot. The advanced options below apply too, except `--min-weight` and

@@ -2742,9 +2742,72 @@ function poe2.slotSpirit(slotName)
 	}
 end
 
+-- The share of its main defence a search that lowers PoB's minimum weight
+-- requires of a new item. Half keeps out the items that give it up for what
+-- the search asks instead (Spirit), which the weighted sum would not, while
+-- items that make up the rest elsewhere still match.
+local defenceKept = 0.5
+
+-- The defence the item in a slot gives the build most of, as a share of the
+-- build's total with the slot emptied: energy shield, armour, evasion or
+-- life, when at least a tenth. As a need (see `slotNeeds`): half the item's
+-- own number, which the trade site's filter (or its life stat) tests, and the
+-- max hit problem trade listings that lose it get (see `evaluateListings`).
+local function mainDefence(item, baseOutput, without)
+	if not item then
+		return nil
+	end
+
+	local main, mainShare
+
+	for _, defence in ipairs({
+		{ stat = "EnergyShield", id = "es", name = "energy shield" },
+		{ stat = "Armour", id = "ar", name = "armour" },
+		{ stat = "Evasion", id = "ev", name = "evasion" },
+		{ stat = "Life", id = "maximum life", name = "life" },
+	}) do
+		local total = baseOutput[defence.stat] or 0
+		local share = total > 0 and (total - (without[defence.stat] or 0)) / total or 0
+
+		if share >= 0.1 and (not main or share > mainShare) then
+			main, mainShare = defence, share
+		end
+	end
+
+	if not main then
+		return nil
+	end
+
+	local own = 0
+
+	if main.stat == "Life" then
+		for _, mod in ipairs(itemMods(item) or {}) do
+			if mod.name == "Life" and mod.type == "BASE" and #mod == 0 then
+				own = own + mod.value
+			end
+		end
+	else
+		own = (item.armourData or {})[main.stat] or 0
+	end
+
+	if own <= 0 then
+		return nil
+	end
+
+	return {
+		stat = main.id,
+		value = math.floor(own * defenceKept),
+		reason = string.format("half its %d %s, which give %d%% of the build's", own, main.name,
+			math.floor(mainShare * 100 + 0.5)),
+		problem = "lowest max hit falls by more than",
+		filter = main.stat ~= "Life",
+		defence = true,
+	}
+end
+
 -- What the build needs from the item in a slot, calculated with the slot
--- emptied: an attribute a gem or item needs, Spirit for the reservations and
--- a capped resistance, each with how much a new item must give and the
+-- emptied: an attribute a gem or item needs, Spirit for the reservations, a
+-- capped resistance and its main defence (see `mainDefence`), each with how much a new item must give and the
 -- problem text a listing without it gets (see problems). For a trade
 -- search's hint on the listings it rejected.
 function poe2.slotNeeds(slotName)
@@ -2796,6 +2859,12 @@ function poe2.slotNeeds(slotName)
 				problem = elem .. " resistance falls below its cap",
 			})
 		end
+	end
+
+	local defence = mainDefence(item, baseOutput, without)
+
+	if defence then
+		table.insert(needs, defence)
 	end
 
 	-- An empty table would reach Rust as a map, not an empty list.
