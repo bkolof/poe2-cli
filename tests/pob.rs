@@ -2549,3 +2549,51 @@ fn ranks_defence_by_the_max_hit_when_the_hits_survived_are_whole() {
         );
     }
 }
+
+#[test]
+fn judges_uniques_as_trade_listings() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // Uniques that take much of the lowest max hit have that as a problem,
+    // as listings do, next to the ones PoB's impact already names.
+    let uniques = pob.uniques_for_slot("Amulet").unwrap();
+    let eye = uniques
+        .candidates
+        .iter()
+        .find(|c| c.name == "Eye of Chayula")
+        .unwrap();
+    assert!(
+        eye.impact
+            .problems
+            .iter()
+            .any(|p| p.starts_with("lowest max hit falls by more than 20%")),
+        "{:?}",
+        eye.impact
+    );
+
+    for candidate in &uniques.candidates {
+        let lost = candidate
+            .impact
+            .max_hit_percent
+            .is_some_and(|max_hit| max_hit < -20.0);
+        let flagged = candidate
+            .impact
+            .problems
+            .iter()
+            .any(|p| p.starts_with("lowest max hit falls by more than 20%"));
+        assert_eq!(lost, flagged, "{}: {:?}", candidate.name, candidate.impact);
+    }
+
+    // Uniques whose attributes the build lacks are marked, as listings are.
+    let boots = pob.uniques_for_slot("Boots").unwrap();
+    let json = serde_json::to_value(&boots.candidates).unwrap();
+    assert!(
+        json.as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["meetsRequirements"].is_boolean())
+    );
+}

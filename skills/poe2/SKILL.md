@@ -167,9 +167,9 @@ runes, craft, trade search and scan, report, export, ...).
   `LifeRegenRecovery`, `Minion.Life`, ...; case does not matter): for
   example `--keep "CritChance>=100"` for Cast on Critical, or
   `--keep "LifeRegenRecovery>=50"` for a build that needs its regeneration.
-  Changes that break a threshold get a warning in `whatif`, `tree`,
-  `upgrades` and `uniques-for`, and trade searches leave such items out of
-  the best value list.
+  Changes that break a threshold get a warning in `whatif`, `tree` and
+  `upgrades`; trade searches leave such items out of the best value list,
+  and `uniques-for` lists them apart from the upgrades.
 - A threshold the build does not meet as it is (a `--keep` it fails, which
   gets a note, or Spirit short of its reservations) is checked the other
   way: a change that moves further from it is a problem as above ("moves
@@ -181,8 +181,8 @@ runes, craft, trade search and scan, report, export, ...).
   of the ranking's percent per threshold: 50 in proportion to the gap it
   closes and 50 more for meeting it. So a Spirit amulet that covers the
   shortfall ranks above one with 20% more DPS that does not, as the build
-  cannot run all its skills without it. Trade listings and `runes` show
-  that credit apart from the rest of the score, as "-13.3 + 100 Spirit" (a
+  cannot run all its skills without it. Trade listings, `uniques-for` and
+  `runes` show that credit apart from the rest of the score, as "-13.3 + 100 Spirit" (a
   keep threshold is named as given); `--json` keeps `score` as the total and
   adds `scoreBase` and `scoreCredit` (and for `runes`, `notes`: the
   threshold, ward and max hit notes its rows show). A full fix with a negative base still
@@ -513,7 +513,13 @@ from poe.ninja, for the character's league.
 
 - `uniques-for` needs no login: it calculates every unique that fits the slot
   and joins poe.ninja prices. Try it before a trade search for slots where
-  uniques are common.
+  uniques are common. Uniques are judged as trade listings are: those that
+  would score but break something the build depends on (a threshold, a
+  capped resistance, movement speed, attributes it cannot wear them with, a
+  lowest max hit that falls by more than 20%) are not upgrades; they follow
+  under "N more would break something the build depends on:", each with
+  what it breaks (`upgrade` false in `--json`, which also has `score`,
+  `scoreBase` and `scoreCredit`). `--limit` applies to each list.
 - `trade search` lets PoB weight a trade site search by what each stat is
   worth to the build, fetches the best matches (`--fetch`, default 30) and
   calculates every one with PoB. It lists the best value at each price: each

@@ -1811,12 +1811,50 @@ function poe2.slotUpgrades(slotName)
 	}
 end
 
+-- How far, in percent, an item to buy (a trade listing, a unique) may lower
+-- the lowest max hit before that is a problem. Ordinary swaps trade a few
+-- percent between defences, and ranking by EHP or the max hit weighs that; a
+-- fifth of the biggest hit the build survives is a loss the player feels as
+-- deaths to hits it survived.
+local maxHitLoss = 20
+
+-- An item to buy that gives up much of what keeps the build alive has a
+-- problem, like a resistance below its cap: a threshold credit (a Spirit
+-- coat) could otherwise rank it best value.
+local function addMaxHitLoss(result)
+	if (result.maxHitPercent or 0) < -maxHitLoss then
+		result.problems = result.problems or {}
+		table.insert(result.problems, string.format("lowest max hit falls by more than %d%%: %.1f%%",
+			maxHitLoss, result.maxHitPercent))
+	end
+end
+
+-- Whether the character can wear an item in a slot after the swap. PoB
+-- calculates items the character cannot wear without complaint. Its
+-- requirement on the slot comes after the item's own "reduced Attribute
+-- Requirements" and the build's global ones, and its ReqStr and so on are 0
+-- when the build ignores requirements.
+local function meetsRequirements(output, slotName)
+	for _, attr in ipairs({ "Str", "Dex", "Int" }) do
+		local have = output[attr] or 0
+
+		if (output[attr .. "RequirementsOn" .. slotName] or 0) > have and (output["Req" .. attr] or 0) > have then
+			return false
+		end
+	end
+
+	return true
+end
+
 -- The impact of equipping each unique that fits a slot, in its current
 -- version and with middle rolls, in place of what the slot holds now. The
 -- slot is named as for trade searches, so `jewel` is an empty jewel socket.
+-- Each is judged as trade listings are: PoB's new item warnings and a large
+-- loss of the lowest max hit are problems, and requirements are checked.
 function poe2.uniquesForSlot(slotName)
 	local name = poe2.tradeSlot(slotName)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
+	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 	local candidates = {}
 
 	for _, list in pairs(data.uniques) do
@@ -1824,10 +1862,13 @@ function poe2.uniquesForSlot(slotName)
 			local item = new("Item"):Item(raw)
 
 			if item.base and build.itemsTab:IsItemValidForSlot(item, name) then
-				local result = impact(baseOutput, calcFunc({ repSlotName = name, repItem = item }), 1)
+				local output, warnings = withItemWarnings(function() return calcFunc({ repSlotName = name, repItem = item }) end)
+				local result = impact(baseOutput, output, 1, newWarnings(baseWarnings, warnings))
+				addMaxHitLoss(result)
 				result.name = item.title
 				result.base = item.baseName
 				result.levelRequired = item.requirements.level or 0
+				result.meetsRequirements = meetsRequirements(output, name)
 				table.insert(candidates, result)
 			end
 		end
@@ -4050,12 +4091,6 @@ local function disableCharmLines(item)
 	return lines
 end
 
--- How far, in percent, a trade listing may lower the lowest max hit before
--- that is a problem. Ordinary swaps trade a few percent between defences, and
--- ranking by EHP or the max hit weighs that; a fifth of the biggest hit the
--- build survives is a loss the player feels as deaths to hits it survived.
-local maxHitLoss = 20
-
 -- Trade listings calculated in a slot. PoB counts "while you have an active
 -- Charm" mods as always on while a charm is equipped, which the game does
 -- only for a charm's duration after its condition, so a jewel with such
@@ -4087,14 +4122,7 @@ function poe2.evaluateListings(slotName, bodies)
 				result.charm = { lines = charmLines, impact = counted }
 			end
 
-			-- A listing that gives up much of what keeps the build alive is a
-			-- problem, like a resistance below its cap: a threshold credit
-			-- (a Spirit coat) could otherwise rank it best value.
-			if (result.maxHitPercent or 0) < -maxHitLoss then
-				result.problems = result.problems or {}
-				table.insert(result.problems, string.format("lowest max hit falls by more than %d%%: %.1f%%",
-					maxHitLoss, result.maxHitPercent))
-			end
+			addMaxHitLoss(result)
 
 			result.id = listing.id
 			result.name = item.name
@@ -4103,20 +4131,7 @@ function poe2.evaluateListings(slotName, bodies)
 			result.seller = listing.trader
 			result.whisper = listing.whisper
 			result.itemText = listing.item_string
-			-- PoB calculates items the character cannot wear without complaint.
-			-- Its requirement on the slot comes after the item's own "reduced
-			-- Attribute Requirements" and the build's global ones, and its
-			-- ReqStr and so on are 0 when the build ignores requirements.
-			result.meetsRequirements = true
-
-			for _, attr in ipairs({ "Str", "Dex", "Int" }) do
-				local have = output[attr] or 0
-
-				if (output[attr .. "RequirementsOn" .. name] or 0) > have and (output["Req" .. attr] or 0) > have then
-					result.meetsRequirements = false
-				end
-			end
-
+			result.meetsRequirements = meetsRequirements(output, name)
 			table.insert(results, result)
 		end
 	end

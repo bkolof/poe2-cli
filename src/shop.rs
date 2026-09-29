@@ -42,26 +42,50 @@ pub struct PricedUnique {
     pub listings: Option<u32>,
     /// Whether the character's level is high enough to equip it.
     pub equippable: bool,
+    /// The ranking score, and its parts as trade listings have them.
+    pub score: f64,
+    pub score_base: f64,
+    pub score_credit: f64,
+    /// False for a unique that scores above zero but breaks something the
+    /// build depends on (see `breaks`): listed apart, not as an upgrade.
+    pub upgrade: bool,
 }
 
-/// The uniques that improve the build, affordable within the budget, best
-/// first. Without a budget, uniques poe.ninja has no price for are kept.
+/// Whether a unique breaks something the build depends on, as trade search
+/// leaves such listings out of the best value: a problem PoB's numbers do
+/// not show (a threshold, movement speed, a large max hit loss), or
+/// attributes the character does not have to wear it.
+pub fn breaks(candidate: &UniqueCandidate) -> bool {
+    !candidate.meets_requirements || !candidate.impact.problems.is_empty()
+}
+
+/// The uniques that score above zero, affordable within the budget, best
+/// first, and at most `limit` of them: the upgrades, then the same number of
+/// those that would be but break something (`breaks`). Without a budget,
+/// uniques poe.ninja has no price for are kept.
 pub fn rank_uniques(
     candidates: Vec<UniqueCandidate>,
     prices: &[market::UniquePrice],
     budget: Option<f64>,
     level: u32,
     by: Rank,
+    limit: usize,
 ) -> Vec<PricedUnique> {
     let mut priced: Vec<PricedUnique> = candidates
         .into_iter()
         .filter(|c| score(&c.impact, by) > 0.0)
         .map(|candidate| {
             let price = market::unique_price(prices, &candidate.name, &candidate.base);
+            let score = score(&candidate.impact, by);
+            let credit = score_credit(&candidate.impact);
             PricedUnique {
                 divines: price.map(|p| p.divines),
                 listings: price.map(|p| p.listing_count),
                 equippable: candidate.level_required <= level,
+                score,
+                score_base: score - credit,
+                score_credit: credit,
+                upgrade: !breaks(&candidate),
                 candidate,
             }
         })
@@ -72,8 +96,17 @@ pub fn rank_uniques(
         })
         .collect();
 
-    priced
-        .sort_by(|a, b| score(&b.candidate.impact, by).total_cmp(&score(&a.candidate.impact, by)));
+    priced.sort_by(|a, b| b.upgrade.cmp(&a.upgrade).then(b.score.total_cmp(&a.score)));
+    let (mut upgrades, mut broken) = (0, 0);
+    priced.retain(|u| {
+        let count = if u.upgrade {
+            &mut upgrades
+        } else {
+            &mut broken
+        };
+        *count += 1;
+        *count <= limit
+    });
     priced
 }
 
@@ -381,5 +414,81 @@ mod tests {
 
         let back: PricedListing = serde_json::from_value(json).unwrap();
         assert!((back.score - 86.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn lists_uniques_that_break_something_apart() {
+        use poe2::pob::model::ThresholdMove;
+
+        let unique =
+            |name: &str, dps_percent, problems: &[&str], meets_requirements| UniqueCandidate {
+                name: name.into(),
+                base: "Solar Amulet".into(),
+                level_required: 1,
+                meets_requirements,
+                impact: Impact {
+                    problems: problems.iter().map(|p| p.to_string()).collect(),
+                    ..listing(name, 1.0, dps_percent, true).impact
+                },
+            };
+        let mut spirit = unique(
+            "Beacon",
+            -30.5,
+            &["Unleash needs 147 Intelligence, the build would have 121"],
+            true,
+        );
+        spirit.impact.thresholds = vec![ThresholdMove {
+            keep: "SpiritUnreserved>=0".into(),
+            before: -20.0,
+            after: -3.0,
+            progress: 0.84,
+            fixed: false,
+            without: None,
+        }];
+        let candidates = vec![
+            unique("small", 2.0, &[], true),
+            spirit,
+            unique("big", 5.0, &[], true),
+            unique("heavy", 9.0, &[], false),
+            unique(
+                "slow",
+                7.0,
+                &["loses movement speed: +31.0% to +1.9%"],
+                true,
+            ),
+            unique("downgrade", -1.0, &[], true),
+        ];
+
+        let ranked = rank_uniques(candidates, &[], None, 90, Rank::Dps, 10);
+        let names: Vec<(&str, bool)> = ranked
+            .iter()
+            .map(|u| (u.candidate.name.as_str(), u.upgrade))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("big", true),
+                ("small", true),
+                ("Beacon", false),
+                ("heavy", false),
+                ("slow", false)
+            ]
+        );
+
+        let beacon = &ranked[2];
+        assert!((beacon.score - 11.5).abs() < 1e-9);
+        assert!((beacon.score_credit - 42.0).abs() < 1e-9);
+        assert!((beacon.score_base + 30.5).abs() < 1e-9);
+
+        // The limit applies to the upgrades and to the others apart.
+        let candidates = vec![
+            unique("small", 2.0, &[], true),
+            unique("big", 5.0, &[], true),
+            unique("slow", 7.0, &["loses movement speed"], true),
+            unique("heavy", 9.0, &[], false),
+        ];
+        let ranked = rank_uniques(candidates, &[], None, 90, Rank::Dps, 1);
+        let names: Vec<&str> = ranked.iter().map(|u| u.candidate.name.as_str()).collect();
+        assert_eq!(names, ["big", "heavy"]);
     }
 }

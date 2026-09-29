@@ -857,6 +857,8 @@ pub struct UniqueCandidate {
     pub name: String,
     pub base: String,
     pub level_required: u32,
+    /// Whether the character has the attributes to wear it, as for listings.
+    pub meets_requirements: bool,
     #[serde(flatten)]
     pub impact: Impact,
 }

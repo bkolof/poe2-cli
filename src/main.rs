@@ -944,8 +944,8 @@ fn main() -> Result<()> {
             let info = pob.info()?;
             let slot = pob.uniques_for_slot(&slot)?;
             let prices = market::unique_prices(&league)?;
-            let mut uniques = shop::rank_uniques(slot.candidates, &prices, budget, info.level, by);
-            uniques.truncate(limit);
+            let uniques =
+                shop::rank_uniques(slot.candidates, &prices, budget, info.level, by, limit);
 
             if json {
                 return print_json(&uniques);

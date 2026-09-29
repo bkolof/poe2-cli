@@ -858,42 +858,94 @@ pub fn uniques(uniques: &[UniqueInfo], limit: usize) {
 }
 
 pub fn uniques_for(slot: &str, league: &str, uniques: &[PricedUnique], rates: &Rates, by: Rank) {
-    println!(
+    for line in uniques_for_lines(slot, league, uniques, rates, by) {
+        println!("{line}");
+    }
+}
+
+/// The uniques that improve the build, then, as trade search leaves such
+/// listings out of the best value, those that would but break something the
+/// build depends on, each with what it breaks.
+fn uniques_for_lines(
+    slot: &str,
+    league: &str,
+    uniques: &[PricedUnique],
+    rates: &Rates,
+    by: Rank,
+) -> Vec<String> {
+    let mut lines = vec![format!(
         "Uniques for {slot}, ranked by {}, priced by poe.ninja in {league}:\n",
         rank_name(by)
-    );
+    )];
+    let (upgrades, broken): (Vec<&PricedUnique>, Vec<&PricedUnique>) =
+        uniques.iter().partition(|u| u.upgrade);
 
-    if uniques.is_empty() {
-        println!("No unique improves the build within the budget.");
-        return;
+    if upgrades.is_empty() {
+        lines.push("No unique improves the build within the budget.".into());
     }
 
-    for unique in uniques {
+    for unique in &upgrades {
         let c = &unique.candidate;
-        let price = match (unique.divines, unique.listings) {
-            (Some(divines), Some(listings)) => {
-                format!("{} ({listings} listed)", rates.format(divines))
-            }
-            _ => "no price".into(),
-        };
-        let mut level = if unique.equippable {
-            String::new()
-        } else {
-            format!(", needs level {}", c.level_required)
-        };
-
-        for problem in c.impact.problems.iter().chain(&impact_notes(&c.impact)) {
-            level.push_str(&format!(", {problem}"));
-        }
-        println!(
-            "{:>6.1}  {}  {:<24}{} ({}{level})",
-            score(&c.impact, by),
-            impact_columns(&c.impact),
-            price,
-            c.name,
-            c.base
-        );
+        let mut notes = unique_level(unique);
+        notes.extend(impact_notes(&c.impact));
+        lines.push(unique_row(unique, rates, &notes));
     }
+
+    if !broken.is_empty() {
+        lines.push(format!(
+            "\n{} more would break something the build depends on:",
+            broken.len()
+        ));
+    }
+
+    for unique in &broken {
+        let c = &unique.candidate;
+        let mut notes = unique_level(unique);
+        let attributes = c
+            .impact
+            .problems
+            .iter()
+            .any(|p| p.contains(", the build would have"));
+
+        if !c.meets_requirements && !attributes {
+            notes.push("would need higher attributes than the build has".into());
+        }
+
+        notes.extend(c.impact.problems.iter().cloned());
+        notes.extend(impact_notes(&c.impact));
+        lines.push(unique_row(unique, rates, &notes));
+    }
+
+    lines
+}
+
+fn unique_level(unique: &PricedUnique) -> Vec<String> {
+    if unique.equippable {
+        Vec::new()
+    } else {
+        vec![format!("needs level {}", unique.candidate.level_required)]
+    }
+}
+
+/// A unique's score, with threshold credit apart, its numbers, price and
+/// name, and the notes after its base.
+fn unique_row(unique: &PricedUnique, rates: &Rates, notes: &[String]) -> String {
+    let c = &unique.candidate;
+    let price = match (unique.divines, unique.listings) {
+        (Some(divines), Some(listings)) => {
+            format!("{} ({listings} listed)", rates.format(divines))
+        }
+        _ => "no price".into(),
+    };
+    let notes: String = notes.iter().map(|n| format!(", {n}")).collect();
+    format!(
+        "{:>6}  {}  {:<24}{} ({}{notes})",
+        score_text(unique.score, &c.impact),
+        impact_columns(&c.impact),
+        price,
+        c.name,
+        c.base
+    )
 }
 
 pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
@@ -2433,6 +2485,113 @@ mod tests {
         assert_eq!(
             impact_notes(&ward),
             ["Runic Ward 117 to 67: ranked by the lowest max hit (+3.4%) rather than EHP (-38.5%)"]
+        );
+    }
+
+    #[test]
+    fn lists_uniques_that_break_something_apart() {
+        use poe2::pob::model::UniqueCandidate;
+
+        let unique = |name: &str, dps_percent: f64, problems: &[&str], upgrade| {
+            let impact = Impact {
+                points: 1,
+                dps_percent,
+                ehp_percent: 0.0,
+                max_hit_percent: None,
+                life: 0.0,
+                energy_shield: 0.0,
+                ward: None,
+                hits: None,
+                problems: problems.iter().map(|p| p.to_string()).collect(),
+                thresholds: Vec::new(),
+            };
+            PricedUnique {
+                score: dps_percent,
+                score_base: dps_percent,
+                score_credit: 0.0,
+                upgrade,
+                divines: None,
+                listings: None,
+                equippable: true,
+                candidate: UniqueCandidate {
+                    name: name.into(),
+                    base: "Solar Amulet".into(),
+                    level_required: 1,
+                    meets_requirements: upgrade,
+                    impact,
+                },
+            }
+        };
+        let mut beacon = unique(
+            "Beacon of Azis",
+            -30.5,
+            &["Unleash needs 147 Intelligence, the build would have 121"],
+            false,
+        );
+        beacon.candidate.meets_requirements = true;
+        beacon.candidate.impact.thresholds = vec![ThresholdMove {
+            keep: "SpiritUnreserved>=0".into(),
+            before: -20.0,
+            after: -3.0,
+            progress: 0.84,
+            fixed: false,
+            without: None,
+        }];
+        beacon.score = 11.5;
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: Vec::new(),
+        };
+        let lines = uniques_for_lines(
+            "Amulet",
+            "Test",
+            &[
+                unique("Choir", 2.0, &[], true),
+                beacon,
+                unique("Heavy", 9.0, &[], false),
+            ],
+            &rates,
+            Rank::Dps,
+        );
+
+        assert_eq!(
+            lines[0],
+            "Uniques for Amulet, ranked by DPS %, priced by poe.ninja in Test:\n"
+        );
+        assert!(lines[1].starts_with("   2.0 "), "{}", lines[1]);
+        assert!(lines[1].ends_with("Choir (Solar Amulet)"), "{}", lines[1]);
+        assert_eq!(
+            lines[2],
+            "\n2 more would break something the build depends on:"
+        );
+        assert!(lines[3].starts_with("-30.5 + 42 Spirit "), "{}", lines[3]);
+        assert!(
+            lines[3].ends_with(
+                "Beacon of Azis (Solar Amulet, Unleash needs 147 Intelligence, the build would have 121, covers 84% of the Spirit shortfall (-20 to -3 unreserved))"
+            ),
+            "{}",
+            lines[3]
+        );
+        assert!(
+            lines[4]
+                .ends_with("Heavy (Solar Amulet, would need higher attributes than the build has)"),
+            "{}",
+            lines[4]
+        );
+        assert_eq!(lines.len(), 5);
+
+        // Nothing that improves the build: said, and the others still listed.
+        let lines = uniques_for_lines(
+            "Amulet",
+            "Test",
+            &[unique("Heavy", 9.0, &[], false)],
+            &rates,
+            Rank::Dps,
+        );
+        assert_eq!(lines[1], "No unique improves the build within the budget.");
+        assert_eq!(
+            lines[2],
+            "\n1 more would break something the build depends on:"
         );
     }
 
