@@ -268,12 +268,14 @@ pub fn rank_listings(
             Some(best) => score > best + BEST_VALUE_MARGIN,
             None => score > 0.0,
         };
+
         let Some(pick) = same_price
             .iter_mut()
             .find(|l| eligible(l) && beats(l.score))
         else {
             continue;
         };
+
         pick.best_value = true;
         // The tie order picks among listings a hair apart at one price; the
         // next step is measured from the best of them, as without it.
