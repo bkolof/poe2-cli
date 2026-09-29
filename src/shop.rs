@@ -102,6 +102,11 @@ pub struct SlotSearch {
     #[serde(flatten)]
     pub search: Search,
     pub listings: Vec<PricedListing>,
+    /// How many listings were fetched, and of those how many PoB calculated
+    /// and the budget then left out (see `rank_listings`), to say why fewer
+    /// than fetched are listed.
+    pub fetched: usize,
+    pub calculated: usize,
     /// What the build needs from the slot's item, for the hint on listings
     /// that break it.
     #[serde(skip_serializing_if = "Vec::is_empty")]

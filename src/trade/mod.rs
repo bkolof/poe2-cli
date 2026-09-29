@@ -240,6 +240,17 @@ pub fn search_url(league: &str, search_id: &str) -> String {
     format!("{SITE}/trade2/search/poe2/{}/{search_id}", encode(league))
 }
 
+/// How many listings fetch responses hold, which can be fewer than the ids
+/// asked for.
+pub fn listing_count(bodies: &[String]) -> usize {
+    bodies
+        .iter()
+        .filter_map(|body| serde_json::from_str::<Value>(body).ok())
+        .flat_map(|body| body["result"].as_array().cloned().unwrap_or_default())
+        .filter(|entry| !entry.is_null())
+        .count()
+}
+
 /// A trade site link for each listing in fetch responses, by listing id.
 pub fn listing_urls(league: &str, bodies: &[String]) -> HashMap<String, String> {
     bodies

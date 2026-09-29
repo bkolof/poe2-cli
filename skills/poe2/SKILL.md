@@ -487,6 +487,10 @@ from poe.ninja, for the character's league.
   calculates every one with PoB. It lists the best value at each price: each
   step up in price is a real improvement. Items that break a threshold (see
   above) are left out of that list; pass the build's `--keep` thresholds.
+  When fewer are ranked than fetched, the line after the query says why:
+  listings over the budget at poe.ninja's rates (the site's price filter
+  uses its own), or ones PoB could not read (`fetched` and `calculated` in
+  `--json`).
 - Weighted searches (`trade search` and `trade scan`) of weapon and armour
   slots require at most the build's Strength, Dexterity and Intelligence,
   with the site's requirement filters, as an item's own attributes never

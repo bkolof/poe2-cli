@@ -921,11 +921,12 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
     }
 
     println!(
-        "{} listings match, sorted by {}; calculated the best {} with PoB, ranked by {}.\n",
+        "{} listings match, sorted by {}; calculated the best {} with PoB, ranked by {}{}.\n",
         found.total.map_or("Some".into(), |t| t.to_string()),
         search.sort,
         found.listings.len(),
-        rank_name(by)
+        rank_name(by),
+        left_out(found.fetched, found.calculated, found.listings.len())
     );
 
     let best: Vec<&PricedListing> = found.listings.iter().filter(|l| l.best_value).collect();
@@ -957,6 +958,30 @@ pub fn trade_search(found: &SlotSearch, league: &str, rates: &Rates, by: Rank) {
     }
 
     println!("\nTrade site: {}", found.url);
+}
+
+/// Why fewer listings are ranked than were fetched: those PoB could not
+/// read, and those the budget left out after calculating them, at poe.ninja's
+/// rates, which differ from the ones the site's price filter uses.
+fn left_out(fetched: usize, calculated: usize, ranked: usize) -> String {
+    let mut reasons = Vec::new();
+
+    if calculated < fetched {
+        reasons.push(format!("{} PoB could not read", fetched - calculated));
+    }
+
+    if ranked < calculated {
+        reasons.push(format!(
+            "{} over the budget at poe.ninja's rates or priced in a currency it does not list",
+            calculated - ranked
+        ));
+    }
+
+    if reasons.is_empty() {
+        String::new()
+    } else {
+        format!(" (of the {fetched} fetched, {})", reasons.join(", and "))
+    }
 }
 
 /// Why the listings that are not best value were rejected, each counted
@@ -2015,6 +2040,20 @@ mod tests {
         assert_eq!(
             threshold_note(&threshold),
             "covers 67% of the Spirit shortfall (-51 to -17 unreserved), all of it without Convalescence"
+        );
+    }
+
+    #[test]
+    fn says_why_fewer_listings_are_ranked_than_fetched() {
+        assert_eq!(left_out(30, 30, 30), "");
+        assert_eq!(left_out(4, 4, 4), "");
+        assert_eq!(
+            left_out(30, 30, 5),
+            " (of the 30 fetched, 25 over the budget at poe.ninja's rates or priced in a currency it does not list)"
+        );
+        assert_eq!(
+            left_out(30, 28, 5),
+            " (of the 30 fetched, 2 PoB could not read, and 23 over the budget at poe.ninja's rates or priced in a currency it does not list)"
         );
     }
 

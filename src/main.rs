@@ -1500,12 +1500,9 @@ impl TradeMarket {
         })?;
         let ids: Vec<String> = result.result.iter().take(fetch).cloned().collect();
         let bodies = client.fetch(&result.id, &ids)?;
-        let mut listings = shop::rank_listings(
-            pob.evaluate_listings(&slot, &bodies)?,
-            &self.rates,
-            self.budget,
-            by,
-        );
+        let evaluated = pob.evaluate_listings(&slot, &bodies)?;
+        let calculated = evaluated.len();
+        let mut listings = shop::rank_listings(evaluated, &self.rates, self.budget, by);
 
         // Each such listing is marked where it is listed.
         if let Some(charmed) = pob.charm_listings(&bodies)? {
@@ -1525,6 +1522,8 @@ impl TradeMarket {
             total: result.total(),
             search,
             listings,
+            fetched: trade::listing_count(&bodies),
+            calculated,
             ninja: None,
         })
     }
