@@ -262,6 +262,7 @@ mod tests {
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
+                hits: None,
                 problems: Vec::new(),
                 thresholds: Vec::new(),
             },

@@ -2418,3 +2418,134 @@ fn whatif_gives_the_ward_rankings_would_count() {
         .unwrap();
     assert!(passive.results[0].impact.as_ref().unwrap().ward.is_none());
 }
+
+/// Whether PoB's hits survived are whole before and after a change, as the
+/// rankings decide it.
+fn quantised(impact: &poe2::pob::model::Impact) -> bool {
+    let whole = |value: f64| (value - value.round()).abs() <= 0.01;
+    impact
+        .hits
+        .as_ref()
+        .is_some_and(|h| h.before >= 1.0 && whole(h.before) && whole(h.after))
+}
+
+/// The defence the rankings count: the lowest max hit when Runic Ward moves,
+/// the hits survived are whole, or the max hit falls further than EHP.
+fn ranked_defence(impact: &poe2::pob::model::Impact) -> f64 {
+    match impact.max_hit_percent {
+        Some(max_hit) if impact.ward.is_some() || quantised(impact) => max_hit,
+        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
+        _ => impact.ehp_percent,
+    }
+}
+
+#[test]
+fn exposes_the_hits_survived_and_ranks_the_fixture_as_before() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // PoB's hits survived come with every impact: 2.53 for the fixture, not
+    // whole, so its rankings stay what they were.
+    let tree = pob.tree_suggestions(4).unwrap();
+    assert!(!tree.is_empty());
+
+    for suggestion in &tree {
+        let hits = suggestion.impact.hits.as_ref().unwrap();
+        assert!((hits.before - 2.5347).abs() < 0.001, "{hits:?}");
+        assert!(!quantised(&suggestion.impact), "{}", suggestion.name);
+    }
+
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            allocate: vec!["Imbibed Power".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    let impact = whatif.results[0].impact.as_ref().unwrap();
+    assert!(impact.hits.is_some() && !quantised(impact), "{impact:?}");
+
+    // The rune ranking by EHP counts EHP, or the max hit when it falls
+    // further or Runic Ward moves, as before.
+    let runes = pob
+        .runes(&RunesRequest {
+            slot: None,
+            by: "ehp".into(),
+        })
+        .unwrap();
+    let old_rule = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
+        Some(max_hit) if impact.ward.is_some() => max_hit,
+        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
+        _ => impact.ehp_percent,
+    };
+
+    for slot in &runes.slots {
+        assert!(slot.singles.iter().all(|c| !quantised(&c.impact)));
+        assert!(
+            slot.singles
+                .windows(2)
+                .all(|w| old_rule(&w[0].impact) >= old_rule(&w[1].impact)),
+            "{}",
+            slot.slot
+        );
+    }
+}
+
+#[test]
+fn ranks_defence_by_the_max_hit_when_the_hits_survived_are_whole() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    // The fixture with Chaos Inoculation (life 1) against weak untyped hits,
+    // which evasion does not avoid: PoB's simulation runs to its iteration
+    // limit and lands on whole hits, so EHP moves in steps of one hit.
+    let xml = pob::decode_build_code(BUILD_CODE)
+        .unwrap()
+        .replacen("nodes=\"", "nodes=\"56349,", 1);
+    pob.load(&xml).unwrap();
+    let mut config = vec!["enemyDamageType=Untyped".parse().unwrap()];
+
+    for kind in ["Physical", "Fire", "Cold", "Lightning", "Chaos"] {
+        config.push(format!("enemy{kind}Damage=1").parse().unwrap());
+    }
+
+    pob.set_config(&config).unwrap();
+
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            mods: vec![SlotMod {
+                slot: "Amulet".into(),
+                add: Some("48% increased maximum Energy Shield".into()),
+                remove: None,
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    let impact = whatif.results[0].impact.as_ref().unwrap();
+    let hits = impact.hits.as_ref().unwrap();
+    assert_eq!(hits.before.fract(), 0.0, "{hits:?}");
+    assert_eq!(hits.after.fract(), 0.0, "{hits:?}");
+    assert!(hits.after > hits.before, "{hits:?}");
+    assert!(quantised(impact));
+    assert!(impact.max_hit_percent.unwrap() > 0.0, "{impact:?}");
+
+    // The rune ranking by EHP counts the max hit for every such change.
+    let runes = pob
+        .runes(&RunesRequest {
+            slot: None,
+            by: "ehp".into(),
+        })
+        .unwrap();
+    let singles: Vec<_> = runes.slots.iter().flat_map(|s| &s.singles).collect();
+    assert!(singles.iter().any(|c| quantised(&c.impact)));
+
+    for slot in &runes.slots {
+        assert!(
+            slot.singles
+                .windows(2)
+                .all(|w| ranked_defence(&w[0].impact) >= ranked_defence(&w[1].impact)),
+            "{}",
+            slot.slot
+        );
+    }
+}

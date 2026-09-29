@@ -288,6 +288,7 @@ mod tests {
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
+                hits: None,
                 problems: Vec::new(),
                 thresholds: Vec::new(),
             },
@@ -333,6 +334,7 @@ mod tests {
                     before: 117.0,
                     after: 67.0,
                 }),
+                hits: None,
                 problems: Vec::new(),
                 thresholds: vec![ThresholdMove {
                     keep: "SpiritUnreserved>=0".into(),

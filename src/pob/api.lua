@@ -471,6 +471,13 @@ local function impact(baseOutput, output, points, warnings)
 	-- PoB's EHP swings far more with Runic Ward than the ward is worth, so
 	-- rankings count the max hit instead when the ward moves.
 	local oldWard, newWard = baseOutput.Ward or 0, output.Ward or 0
+	-- PoB's EHP is the hits survived times the enemy's hit, so where the
+	-- hits come out whole it moves only in whole-hit steps.
+	local oldHits, newHits = baseOutput.TotalNumberOfHits, output.TotalNumberOfHits
+
+	local function finite(value)
+		return value and value == value and value ~= math.huge
+	end
 
 	return {
 		points = points,
@@ -480,6 +487,7 @@ local function impact(baseOutput, output, points, warnings)
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
 		ward = oldWard ~= newWard and { before = oldWard, after = newWard } or nil,
+		hits = finite(oldHits) and finite(newHits) and { before = oldHits, after = newHits } or nil,
 		problems = problems(baseOutput, output, warnings),
 		thresholds = thresholdMoves(baseOutput, output),
 	}
@@ -1834,10 +1842,21 @@ end
 -- pool until the sets over it would pass this.
 local maxAugmentSets = 120
 
+-- Whether PoB's hits survived come out whole before and after a change, as
+-- `quantised_hits` on the Rust side decides.
+local function quantisedHits(hits)
+	local function whole(value)
+		return math.abs(value - math.floor(value + 0.5)) <= 0.01
+	end
+
+	return hits and hits.before >= 1 and whole(hits.before) and whole(hits.after) or false
+end
+
 -- As `score` on the Rust side ranks, before the passive points: the
 -- ranking's percent, with the lowest max hit's change for EHP when that falls
--- further than EHP moves or the change moves Runic Ward, and up to 100 for
--- each threshold the build fails that the change meets or moves toward.
+-- further than EHP moves, the change moves Runic Ward or the hits survived
+-- are whole, and up to 100 for each threshold the build fails that the
+-- change meets or moves toward.
 local function rankScore(result, by)
 	local credit = 0
 	local defence = result.ehpPercent
@@ -1848,7 +1867,7 @@ local function rankScore(result, by)
 
 	local maxHit = result.maxHitPercent
 
-	if maxHit and (result.ward or (maxHit < 0 and maxHit < defence)) then
+	if maxHit and (result.ward or quantisedHits(result.hits) or (maxHit < 0 and maxHit < defence)) then
 		defence = maxHit
 	end
 

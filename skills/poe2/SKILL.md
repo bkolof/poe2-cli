@@ -243,6 +243,18 @@ runes, craft, trade search and scan, report, export, ...).
   the EHP and max hit changes). Without a max hit, EHP
   counts as before. Tell the user both numbers, and do not call a ward item
   an upgrade or a loss by its EHP alone.
+- PoB's EHP is the number of hits the build survives times the enemy's hit.
+  On some builds PoB's simulation lands on whole hits, and EHP then moves
+  only in steps of one hit: with 26 hits, every defence gain is +3.8% or
+  nothing, so a +300 ES passive ties with a +375 ES one and a small loss
+  shows -0.0%. When the hits are within 0.01 of a whole number before and
+  after a change, rankings count the lowest max hit's change instead, in
+  both directions, and the line (and `whatif`'s note) says "PoB's EHP moves
+  in whole hits here (26 hits, steps of 3.8%): ranked by the lowest max hit
+  (+54.2%)". Runic Ward's note comes first when both apply. In `--json`,
+  `hits` holds PoB's `TotalNumberOfHits` `before` and `after`. Builds whose
+  hits are not whole rank as before. Tell the user that EHP moves in steps
+  there, and compare defences by the max hits.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes. It includes
   the mods only an essence or desecration gives, marked with the essence or

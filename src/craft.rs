@@ -526,6 +526,10 @@ fn take_and_value(source: &ModSource, by: Rank) {
         println!("    Breaks: {problem}");
     }
 
+    if let Some(note) = crate::report::defence_note(impact) {
+        println!("    Note: {note}");
+    }
+
     if !value.reads.is_empty() {
         println!("  PoB reads it as: {}", value.reads.join("; "));
     }

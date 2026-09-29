@@ -1376,6 +1376,7 @@ mod tests {
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,
+                    hits: None,
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },

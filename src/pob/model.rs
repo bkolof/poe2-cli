@@ -594,6 +594,11 @@ pub struct Impact {
     /// The build's Runic Ward before and after, when the change moves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ward: Option<WardChange>,
+    /// PoB's number of hits the build survives (`TotalNumberOfHits`) before
+    /// and after, which its EHP is a multiple of; none when PoB counts it as
+    /// endless.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hits: Option<HitsChange>,
     /// What the change breaks that the build depends on: Spirit short of
     /// reservations and unmet attribute requirements (which PoB still counts
     /// and the game would not), capped resistances, 100% crit chance and
@@ -611,6 +616,13 @@ pub struct Impact {
 /// PoB's Runic Ward total before and after a change.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WardChange {
+    pub before: f64,
+    pub after: f64,
+}
+
+/// PoB's hits survived before and after a change.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HitsChange {
     pub before: f64,
     pub after: f64,
 }
