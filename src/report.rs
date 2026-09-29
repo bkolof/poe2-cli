@@ -1809,11 +1809,15 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
     (total + credit) / f64::from(impact.points.max(1))
 }
 
-/// How close two scores must be for a ranking to order them by the average
-/// max hit change instead. Where defence counts the lowest max hit, every
-/// change that lifts the lowest type past the next one scores the same, as
-/// that type then caps it; the average tells a big gain from a small one.
-pub const SCORE_TIE: f64 = 0.05;
+/// Scores that show the same to a tenth tie, and a ranking orders them by
+/// the average max hit change instead. Where defence counts the lowest max
+/// hit, every change that lifts the lowest type past the next one scores the
+/// same, as that type then caps it; the average tells a big gain from a
+/// small one. A window measured from the first of a run could leave two
+/// rows that read the same apart and out of that order.
+fn score_tie(score: f64) -> f64 {
+    (score * 10.0).round()
+}
 
 /// The average change of PoB's max hits, in percent, over the damage types
 /// it reports.
@@ -1832,21 +1836,14 @@ pub fn rank_by_score<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl 
     break_ties(rows, score, impact);
 }
 
-/// Among rows sorted best first by score, puts those within `SCORE_TIE` of
-/// the first of their run in order of the average max hit change, highest
-/// first. It only orders ties: no score changes.
+/// Among rows sorted best first by score, puts those that tie (see
+/// `score_tie`) in order of the average max hit change, highest first. It
+/// only orders ties: no score changes.
 pub fn break_ties<T>(rows: &mut [T], score: impl Fn(&T) -> f64, impact: impl Fn(&T) -> &Impact) {
     let average = |row: &T| average_max_hit(impact(row)).unwrap_or(f64::NEG_INFINITY);
-    let mut start = 0;
 
-    while start < rows.len() {
-        let top = score(&rows[start]);
-        let tied = rows[start..]
-            .iter()
-            .take_while(|row| top - score(row) <= SCORE_TIE)
-            .count();
-        rows[start..start + tied].sort_by(|a, b| average(b).total_cmp(&average(a)));
-        start += tied;
+    for tied in rows.chunk_by_mut(|a, b| score_tie(score(a)) == score_tie(score(b))) {
+        tied.sort_by(|a, b| average(b).total_cmp(&average(a)));
     }
 }
 
@@ -3251,6 +3248,58 @@ mod tests {
         rank_by_score(&mut rows, |r| r.1, |r| r.2);
         let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
         assert_eq!(names, ["big", "first", "second"]);
+    }
+
+    #[test]
+    fn orders_scores_that_show_the_same_by_the_average_max_hit() {
+        // The live Amulet upgrades: the global defences mod moves every type
+        // a little, chaos resistance and the resistance pairs lift chaos past
+        // physical. All read 2.9, further apart than the old window.
+        let global = max_hits_impact(
+            2.94,
+            &[
+                ("Physical", 7430.0, 7749.0),
+                ("Fire", 9000.0, 9378.0),
+                ("Chaos", 7224.0, 7434.0),
+            ],
+        );
+        let chaos = max_hits_impact(
+            2.86,
+            &[
+                ("Physical", 7430.0, 7430.0),
+                ("Fire", 9000.0, 9000.0),
+                ("Chaos", 7224.0, 11140.0),
+            ],
+        );
+        let pair = max_hits_impact(
+            2.86,
+            &[
+                ("Physical", 7430.0, 7430.0),
+                ("Fire", 9000.0, 9000.0),
+                ("Chaos", 7224.0, 9059.0),
+            ],
+        );
+        let mut rows = vec![
+            ("global", 2.94, &global),
+            ("pair", 2.86, &pair),
+            ("chaos", 2.86, &chaos),
+        ];
+        rank_by_score(&mut rows, |r| r.1, |r| r.2);
+        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(names, ["chaos", "pair", "global"]);
+
+        // Rows that read differently keep the score order, so the scores
+        // shown never go up down a list.
+        let mut rows = vec![("chaos", 2.86, &chaos), ("global", 2.96, &global)];
+        rank_by_score(&mut rows, |r| r.1, |r| r.2);
+        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(names, ["global", "chaos"]);
+
+        // A score just below zero ties one just above: both read 0.0.
+        let mut rows = vec![("global", 0.04, &global), ("chaos", -0.04, &chaos)];
+        break_ties(&mut rows, |r| r.1, |r| r.2);
+        let names: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(names, ["chaos", "global"]);
     }
 
     #[test]

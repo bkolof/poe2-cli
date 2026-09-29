@@ -285,8 +285,9 @@ runes, craft, trade search and scan, report, export, ...).
   defence counts the lowest max hit, a row then says how the types moved,
   "chaos max hit +54.2%; the lowest is now physical (+2.9%)" (or "the
   lowest is still chaos" when another type moves more than 10 points more
-  or less than the lowest). Rankings order scores within 0.05 of each other
-  by the average change of the max hits over the damage types, so the
+  or less than the lowest). Rankings (`upgrades`, `tree`, `uniques-for`,
+  `runes`, and trade listings at one price) order scores that show the same
+  to a tenth by the average change of the max hits over the damage types, so the
   bigger gain comes first; scores stay as they are. In `--json`, `maxHits`
   holds each type's `kind`, `before` and `after`.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
