@@ -222,14 +222,21 @@ runes, craft, trade search and scan, report, export, ...).
   so paths through them look slightly worse than they are.
 - Rankings (`tree`, `upgrades`, `runes`, `uniques-for`, `craft`, trade
   searches and `report`) count EHP %, except when the lowest max hit falls
-  by more: defence is then the worse of the two. PoB's EHP adds pools such
-  as Runic Ward (Blacksteel bases, Ward runes) on top of life and energy
-  shield, so such an item can show EHP +92% while every hit the build
-  survives gets smaller; and a build whose EHP barely depends on energy
-  shield shows EHP -0.0% for an item that takes a quarter of it. Then the
-  lowest max hit's change counts instead, and the line says "EHP -0.0% but
-  the lowest max hit -13.3%: ranked by the max hit". Tell the user both
-  numbers.
+  by more: defence is then the worse of the two. A build whose EHP barely
+  depends on energy shield shows EHP -0.0% for an item that takes a quarter
+  of it; the lowest max hit's change counts instead, and the line says
+  "EHP -0.0% but the lowest max hit -13.3%: ranked by the max hit".
+- PoB's EHP overweights Runic Ward: it adds the ward on top of life and
+  energy shield and swings far more with it than the ward is worth. Taking
+  off Runeforged boots with 50 ward can show EHP -38.5% while the max hit
+  rises, and Runeforged boots with little else can show EHP +88.4%. So
+  whenever a change moves the build's Runic Ward, in either direction,
+  rankings count the lowest max hit's change instead of EHP, whatever the
+  two do, and the line says "Runic Ward 117 to 67: ranked by the lowest max
+  hit (+3.4%) rather than EHP (-38.5%)". In `--json`, `ward` holds the
+  ward's `before` and `after` when it changes. Without a max hit, EHP
+  counts as before. Tell the user both numbers, and do not call a ward item
+  an upgrade or a loss by its EHP alone.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes. It includes
   the mods only an essence or desecration gives, marked with the essence or
