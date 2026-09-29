@@ -937,16 +937,19 @@ local function assumedConditions(modLists, conditions)
 	return #options > 0 and { conditionNote(options) } or nil
 end
 
--- A candidate's notes with the charm note added when its mods include
+-- A candidate's notes with a short charm note added when its mods include
 -- "while you have an active Charm" ones and the build has charms: PoB counts
--- those as always on, and the game only on each charm's condition.
+-- those as always on, and the game only on each charm's condition. A ranked
+-- list names the build's charms once (`build.charms`).
 local function withCharmNote(notes, modLists)
-	for _, list in ipairs(modLists) do
-		local note = anyNeedsActiveCharm(list) and charmNote("its")
+	if #activeCharms() == 0 then
+		return notes
+	end
 
-		if note then
+	for _, list in ipairs(modLists) do
+		if anyNeedsActiveCharm(list) then
 			notes = notes or {}
-			table.insert(notes, note)
+			table.insert(notes, "counts active-Charm mods as always on")
 			break
 		end
 	end
@@ -1005,6 +1008,7 @@ function poe2.info()
 		spiritShortfall = spiritShortfall(),
 		enemy = enemyType(),
 		charmUptime = charmUptime(),
+		charms = #activeCharms() > 0 and activeCharms() or nil,
 	}
 end
 

@@ -1852,27 +1852,22 @@ fn counts_a_listings_charm_mods_as_pob_does_and_notes_them() {
             .impact
             .conditions
             .iter()
-            .find(|c| c.starts_with("not modelled: charm uptime"))
-            .cloned()
+            .any(|c| c == "counts active-Charm mods as always on")
     };
 
     // A listing without such mods has no note.
-    assert_eq!(charm_note(&evaluate(LISTING)), None);
+    assert!(!charm_note(&evaluate(LISTING)));
 
     // With one, PoB's number counts it, with the Silver Charm always on, and
-    // the listing names the charm and when the game uses it.
+    // the listing says so; the build's charms are named once, per list.
     let charmed = evaluate(&LISTING.replace(
         "+91 to maximum Life",
         "20% increased Damage while you have an active Charm",
     ));
     let without = evaluate(&LISTING.replace(life, ""));
     assert!(charmed.impact.dps_percent > without.impact.dps_percent + 5.0);
-    let note = charm_note(&charmed).unwrap();
-    assert!(
-        note.starts_with("not modelled: charm uptime; PoB counts its \"while you have an active Charm\" mods as always on"),
-        "{note}"
-    );
-    assert!(note.contains("Silver Charm: "), "{note}");
+    assert!(charm_note(&charmed));
+    assert_eq!(pob.info().unwrap().charms[0].name, "Silver Charm");
 }
 
 #[test]

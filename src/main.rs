@@ -768,8 +768,9 @@ fn main() -> Result<()> {
                 return print_json(&suggestions);
             }
 
-            report::header(&pob.info()?, loaded.character.as_ref());
-            report::tree(&suggestions, by);
+            let info = pob.info()?;
+            report::header(&info, loaded.character.as_ref());
+            report::tree(&suggestions, by, &info.charms);
         }
         Command::Upgrades {
             build,
@@ -789,8 +790,9 @@ fn main() -> Result<()> {
                 return print_build_json(&upgrades, loaded.character.as_ref());
             }
 
-            report::header(&pob.info()?, loaded.character.as_ref());
-            report::upgrades(&upgrades, by);
+            let info = pob.info()?;
+            report::header(&info, loaded.character.as_ref());
+            report::upgrades(&upgrades, by, &info.charms);
         }
         Command::Map { build, item } => {
             // Read before PoB starts, which changes the working directory.
@@ -950,7 +952,7 @@ fn main() -> Result<()> {
             }
 
             report::header(&info, loaded.character.as_ref());
-            report::uniques_for(&slot.slot, &league, &uniques, &rates, by);
+            report::uniques_for(&slot.slot, &league, &uniques, &rates, by, &info.charms);
         }
         Command::Runes {
             build,

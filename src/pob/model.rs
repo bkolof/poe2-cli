@@ -26,6 +26,10 @@ pub struct BuildInfo {
     /// "While you have an active Charm" mods, which PoB counts as always on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub charm_uptime: Option<CharmUptime>,
+    /// The equipped charms PoB counts as always active, and when the game
+    /// uses each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charms: Vec<ActiveCharm>,
 }
 
 /// The build's "while you have an active Charm" mods and the charms PoB

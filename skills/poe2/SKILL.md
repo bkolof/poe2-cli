@@ -121,10 +121,11 @@ runes, craft, trade search and scan, report, export, ...).
   while the game uses a charm only on its condition ("Used when you become
   Frozen") and for its duration. A header note names the build's such mods
   and its charms (`build.charmUptime` in `--json`). Every ranked candidate
-  and listing with such mods, and a `whatif` change that brings them, notes
-  the build's charms and when each is used (in `conditions` in `--json`);
-  rankings keep PoB's number. Judge the uptime from each charm's condition
-  and call PoB's number an upper bound.
+  and listing with such mods notes "counts active-Charm mods as always on"
+  (in `conditions` in `--json`), and the list names the build's charms and
+  when each is used once, under its header (`build.charms` in `--json`);
+  `whatif` gives the whole note. Rankings keep PoB's number. Judge the uptime
+  from each charm's condition and call PoB's number an upper bound.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
   `export --skill` saves the choice in the code.

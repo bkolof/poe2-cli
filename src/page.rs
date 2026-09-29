@@ -23,9 +23,9 @@ use serde_json::Value;
 
 use crate::Rank;
 use crate::report::{
-    addition_lines, capitalise, charm_uptime_line, config_value, enemy_line, impact_notes,
-    left_out, pob_warnings, rank_by_score, rejections, score, score_text, spirit_shortfall_line,
-    thousands,
+    addition_lines, capitalise, charm_uptime_line, charms_line, config_value, enemy_line,
+    impact_notes, left_out, pob_warnings, rank_by_score, rejections, score, score_text,
+    spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -724,6 +724,10 @@ impl Page {
             "<p>{unspent}{required} The best passives within {TREE_DISTANCE} points, paths included, ranked per point by {}:</p>",
             rank_name(self.by)
         );
+
+        if let Some(line) = charms_line(&self.info.charms, self.tree.iter().map(|s| &s.impact)) {
+            let _ = writeln!(html, "<p class=\"note\">{}.</p>", esc(&capitalise(&line)));
+        }
 
         if self.tree.is_empty() {
             html.push_str("<p>No passive within reach improves the build.</p>\n");

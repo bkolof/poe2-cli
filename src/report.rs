@@ -14,8 +14,8 @@ use poe2::market::{Currency, ExchangeType, Rates};
 use poe2::pob::model::PriceMod;
 use poe2::pob::model::TradeStat;
 use poe2::pob::model::{
-    CharmUptime, ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem, SkillGroup,
-    SlotNeed, SpiritShortfall, ThresholdMove, UnsetConfig,
+    ActiveCharm, CharmUptime, ConfigValue, Enemy, Gem, Passive, Passives, Sheet, SheetItem,
+    SkillGroup, SlotNeed, SpiritShortfall, ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::{Group, Search};
@@ -92,16 +92,48 @@ pub fn enemy_line(enemy: &Enemy) -> String {
 /// "Not modelled: charm uptime; PoB counts ... as always on ...", for a
 /// build with "while you have an active Charm" mods.
 pub fn charm_uptime_line(uptime: &CharmUptime) -> String {
-    let charms: Vec<String> = uptime
-        .charms
-        .iter()
-        .map(|c| format!("{}: {}", c.name, c.used))
-        .collect();
     format!(
         "not modelled: charm uptime; PoB counts the \"while you have an active Charm\" mods of {} as always on, but the game uses charms only on their condition ({})",
         uptime.sources.join(", "),
-        charms.join("; ")
+        charm_uses(&uptime.charms)
     )
+}
+
+/// "Stone Charm: Used when you become Stunned; ...".
+fn charm_uses(charms: &[ActiveCharm]) -> String {
+    let uses: Vec<String> = charms
+        .iter()
+        .map(|c| format!("{}: {}", c.name, c.used))
+        .collect();
+    uses.join("; ")
+}
+
+/// The row note of a candidate with "while you have an active Charm" mods
+/// (`withCharmNote` in `api.lua`).
+const CHARM_ROW_NOTE: &str = "counts active-Charm mods as always on";
+
+/// What rows noted "counts active-Charm mods as always on" assume, with the
+/// build's charms and when the game uses each, once for a ranked list.
+pub fn charms_line<'a>(
+    charms: &[ActiveCharm],
+    impacts: impl IntoIterator<Item = &'a Impact>,
+) -> Option<String> {
+    let noted = impacts
+        .into_iter()
+        .any(|impact| impact.conditions.iter().any(|c| c == CHARM_ROW_NOTE));
+    (noted && !charms.is_empty()).then(|| {
+        format!(
+            "not modelled: charm uptime; rows that count active-Charm mods as always on take the build's charms as always active, but the game uses charms only on their condition ({})",
+            charm_uses(charms)
+        )
+    })
+}
+
+/// `charms_line` as a note under a ranked list's header.
+fn print_charms<'a>(charms: &[ActiveCharm], impacts: impl IntoIterator<Item = &'a Impact>) {
+    if let Some(line) = charms_line(charms, impacts) {
+        println!("Note: {line}.");
+    }
 }
 
 /// "The skills reserve 120 Spirit, 20 more than the build's 100: Herald of
@@ -650,7 +682,7 @@ pub fn what_if(result: &WhatIf) {
     }
 }
 
-pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
+pub fn tree(suggestions: &[TreeSuggestion], by: Rank, charms: &[ActiveCharm]) {
     if suggestions.is_empty() {
         println!("No passive within reach improves the build.");
         return;
@@ -660,6 +692,7 @@ pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
         "Ranked per point by {}. Totals include the path to each passive.",
         rank_name(by)
     );
+    print_charms(charms, suggestions.iter().map(|s| &s.impact));
     println!();
 
     for suggestion in suggestions {
@@ -683,7 +716,7 @@ pub fn tree(suggestions: &[TreeSuggestion], by: Rank) {
     }
 }
 
-pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
+pub fn upgrades(upgrades: &SlotUpgrades, by: Rank, charms: &[ActiveCharm]) {
     println!(
         "{} in {} (item level {}): the best tier of each mod it can roll, one at a time, mid roll",
         upgrades.item, upgrades.slot, upgrades.item_level
@@ -704,6 +737,7 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
     }
 
     println!("Ranked by {}:", rank_name(by));
+    print_charms(charms, upgrades.upgrades.iter().map(|u| &u.impact));
     println!();
 
     for upgrade in &upgrades.upgrades {
@@ -869,9 +903,25 @@ pub fn uniques(uniques: &[UniqueInfo], limit: usize) {
     }
 }
 
-pub fn uniques_for(slot: &str, league: &str, uniques: &[PricedUnique], rates: &Rates, by: Rank) {
-    for line in uniques_for_lines(slot, league, uniques, rates, by) {
-        println!("{line}");
+pub fn uniques_for(
+    slot: &str,
+    league: &str,
+    uniques: &[PricedUnique],
+    rates: &Rates,
+    by: Rank,
+    charms: &[ActiveCharm],
+) {
+    let charms = charms_line(charms, uniques.iter().map(|u| &u.candidate.impact));
+
+    for (index, line) in uniques_for_lines(slot, league, uniques, rates, by)
+        .iter()
+        .enumerate()
+    {
+        match (&charms, index) {
+            // Under the header line, which ends in a blank line.
+            (Some(note), 0) => println!("{}\nNote: {note}.\n", line.trim_end()),
+            _ => println!("{line}"),
+        }
     }
 }
 
@@ -2271,6 +2321,36 @@ mod tests {
     }
 
     #[test]
+    fn names_the_charms_once_for_rows_that_count_them() {
+        let charms = [poe2::pob::model::ActiveCharm {
+            name: "Thawing Charm".into(),
+            used: "Used when you become Frozen".into(),
+        }];
+        let impact = |conditions: &[&str]| Impact {
+            points: 1,
+            dps_percent: 1.0,
+            ehp_percent: 0.0,
+            max_hit_percent: None,
+            max_hits: Vec::new(),
+            average_max_hit_percent: None,
+            life: 0.0,
+            energy_shield: 0.0,
+            conditions: conditions.iter().map(|c| c.to_string()).collect(),
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+        let charmed = impact(&["counts active-Charm mods as always on"]);
+        let plain = impact(&[]);
+
+        assert_eq!(
+            charms_line(&charms, [&plain, &charmed]).unwrap(),
+            "not modelled: charm uptime; rows that count active-Charm mods as always on take the build's charms as always active, but the game uses charms only on their condition (Thawing Charm: Used when you become Frozen)"
+        );
+        assert_eq!(charms_line(&charms, [&plain]), None);
+        assert_eq!(charms_line(&[], [&charmed]), None);
+    }
+
+    #[test]
     fn lists_uniques_that_break_something_apart() {
         use poe2::pob::model::UniqueCandidate;
 
@@ -2643,6 +2723,7 @@ mod tests {
                 default: true,
             }),
             charm_uptime: None,
+            charms: Vec::new(),
         };
         let shortfall = SpiritShortfall {
             spirit: 100.0,
@@ -2672,6 +2753,7 @@ mod tests {
             spirit_shortfall,
             enemy: None,
             charm_uptime: None,
+            charms: Vec::new(),
         };
         let shortfall = SpiritShortfall {
             spirit: 100.0,
