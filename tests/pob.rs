@@ -2217,3 +2217,93 @@ fn ranks_defence_by_the_max_hit_when_runic_ward_changes() {
             .all(|w| defence(&w[0].impact) >= defence(&w[1].impact))
     );
 }
+
+/// Rare boots without movement speed, for the fixture's boots with 30%.
+const SLIPPERS: &str = "Item Class: Boots
+Rarity: Rare
+Gale Spark
+Luxurious Slippers
++120 to maximum Life
++40% to Cold Resistance";
+
+#[test]
+fn keeps_the_boots_movement_speed() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // Searches for boots require the 30% the fixture's boots have.
+    let needs = pob.slot_needs("Boots").unwrap();
+    let speed = needs
+        .iter()
+        .find(|n| n.stat == "movement speed")
+        .expect("the boots' movement speed is a need");
+    assert_eq!(speed.value, 30.0);
+    assert_eq!(speed.problem, "loses movement speed");
+    assert!(
+        !pob.slot_needs("Gloves")
+            .unwrap()
+            .iter()
+            .any(|n| n.stat == "movement speed")
+    );
+
+    // Boots without it are a problem wherever they are ranked, with PoB's
+    // Movement Speed Modifier before and after.
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            item: Some(SLIPPERS.into()),
+            slot: Some("Boots".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let problem = whatif.results[0]
+        .problems
+        .iter()
+        .find(|p| p.starts_with("loses movement speed: "))
+        .expect("losing movement speed is a problem");
+    assert!(
+        problem.starts_with("loses movement speed: +31.0% to +"),
+        "{problem}"
+    );
+    assert!(problem.contains(&speed.problem));
+
+    let body = r#"{"result": [{
+        "id": "slippers",
+        "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
+        "item": {
+            "rarity": "Rare", "name": "Gale Spark", "typeLine": "Luxurious Slippers", "baseType": "Luxurious Slippers",
+            "ilvl": 80,
+            "explicitMods": [
+                {"description": "+120 to maximum Life"},
+                {"description": "+40% to Cold Resistance"}
+            ]
+        }
+    }]}"#;
+    let listing = pob
+        .evaluate_listings("Boots", &[body.into()])
+        .unwrap()
+        .remove(0);
+    assert!(
+        listing
+            .impact
+            .problems
+            .iter()
+            .any(|p| p.starts_with("loses movement speed: "))
+    );
+
+    // Boots that keep it are not.
+    let kept = pob
+        .what_if(&WhatIfRequest {
+            item: Some(format!("{SLIPPERS}\n30% increased Movement Speed")),
+            slot: Some("Boots".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        !kept.results[0]
+            .problems
+            .iter()
+            .any(|p| p.contains("movement speed"))
+    );
+}

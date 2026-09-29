@@ -273,8 +273,8 @@ end
 -- What a change breaks that the build depends on. Skills reserving more
 -- Spirit than the build has, and items and gems whose attribute requirements
 -- it no longer meets, which PoB still counts and the game would not; capped
--- resistances and 100% crit chance that no longer are; the --keep thresholds;
--- and new item warnings from PoB (warnings), such as an augment limit. Only
+-- resistances and 100% crit chance that no longer are; movement speed lost;
+-- the --keep thresholds; and new item warnings from PoB (warnings), such as an augment limit. Only
 -- new problems are listed, and for the thresholds the build already fails,
 -- changes that move further from them.
 local attributeNames = { Str = "Strength", Dex = "Dexterity", Int = "Intelligence" }
@@ -330,6 +330,15 @@ local function problems(baseOutput, output, warnings)
 			table.insert(found, string.format("crit chance falls below 100%%: %s%%", formatKept(output[stat] or 0)))
 			break
 		end
+	end
+
+	-- PoB gives movement speed no weight, so rankings would not see it lost,
+	-- and players never want to lose it.
+	local oldSpeed, newSpeed = baseOutput.EffectiveMovementSpeedMod, output.EffectiveMovementSpeedMod
+
+	if oldSpeed and newSpeed and newSpeed < oldSpeed - 0.0005 then
+		table.insert(found, string.format("loses movement speed: %+.1f%% to %+.1f%%",
+			(oldSpeed - 1) * 100, (newSpeed - 1) * 100))
 	end
 
 	for _, warning in ipairs(warnings or {}) do
@@ -2813,7 +2822,8 @@ end
 
 -- What the build needs from the item in a slot, calculated with the slot
 -- emptied: an attribute a gem or item needs, Spirit for the reservations, a
--- capped resistance and its main defence (see `mainDefence`), each with how much a new item must give and the
+-- capped resistance, its main defence (see `mainDefence`) and the boots'
+-- movement speed, each with how much a new item must give and the
 -- problem text a listing without it gets (see problems). For a trade
 -- search's hint on the listings it rejected.
 function poe2.slotNeeds(slotName)
@@ -2871,6 +2881,26 @@ function poe2.slotNeeds(slotName)
 
 	if defence then
 		table.insert(needs, defence)
+	end
+
+	-- Boots keep their movement speed, which PoB gives no weight.
+	local speed = 0
+
+	if name == "Boots" and item then
+		for _, mod in ipairs(itemMods(item) or {}) do
+			if mod.name == "MovementSpeed" and mod.type == "INC" and #mod == 0 then
+				speed = speed + mod.value
+			end
+		end
+	end
+
+	if speed > 0 then
+		table.insert(needs, {
+			stat = "movement speed",
+			value = speed,
+			reason = string.format("their %d%% increased Movement Speed", speed),
+			problem = "loses movement speed",
+		})
 	end
 
 	-- An empty table would reach Rust as a map, not an empty list.

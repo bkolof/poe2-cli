@@ -592,8 +592,9 @@ pub struct Impact {
     pub ward: Option<WardChange>,
     /// What the change breaks that the build depends on: Spirit short of
     /// reservations and unmet attribute requirements (which PoB still counts
-    /// and the game would not), capped resistances and 100% crit chance lost,
-    /// --keep thresholds, and PoB's new item warnings (augment limits).
+    /// and the game would not), capped resistances, 100% crit chance and
+    /// movement speed lost, --keep thresholds, and PoB's new item warnings
+    /// (augment limits).
     /// For thresholds the build already fails, moving further from them.
     #[serde(default)]
     pub problems: Vec<String>,

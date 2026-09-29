@@ -155,7 +155,9 @@ runes, craft, trade search and scan, report, export, ...).
   looks about that much weaker than in the game.
 - Check the thresholds a build depends on for every candidate. Some are
   automatic: a capped resistance that falls below its cap, crit chance that
-  falls below 100%, an augment past its limit, Spirit or attributes the build
+  falls below 100%, movement speed lost ("loses movement speed: +31.0% to
+  +1.9%", PoB's Movement Speed Modifier as `stats` shows it; PoB gives
+  movement speed no weight), an augment past its limit, Spirit or attributes the build
   no longer has (PoB keeps counting skills without enough Spirit and items
   and gems with unmet requirements; the game disables them). Enough Spirit
   for the reservations is always checked, also for a build already short of
@@ -520,11 +522,15 @@ from poe.ninja, for the character's league.
   jewels are not capped, as the site would leave out every item without
   attribute requirements.
 - PoB only weighs stats that change DPS or EHP. For stats a player still
-  wants, such as movement speed on boots, add `--require "movement speed=25"`
-  (a text to find the trade site stat by, then a minimum). Ask the user about
-  this for boots. When listings are left out for losing what the current
+  wants, add `--require "STAT=N"` (a text to find the trade site stat by,
+  then a minimum). Movement speed on boots is kept by default: a weighted
+  `trade search`, `trade scan` or `report` (scanning) of boots with movement
+  speed requires as much (`--require "movement speed=30"`), and a note says
+  so; your own movement speed `--require` replaces it (a lower one lets
+  slower boots in, and those still get the "loses movement speed" problem).
+  When listings are left out for losing what the current
   item gives (an attribute a gem needs, Spirit for the reservations, a
-  capped resistance), the output ends with the exact requirement that keeps
+  capped resistance, the boots' movement speed), the output ends with the exact requirement that keeps
   it: "Keep what the Weapon 2 gives: --require "intelligence=17" (Unleash
   needs 147 Intelligence, the build has 130 without it)". Search again with
   it. A stat text several trade stats share (the two "+# to Spirit" stats)

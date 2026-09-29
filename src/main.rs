@@ -1412,17 +1412,16 @@ impl TradeMarket {
                     max_exalted,
                     jewel_type: jewel_type_id(*jewel_type).into(),
                 })?;
+                let needs = pob.slot_needs(&slot)?;
                 let (additions, spirit) = spirit_additions(pob, &slot, additions)?;
-                let (additions, defence) = keep_defence(
-                    &pob.slot_needs(&slot)?,
-                    pob_min_weight(&generated.query)?,
-                    &slot,
-                    &additions,
-                )?;
+                let (additions, defence) =
+                    keep_defence(&needs, pob_min_weight(&generated.query)?, &slot, &additions)?;
+                let (additions, speed) = keep_movement_speed(&needs, &slot, &additions)?;
                 let (additions, caps) = cap_requirements(generated.attributes, &additions)?;
                 let mut search = additions.apply(&generated.query, generated.weights, resolve)?;
                 search.notes.extend(spirit);
                 search.notes.extend(defence);
+                search.notes.extend(speed);
                 search.notes.extend(caps);
                 search
             }
@@ -1821,6 +1820,39 @@ fn keep_defence(
             } else {
                 word
             }
+        )),
+    ))
+}
+
+/// A weighted search for boots with movement speed requires as much of it
+/// (see `slotNeeds` in `api.lua`): PoB gives it no weight, so the search
+/// would find boots without it, and players never want to lose it. The
+/// user's own movement speed requirement replaces it.
+fn keep_movement_speed(
+    needs: &[SlotNeed],
+    slot: &str,
+    additions: &Additions,
+) -> Result<(Additions, Option<String>)> {
+    let mut additions = additions.clone();
+    let Some(need) = needs.iter().find(|n| n.stat == "movement speed") else {
+        return Ok((additions, None));
+    };
+    let own = additions
+        .require
+        .iter()
+        .any(|r| r.stat.to_lowercase().contains("movement speed"));
+
+    if own {
+        return Ok((additions, None));
+    }
+
+    let value = format!("{}={}", need.stat, need.value);
+    additions.require.push(value.parse()?);
+    Ok((
+        additions,
+        Some(format!(
+            "PoB gives movement speed no weight, so this search keeps what the {slot} give, {}: --require \"{value}\"; your own movement speed requirement replaces it",
+            need.reason
         )),
     ))
 }
@@ -2469,6 +2501,42 @@ mod tests {
         // An item that protects little has no main defence to keep.
         let (kept, note) = keep_defence(&[], Some(10.0), "Ring 1", &with(Some(0.0))).unwrap();
         assert!(kept.filter.is_empty() && kept.require.is_empty() && note.is_none());
+    }
+
+    #[test]
+    fn keeps_the_boots_movement_speed() {
+        let speed = [SlotNeed {
+            stat: "movement speed".into(),
+            value: 30.0,
+            reason: "their 30% increased Movement Speed".into(),
+            problem: "loses movement speed".into(),
+            filter: false,
+            defence: false,
+        }];
+        let none = Additions::default();
+
+        let (kept, note) = keep_movement_speed(&speed, "Boots", &none).unwrap();
+        assert_eq!(kept.require.len(), 1);
+        assert_eq!(kept.require[0].stat, "movement speed");
+        assert_eq!(kept.require[0].range.min, Some(30.0));
+        assert_eq!(
+            note.unwrap(),
+            "PoB gives movement speed no weight, so this search keeps what the Boots give, their 30% increased Movement Speed: --require \"movement speed=30\"; your own movement speed requirement replaces it"
+        );
+
+        // The user's own requirement replaces it.
+        let own = Additions {
+            require: vec!["Movement Speed=20".parse().unwrap()],
+            ..Default::default()
+        };
+        let (kept, note) = keep_movement_speed(&speed, "Boots", &own).unwrap();
+        assert_eq!(kept.require.len(), 1);
+        assert_eq!(kept.require[0].range.min, Some(20.0));
+        assert!(note.is_none());
+
+        // Boots without movement speed have none to keep.
+        let (kept, note) = keep_movement_speed(&[], "Boots", &none).unwrap();
+        assert!(kept.require.is_empty() && note.is_none());
     }
 
     #[test]
