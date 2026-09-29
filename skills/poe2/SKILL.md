@@ -205,7 +205,9 @@ runes, craft, trade search and scan, report, export, ...).
 
 - `stats` starts with the build's warnings: PoB's own (negative unreserved
   Spirit, unmet requirements, augment limits, ...) and elemental resistances
-  below their caps (`warnings` in `--json`). The second "Unreserved Spirit"
+  below their caps (`warnings` in `--json`). Under the header's Spirit
+  shortfall line, the text leaves out PoB's "Your unreserved Spirit is
+  negative", which says less; `--json` keeps it. The second "Unreserved Spirit"
   row, "(of total)", is the unreserved share in percent.
 - `sheet` lists what the build has: each slot's item with its runes and soul
   cores, jewels with their socket node ids, the socket groups (gem levels and

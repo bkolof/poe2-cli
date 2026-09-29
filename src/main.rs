@@ -599,7 +599,7 @@ fn main() -> Result<()> {
             }
 
             report::header(&info, loaded.character.as_ref());
-            report::warnings(&warnings);
+            report::warnings(&warnings, &info);
             report::sidebar(&pob.sidebar()?);
         }
         Command::Sheet { build, slot } => {

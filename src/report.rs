@@ -131,6 +131,19 @@ pub fn spirit_shortfall_line(shortfall: &SpiritShortfall) -> String {
     )
 }
 
+/// PoB's warning for negative unreserved Spirit, which says less than
+/// `spirit_shortfall_line`.
+const POB_SPIRIT_WARNING: &str = "Your unreserved Spirit is negative";
+
+/// PoB's warnings, less its Spirit one where the build's header already
+/// says how much Spirit the skills reserve (see `spirit_shortfall_line`).
+pub fn pob_warnings<'a>(warnings: &'a [String], info: &BuildInfo) -> Vec<&'a String> {
+    warnings
+        .iter()
+        .filter(|w| info.spirit_shortfall.is_none() || w.as_str() != POB_SPIRIT_WARNING)
+        .collect()
+}
+
 /// "Unset config, counted as 0: Total Resonance Count (Trinity), Rage (up to
 /// 30); set with --config ...", with an example for each kind of option.
 fn unset_config_line(unset: &[UnsetConfig]) -> String {
@@ -239,12 +252,14 @@ pub fn sheet(sheet: &Sheet) {
         }
     }
 
-    if sheet.warnings.is_empty() {
+    let warnings = pob_warnings(&sheet.warnings, &sheet.build);
+
+    if warnings.is_empty() {
         println!("\nPoB warnings: none");
     } else {
         println!("\nPoB warnings:");
 
-        for warning in &sheet.warnings {
+        for warning in warnings {
             println!("  {warning}");
         }
     }
@@ -475,7 +490,9 @@ fn print_wrapped(lead: &str, items: &[String], separator: &str, indent: usize) {
 }
 
 /// The build's warnings, before its stats.
-pub fn warnings(warnings: &[String]) {
+pub fn warnings(warnings: &[String], info: &BuildInfo) {
+    let warnings = pob_warnings(warnings, info);
+
     if warnings.is_empty() {
         return;
     }
@@ -3129,6 +3146,36 @@ mod tests {
 
         // Nothing to warn of: no blank line of its own.
         assert_eq!(header_lines(&info(None), None).len(), 3);
+    }
+
+    #[test]
+    fn leaves_out_pobs_spirit_warning_under_the_shortfall_line() {
+        let info = |spirit_shortfall| BuildInfo {
+            class: "Monk".into(),
+            ascendancy: None,
+            level: 79,
+            main_skill: None,
+            main_skill_problem: None,
+            unset_config: None,
+            spirit_shortfall,
+            enemy: None,
+            charm_uptime: None,
+        };
+        let shortfall = SpiritShortfall {
+            spirit: 100.0,
+            reserved: 151.0,
+            short: 51.0,
+            skills: Vec::new(),
+        };
+        let warnings = vec![
+            "Your unreserved Spirit is negative".to_string(),
+            "Fire resistance is 60%, 15% below its cap".to_string(),
+        ];
+        assert_eq!(
+            pob_warnings(&warnings, &info(Some(shortfall))),
+            [&warnings[1]]
+        );
+        assert_eq!(pob_warnings(&warnings, &info(None)).len(), 2);
     }
 
     #[test]
