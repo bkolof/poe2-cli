@@ -106,36 +106,25 @@ runes, craft, trade search and scan, report, export, ...).
   them as 0. poe.ninja's choice of main skill can differ from the one the
   user plays: check the header.
 - When the skills reserve more Spirit than the build has, every header (and
-  the top of `report`'s page) says so first: each skill's reservation, the
-  total and the shortfall (`build.spiritShortfall` in `--json`). PoB still
-  calculates every reserving skill as running, so its DPS and EHP include a
-  skill the game would not run, and gaining Spirit never shows as a gain in
-  PoB's numbers. Tell the user, ask which skill they keep off in the game,
-  and look for Spirit before other upgrades.
+  `report`'s page) says so first, skill by skill (`build.spiritShortfall` in
+  `--json`). PoB still calculates every reserving skill as running, so its
+  DPS and EHP include a skill the game would not run. Tell the user, ask
+  which skill they keep off, and look for Spirit before other upgrades.
 - Every header also names the enemy PoB calculates against (`build.enemy`
-  in `--json`). PoB's "Is the enemy a Boss?" defaults to a Guardian/Pinnacle
-  Boss, and most builds never change it: DPS is then against a boss's
-  resistances and damage taken, max hits against its damage, and every
-  ranking (`tree`, `upgrades`, `runes`, trade searches) is a boss ranking.
-  Penetration, for one, gains far more against bosses: jewels that rank +10%
-  there can lose DPS against normal monsters. Ask whether the user wants
-  their mapping or their bossing improved, and for mapping pass
-  `--config "Is the enemy a Boss=No"`. Nothing shows both at once; when both
-  matter, run the command once for each and compare.
+  in `--json`), by default a Guardian/Pinnacle Boss: DPS, max hits and every
+  ranking are then against a boss. Penetration, for one, gains far more
+  there: jewels that rank +10% can lose DPS against normal monsters. Ask
+  whether the user wants mapping or bossing improved; for mapping pass
+  `--config "Is the enemy a Boss=No"`, and when both matter run each.
 - PoB counts every equipped charm (within the charm limit) as active all
-  the time, so "while you have an active Charm" mods count as always on.
-  The game uses a charm only on its condition ("Used when you become
-  Frozen"), so those mods are on only for its duration after that. A header
-  note names the build's such mods and its charms (`build.charmUptime` in
-  `--json`); `whatif` notes it for a change that brings such mods. Judge the
-  uptime from the charm's condition and say that PoB's number is an upper
-  bound. Trade searches calculate and rank listings with such mods without
-  them, a lower bound, so a jewel with "increased Damage while you have an
-  active Charm" no longer tops jewel searches on it; a note counts such
-  listings and each is marked "active-Charm mods not ranked; with them DPS
-  +10.8%, EHP +0.0%" (`charm` in `--json`: the lines and PoB's impact with
-  them). When the
-  charm is up most of the time, weigh the listing between the two.
+  the time, so "while you have an active Charm" mods count as always on,
+  while the game uses a charm only on its condition ("Used when you become
+  Frozen") and for its duration. A header note names the build's such mods
+  and its charms (`build.charmUptime` in `--json`). Every ranked candidate
+  and listing with such mods, and a `whatif` change that brings them, notes
+  the build's charms and when each is used (in `conditions` in `--json`);
+  rankings keep PoB's number. Judge the uptime from each charm's condition
+  and call PoB's number an upper bound.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
   prefix is enough; otherwise the error lists the build's skills).
   `export --skill` saves the choice in the code.
@@ -147,18 +136,13 @@ runes, craft, trade search and scan, report, export, ...).
   build already sets; the rest is PoB's defaults (poe.ninja's for poe.ninja
   builds).
 - PoB counts a mod that needs a condition (an Ignited or Chilled enemy,
-  "Have you Crit Recently") at full value whenever the config sets that
-  condition, and imported configs often set several (the enemy Bleeding,
-  Ignited and Chilled at once). So `tree`, `upgrades`, trade
-  listings and `whatif` mark candidates whose value depends on a condition
-  the config sets, from PoB's reading of their mods, in one note per
-  candidate: "counts only while the enemy is Ignited; the config assumes it
-  is", or "counts only while the enemy is Chilled or Ignited; the config
-  assumes both" (`conditions` in `--json`; `whatif`'s note starts "part of
-  the change"). Rankings stay as PoB
-  calculates them. A lightning build ranking "against Ignited Enemies"
-  passives high usually does not ignite: ask, and turn the condition off with
-  `--config "Is the enemy Ignited=false"` when it does not hold.
+  "Have you Crit Recently") at full value whenever the config sets it, and
+  imported configs often set several. `tree`, `upgrades`, trade listings and
+  `whatif` note each candidate whose value depends on one: "counts only
+  while the enemy is Ignited; the config assumes it is" (`conditions` in
+  `--json`); rankings stay as PoB calculates them. A lightning build ranking
+  "against Ignited Enemies" passives high usually does not ignite: ask, and
+  pass `--config "Is the enemy Ignited=false"` when it does not hold.
 - Ask the user about the unset options the header names. Trinity's damage
   bonus does nothing until "Total Resonance Count" is set: ask their usual
   count (up to 300) and pass `--config "Total Resonance Count=N"`, or Trinity
@@ -169,46 +153,33 @@ runes, craft, trade search and scan, report, export, ...).
 - Check the thresholds a build depends on for every candidate. Some are
   automatic: a capped resistance that falls below its cap, crit chance that
   falls below 100%, movement speed lost ("loses movement speed: +31.0% to
-  +1.9%", PoB's Movement Speed Modifier as `stats` shows it; PoB gives
-  movement speed no weight), an augment past its limit, Spirit or attributes the build
-  no longer has (PoB keeps counting skills without enough Spirit and items
-  and gems with unmet requirements; the game disables them). Enough Spirit
-  for the reservations is always checked, also for a build already short of
-  it, so `--keep "SpiritUnreserved>=0"` is not needed. Name any other
+  +1.9%"; PoB gives it no weight), an augment past its limit, and Spirit or
+  attributes the build no longer has (PoB keeps counting what the game
+  disables). Spirit for the reservations is always checked. Name any other
   with `--keep STAT>=N` (repeatable; also `<=`, `>`, `<`), a key of
-  `poe2 stats BUILD --json` (`CritChance`, `FireResist`,
-  `LifeRegenRecovery`, `Minion.Life`, ...; case does not matter): for
-  example `--keep "CritChance>=100"` for Cast on Critical, or
-  `--keep "LifeRegenRecovery>=50"` for a build that needs its regeneration.
-  Changes that break a threshold get a warning in `whatif`, `tree` and
-  `upgrades`; trade searches leave such items out of the best value list,
-  and `uniques-for` lists them apart from the upgrades.
-- A threshold the build does not meet as it is (a `--keep` it fails, which
-  gets a note, or Spirit short of its reservations) is checked the other
-  way: a change that moves further from it is a problem as above ("moves
-  further from the unmet --keep ...", "reserves 30 more Spirit than the build
-  has, 10 more than before"), and one that meets it or moves toward it is
-  marked ("meets --keep ...", "covers the Spirit shortfall", "covers 50% of
-  the Spirit shortfall"; `thresholds` in `--json`, with the share of the gap
-  closed as `progress`). Rankings credit such a change with up to 100 points
-  of the ranking's percent per threshold: 50 in proportion to the gap it
-  closes and 50 more for meeting it. So a Spirit amulet that covers the
-  shortfall ranks above one with 20% more DPS that does not, as the build
-  cannot run all its skills without it. Trade listings, `uniques-for` and
-  `runes` show that credit apart from the rest of the score, as "-13.3 + 100 Spirit" (a
-  keep threshold is named as given); `--json` keeps `score` as the total and
-  adds `scoreBase` and `scoreCredit` (and for `runes`, `notes`: the
-  threshold, ward and max hit notes its rows show). A full fix with a negative base still
-  costs the build what the base says; tell the user both parts.
+  `poe2 stats BUILD --json` (`CritChance`, `LifeRegenRecovery`,
+  `Minion.Life`, ...), e.g. `--keep "CritChance>=100"` for Cast on Critical.
+  Changes that break one get a warning in `whatif`, `tree` and `upgrades`;
+  trade searches leave them out of the best value list, and `uniques-for`
+  lists them apart.
+- A threshold the build already fails (a `--keep`, or Spirit short of its
+  reservations) works the other way: moving further from it is a problem
+  ("reserves 30 more Spirit than the build has, 10 more than before"), and
+  meeting it or moving toward it is marked ("covers the Spirit shortfall",
+  "covers 50% of the Spirit shortfall"; `thresholds` in `--json`, with
+  `progress`). Rankings credit that with up to 100 points per threshold, 50
+  in proportion to the gap closed and 50 for meeting it, so a Spirit amulet
+  that covers the shortfall outranks one with 20% more DPS. Scores show the
+  credit apart, as "-13.3 + 100 Spirit" (`score`, `scoreBase` and
+  `scoreCredit` in `--json`); a full fix with a negative base still costs
+  what the base says, so tell the user both parts.
 
 ## Reading the results
 
-- `stats` starts with the build's warnings: PoB's own (negative unreserved
-  Spirit, unmet requirements, augment limits, ...) and elemental resistances
-  below their caps (`warnings` in `--json`). Under the header's Spirit
-  shortfall line, the text leaves out PoB's "Your unreserved Spirit is
-  negative", which says less; `--json` keeps it. The second "Unreserved Spirit"
-  row, "(of total)", is the unreserved share in percent.
+- `stats` starts with the build's warnings: PoB's own (unmet requirements,
+  augment limits, ...) and elemental resistances below their caps
+  (`warnings` in `--json`). The second "Unreserved Spirit" row, "(of
+  total)", is the unreserved share in percent.
 - `sheet` lists what the build has: each slot's item with its runes and soul
   cores, jewels with their socket node ids, the socket groups (gem levels and
   quality, supports, cost per use, Spirit reserved), allocated keystones,
@@ -232,97 +203,42 @@ runes, craft, trade search and scan, report, export, ...).
   the passives it resolved (node ids and points); check they are the ones the
   user meant.
 - `tree` totals include the path to each passive, and ranks per point spent.
-  `balanced` adds DPS % and EHP %. Passives can share a name; use the node id
-  from the output with `whatif --allocate` to check a specific one. In
-  `--json`, `maxHitPercent` next to `dpsPercent` and `ehpPercent` is the
-  change in the lowest of PoB's max hits per damage type. Passives on paths
-  that grant "+5 to any Attribute" count as worth nothing until allocated,
-  so paths through them look slightly worse than they are.
+  Passives can share a name; use the node id from the output with
+  `whatif --allocate` to check a specific one. Passives on paths that grant
+  "+5 to any Attribute" count as worth nothing until allocated, so paths
+  through them look slightly worse than they are.
 - Rankings (`tree`, `upgrades`, `runes`, `uniques-for`, `craft`, trade
-  searches and `report`) count defence, which headers name as "defence: EHP,
-  or the lowest max hit where noted". The full rule: defence is EHP %, but
-  the lowest max hit's change when that falls by more than EHP moves, when
-  the change moves Runic Ward, or when PoB's hits survived are whole before
-  and after (this point and the two below), and each row where that happens
-  says so. A build whose EHP barely depends on energy shield shows EHP -0.0%
-  for an item that takes a quarter of it; the lowest max hit's change counts
-  instead, and the line says "EHP -0.0% but the lowest max hit -13.3%:
-  ranked by the max hit".
-- PoB's EHP overweights Runic Ward: it adds the ward on top of life and
-  energy shield and swings far more with it than the ward is worth. Taking
-  off Runeforged boots with 50 ward can show EHP -38.5% while the max hit
-  rises, and Runeforged boots with little else can show EHP +88.4%. So
-  whenever a change moves the build's Runic Ward, in either direction,
-  rankings count the lowest max hit's change instead of EHP, whatever the
-  two do, and the line says "Runic Ward 117 to 67: ranked by the lowest max
-  hit (+3.4%) rather than EHP (-38.5%)". `whatif`, which ranks nothing
-  itself, notes a change that moves the ward as "Runic Ward 117 to 67:
-  searches rank by the lowest max hit (+3.4%) rather than EHP (-38.5%)", so
-  a pick checked there reads as the ranking counted it. In `--json`, `ward` holds the ward's `before` and
-  `after` when it changes (in `whatif`, under each result's `impact`, with
-  the EHP and max hit changes). Without a max hit, EHP
-  counts as before. Tell the user both numbers, and do not call a ward item
-  an upgrade or a loss by its EHP alone.
-- PoB's EHP is the number of hits the build survives times the enemy's hit.
-  On some builds PoB's simulation lands on whole hits, and EHP then moves
-  only in steps of one hit: with 26 hits, every defence gain is +3.8% or
-  nothing, so a +300 ES passive ties with a +375 ES one and a small loss
-  shows -0.0%. When the hits are within 0.01 of a whole number before and
-  after a change, rankings count the lowest max hit's change instead, in
-  both directions. A ranked list says so once, under its header: "Defence:
-  the lowest max hit, as PoB's EHP moves in whole hits here (26 hits, steps
-  of 3.8%)"; each row that moves EHP or a max hit then shows its own
-  "lowest max hit +54.2%" (or how the lowest type moved, below), and rows
-  that move neither, such as pure DPS ones, say nothing about it. `whatif`
-  prints the whole sentence as a note, "PoB's EHP moves in whole hits here
-  (26 hits, steps of 3.8%): searches rank by the lowest max hit (+54.2%)",
-  and `runes --json` keeps the ranking's sentence whole in each choice's
-  `notes`. Runic Ward's note comes first when both apply. In `--json`,
-  `hits` holds PoB's `TotalNumberOfHits` `before` and `after`. Builds whose
-  hits are not whole rank as before. Tell the user that EHP moves in steps
-  there, and compare defences by the max hits.
-- The lowest max hit stops rising once the lowest type passes the next one:
-  with chaos lowest and physical just above, +26% chaos resistance and a
-  1-point +3% chaos resistance node both score the physical cap. Wherever
-  defence counts the lowest max hit, a row then says how the types moved,
-  "chaos max hit +54.2%; the lowest is now physical (+2.9%)" (or "the
-  lowest is still chaos" for another type). It names a type only when that
-  moves more than 10 points further in the better direction than the
-  lowest: it rises more, or falls less while the lowest falls. A type that
-  moves about as the lowest does, or worse, goes unnamed. A row whose Runic
-  Ward or EHP note already gives the lowest max hit leaves it out of this
-  one ("...; chaos max hit +29.1%; the lowest is now physical"). `whatif` prints the same line as a note, so a
-  +54% chaos max hit that counts as +2.9% reads as such. Rankings (`upgrades`, `tree`, `uniques-for`,
-  `runes`, and trade listings at one price) order scores that show the same
-  to a tenth by the average change of the max hits over the damage types, so the
-  bigger gain comes first; scores stay as they are. In `--json`, `maxHits`
-  holds each type's `kind`, `before` and `after`.
+  searches and `report`) count DPS % plus defence % (`--by balanced`), or
+  one of them (`--by dps`, `--by ehp`). Defence is half PoB's EHP % and half
+  the average change of PoB's max hits over the damage types, the "max hit"
+  column (`averageMaxHitPercent` in `--json`; a type the build is immune to
+  is left out); without max hits, EHP alone. EHP counts evasion, block and
+  deflection, which max hits leave out, but adds Runic Ward on top of life
+  and energy shield, and on builds that survive many hits moves in steps of
+  one hit; the max hits follow every type's mitigation. So neither decides
+  alone: for a ward item, tell the user both numbers. In `--json`,
+  `maxHitPercent` is the change of the lowest max hit and `maxHits` has each
+  type's `kind`, `before` and `after`.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a
   middle roll, and shows the item's free prefixes and suffixes. It includes
-  the mods only an essence or desecration gives, marked with the essence or
-  "desecrated" and the Abyssal lord. Mods marked "needs a free slot" mean
-  replacing a mod, so check with `whatif` against the item as it would be.
-  When the item is sanctified, corrupted or mirrored, the header says so
-  ("The Amulet is sanctified: its mods can't be changed; these show what a
-  new base could have"; `locked` in `--json`): the list is then a shopping
-  list for a new item, not crafts onto this one.
-  Free affixes here and in `craft` are recognised from mod text: a good
-  guess, less so with essence, desecrated or hybrid mods.
+  mods only an essence or desecration gives, marked with the essence or
+  "desecrated" and the Abyssal lord. "Needs a free slot" means replacing a
+  mod, so check with `whatif` against the item as it would be. For a
+  sanctified, corrupted or mirrored item the header says its mods can't be
+  changed (`locked` in `--json`): the list is then for a new item. Free
+  affixes here and in `craft` are recognised from mod text: a good guess,
+  less so with essence, desecrated or hybrid mods.
 - `runes` tries every rune, soul core and idol PoB lets each socket take, in
-  every socketed item the build uses (seconds for all; `--slot` picks one).
-  "In one socket" replaces one augment and keeps the rest; for items with
-  several sockets, sets replace more than one, built from the best singles
-  and the current augments (it says how many), so check other combinations
-  with `whatif --rune`. Augments past a limit PoB counts over the whole
-  character (most soul cores are limited to one) and those above the
-  character's level are left out and counted; socket-bound ones stay (they
-  count as sockets). How many sockets an Artificer's Orb can still add is
-  not in PoB's data, so it is not shown. The price is poe.ninja's Currency Exchange price of the augments to buy; "no
-  price" includes the "Legacy of" runes, made from uniques and sold on the
-  trade site (`trade search --name`). Each slot is ranked with the rest of
-  the gear as it is, so picks for two slots can pass a limit together (every
-  "Legacy of" rune shares one limit of one): check the final choice with one
-  `whatif --rune` per slot.
+  every socketed item the build uses (`--slot` picks one). "In one socket"
+  replaces one augment; for items with several sockets, sets built from the
+  best singles replace more, so check other combinations with `whatif
+  --rune`. Augments past a limit PoB counts over the whole character (most
+  soul cores are limited to one) and those above the character's level are
+  left out and counted. The price is poe.ninja's Currency Exchange price of
+  the augments to buy; "no price" includes the "Legacy of" runes, sold on
+  the trade site (`trade search --name`). Each slot is ranked with the rest
+  of the gear as it is, so picks for two slots can pass a limit together:
+  check the final choice with one `whatif --rune` per slot.
 - `gems` shows a gem's requirements at its max level (character level and
   attributes) and each attribute it needs per gem level; `--json` has the
   character level per gem level too. Support gems need no attributes.
@@ -332,12 +248,9 @@ runes, craft, trade search and scan, report, export, ...).
 ### How fresh the data is
 
 - For a poe.ninja character, every header says how old poe.ninja's snapshot
-  is ("updated 2h 14m ago, checked 5m ago"): "updated" is when poe.ninja last
-  saw the character change, "checked" when it last looked. `--json` of
-  `stats`, `sheet`, `whatif`, `upgrades`, `price BUILD`, `trade search
-  --slot` and `trade scan` has it as `snapshot` (the array outputs of
-  `skills`, `tree` and `uniques-for` don't). If the user changed gear since,
-  say the numbers may be behind, or ask for a PoB code.
+  is ("updated 2h 14m ago, checked 5m ago"; `snapshot` in `--json`). If the
+  user changed gear since, say the numbers may be behind, or ask for a PoB
+  code.
 - poe.ninja's characters come without weapon set passives: `sheet` shows
   their points as `weapon sets 0 of N` even when the user has spent them, and
   the numbers leave them out. Ask, or use a PoB code of the real build, which
@@ -416,13 +329,10 @@ poe2 whatif BUILD \
   finds that conqueror at any seed). The text needs its `Radius:` line; when
   a hand-typed unique leaves it out, poe2 takes it from PoB's unique.
 - Catalysts: items from a build export or `sheet` carry `Catalyst:` and
-  `CatalystQuality:` lines with unscaled values, and `whatif` and `price`
-  scale the matching mods by them. An export whose values already include
-  the catalyst counts it twice; text copied in game shows scaled values with
-  a `Quality (... Modifiers)` line instead and counts once. The build's own
-  equipped items are calculated as PoB has them, without the catalyst, so its
-  stats leave the catalyst out, and comparing an item with itself in its slot
-  shows the catalyst's gain.
+  `CatalystQuality:` lines with unscaled values, which `whatif` and `price`
+  apply; an export whose values already include the catalyst counts it
+  twice. The build's own items are calculated as PoB has them, without the
+  catalyst, so comparing an item with itself shows the catalyst's gain.
 
 ### Screenshots
 
@@ -487,14 +397,12 @@ lacks, `-` the reverse.
   with them, and `--value` measures in the saved build with them.
 - `--value` adds PoB's value for each piece OTHER has, added on its own to
   BUILD (for one BUILD, to the saved build): each missing keystone, notable
-  and ascendancy passive with its path, all missing passives at once (fewer
-  points than the paths added up), each item in its slot, and each support
-  added to a group that pairs up. It does not value weapon-set passives, new
-  skills, gem levels, items in the other weapon set or in unallocated jewel
-  sockets, supports of a skill that is not the main one (the reason names
-  `--skill`), or ascendancy passives of another ascendancy. DPS is the main
-  skill's. Present the valued pieces as a plan: the passives worth their
-  points first, then the items, and say what could not be valued.
+  and ascendancy passive with its path, all missing passives at once, each
+  item in its slot, and each support added to a group that pairs up. Weapon
+  set passives, new skills, gem levels and the other weapon set are not
+  valued, nor supports of a skill that is not the main one (see `--skill`).
+  Present the valued pieces as a plan, passives worth their points first,
+  and say what could not be valued.
 
 ## Maps and tablets
 
@@ -515,13 +423,10 @@ Set the build's config first (Rage, charges; the header names what is unset).
 - Lines PoB cannot read are listed as not modelled: ground effects, "Monsters
   are Armoured" or "Evasive", Break Armour, extra projectiles, ailment
   application. Judge those yourself and say that you did.
-- 0% does not always mean harmless: PoB reads some mods but its numbers do not
-  use them. Monster penetration (PoB takes the enemy's penetration from its
-  config), speed and thresholds change nothing here. Monster life and energy
-  shield do not either (DPS is per second, not time to kill), so those lines
-  carry a note, "slower kills: enemies have 24% more life"; count them as
-  longer fights, worse for builds that already kill slowly. Periodic curses
-  count as always on.
+- 0% does not always mean harmless: monster penetration, speed and
+  thresholds change nothing in PoB's numbers, and monster life and energy
+  shield carry a note, "slower kills: enemies have 24% more life"; count those
+  as longer fights. Periodic curses count as always on.
 - A mod is dangerous for the build when it causes a problem or costs 10% or
   more of DPS, EHP or a max hit. `--json` lists their trade stats as
   `exclude`; pass each as `--exclude ID` to waystone searches, such as
@@ -558,86 +463,53 @@ Budgets are in divines unless marked: `5`, `5div`, `300ex`, `20c`. Prices come
 from poe.ninja, for the character's league.
 
 - `uniques-for` needs no login: it calculates every unique that fits the slot
-  and joins poe.ninja prices. Try it before a trade search for slots where
-  uniques are common. Uniques are judged as trade listings are: those that
-  would score but break something the build depends on (a threshold, a
-  capped resistance, movement speed, attributes it cannot wear them with, a
-  lowest max hit that falls by more than 20%) are not upgrades; they follow
-  under "N more would break something the build depends on:", each with
-  what it breaks (`upgrade` false in `--json`, which also has `score`,
-  `scoreBase` and `scoreCredit`). `--limit` applies to each list.
+  and joins poe.ninja prices; try it before a trade search where uniques are
+  common. Uniques that would score but break something the build depends on
+  (a threshold, a capped resistance, movement speed, attributes, a lowest
+  max hit that falls by more than 20%) follow the upgrades under "N more
+  would break something the build depends on:", each with what it breaks
+  (`upgrade` false in `--json`). `--limit` applies to each list.
 - `trade search` lets PoB weight a trade site search by what each stat is
   worth to the build, fetches the best matches (`--fetch`, default 30) and
-  calculates every one with PoB. It lists the best value at each price: each
-  step up in price beats every cheaper listing by more than half a point of
-  score, so listings that score the same at a higher price are not steps.
-  Items that break a threshold (see
-  above) are left out of that list; pass the build's `--keep` thresholds.
-  When fewer are ranked than fetched, the line after the query says why:
-  listings over the budget at poe.ninja's rates (the site's price filter
-  uses its own), or ones PoB could not read (`fetched` and `calculated` in
-  `--json`). With a `--budget`, a search fetches more listings to make up
-  those over it, up to twice `--fetch`, so it can report more fetched than
-  `--fetch`. The site returns listings tied in its sort in any order and
-  takes only one sort key, so two runs of a search can fetch different
-  listings; those fetched rank the same way every run (listings at the same
-  price and score by listing id).
-- Weighted searches (`trade search` and `trade scan`) of weapon and armour
-  slots require at most the build's Strength, Dexterity and Intelligence,
-  with the site's requirement filters, as an item's own attributes never
-  meet its requirements; a note says so. `--filter dex=..N` replaces one
-  cap, say for a build about to gain Dexterity elsewhere. Jewellery and
-  jewels are not capped, as the site would leave out every item without
-  attribute requirements.
+  calculates each with PoB. It lists the best value at each price: each step
+  up beats every cheaper listing by more than half a point. Items that break
+  a threshold are left out of that list; pass the build's `--keep`s. When
+  fewer are ranked than fetched, the line after the query says why (over the
+  budget at poe.ninja's rates, or unreadable to PoB). With a `--budget`, it
+  fetches up to twice `--fetch` to make up those over it. Two runs can fetch
+  different listings, as the site orders ties as it likes.
+- Weighted searches of weapon and armour slots require at most the build's
+  Strength, Dexterity and Intelligence, and a note says so; `--filter
+  dex=..N` replaces one cap. Jewellery and jewels are not capped.
 - PoB only weighs stats that change DPS or EHP. For stats a player still
   wants, add `--require "STAT=N"` (a text to find the trade site stat by,
-  then a minimum). Movement speed on boots is kept by default: a weighted
-  `trade search`, `trade scan` or `report` (scanning) of boots with movement
-  speed requires as much (`--require "movement speed=30"`), and a note says
-  so; your own movement speed `--require` replaces it (a lower one lets
-  slower boots in, and those still get the "loses movement speed" problem).
-  When listings are left out for losing what the current
-  item gives (an attribute a gem needs, Spirit for the reservations, a
-  capped resistance, the boots' movement speed), the output ends with the exact requirement that keeps
-  it: "Keep what the Weapon 2 gives: --require "intelligence=17" (Unleash
-  needs 147 Intelligence, the build has 130 without it)". Search again with
-  it. A stat text several trade stats share (the two "+# to Spirit" stats)
-  matches any of them.
-- PoB's weights never include Spirit: it calculates every reserving skill as
-  running with or without the Spirit. So when the build is short on Spirit
-  (the header says so), a weighted `trade search` or `trade scan` of an
-  amulet, body armour or sceptre requires Spirit on its own: what the
+  then a minimum). Boots searches with movement speed require as much by
+  default, and a note says so; your own movement speed `--require` replaces
+  it. When listings are left out for losing what the current item gives (an
+  attribute a gem needs, Spirit, a capped resistance, movement speed), the
+  output ends with the requirement that keeps it: "Keep what the Weapon 2
+  gives: --require "intelligence=17" (Unleash needs 147 Intelligence, the
+  build has 130 without it)". Search again with it.
+- PoB's weights never include Spirit. When the build is short on Spirit, a
+  weighted search of an amulet, body armour or sceptre requires what the
   current item gives plus the shortfall (`--require "spirit=N"`, or
-  `--filter spirit=N` for a sceptre's base Spirit), with PoB's minimum weight
-  at 0, else it would leave out nearly every item with Spirit. When the
-  build's smallest Spirit skill reserves less than the shortfall, the
-  requirement is only what dropping that skill would leave short, so items
-  that close most of the gap show up too; the partial credit (see above)
-  ranks those that cover all of it first. The note says so and names the
-  skill: ask the user whether they would drop it. A listing that covers
-  the shortfall only without that skill is marked "covers 67% of the Spirit
-  shortfall (-51 to -17 unreserved), all of it without Convalescence"
-  (`without` in its `thresholds`). When dropping it covers
-  the shortfall on its own, the search still requires all of it, for items
-  that let the build keep every skill. When nothing matches, no single item
-  covers it: combine slots or reserve less. Your own `--min-weight` keeps
-  that minimum (the note then gives the flags to add), and your own Spirit
-  `--require` or `--filter` replaces the automatic one.
-- A weighted search whose minimum weight is below PoB's (the Spirit
-  search's 0, or your own low `--min-weight`) also requires half of the
-  slot item's main defence: the one it gives the build most of, energy
-  shield, armour, evasion or life, when at least a tenth of the build's.
-  That is `--filter es=N` (or `ar`, `ev`), or `--require "maximum life=N"`.
-  Without it the site's first listings are the ones PoB's sum favours, which
-  can all trade that defence away for Spirit. A note says what was added;
-  your own filter or requirement on it replaces it.
+  `--filter spirit=N` for a sceptre), with PoB's minimum weight at 0. When
+  the smallest Spirit skill reserves less than the shortfall, it requires
+  only what dropping that skill leaves short, and the note names the skill:
+  ask the user whether they would drop it. Such listings are marked "covers
+  67% of the Spirit shortfall (-51 to -17 unreserved), all of it without
+  Convalescence". When nothing matches, no single item covers it: combine
+  slots or reserve less. Your own `--min-weight`, or Spirit `--require` or
+  `--filter`, replaces the automatic ones.
+- A weighted search below PoB's minimum weight (the Spirit search, or your
+  own low `--min-weight`) also requires half of the slot item's main defence
+  (`--filter es=N`, `ar`, `ev`, or `--require "maximum life=N"`), so the
+  first listings do not all trade it away for Spirit. A note says so; your
+  own filter on it replaces it.
 - A listing that lowers the lowest max hit by more than 20% is a problem
-  ("lowest max hit falls by more than 20%: -34.0%"), like a resistance
-  below its cap, so the Spirit credit alone cannot make it best value. The
-  rejected list then ends with the requirement that keeps the main defence:
-  "Keep what the Body Armour gives: --filter es=168 (half its 337 energy
-  shield, which give 76% of the build's)". Smaller losses are ranked as
-  usual, by EHP or the max hit.
+  ("lowest max hit falls by more than 20%: -34.0%"), so the Spirit credit
+  alone cannot make it best value; the rejected list then ends with the
+  filter that keeps the main defence.
 - `--name` (a unique) or `--base` (an item base) replaces PoB's weighted
   search: it finds those items, cheapest first, and still calculates each in
   the slot. The advanced options below apply too, except `--min-weight` and
@@ -645,31 +517,23 @@ from poe.ninja, for the character's league.
 - In a jewel socket, `--jewel-type radius` searches radius jewels (Time-Lost)
   instead of base jewels. Search both: they weigh different mods.
 - Without `--slot`, `trade search --name NAME` lists the cheapest listings of
-  a unique, gem, rune, soul core or anything else by name (or `--base` for a
-  base), with nothing calculated, so no build is needed; a BUILD only sets
-  the league and caps the level to wear it. Names match poe.ninja's without
-  accents or case (`oisin's oath`). `--require`, `--filter` and the other
-  options still apply. `--filter category=map.waystone` (or `map.tablet`,
-  `jewel`, ...: the site's category ids) searches a whole category without a
-  name or base. Each listing shows its properties (a waystone's revives,
-  item and monster rarity, pack size; stack size, quality; a flask's or
-  charm's recovery, duration and charges) and its mod lines, a tablet's uses
-  among them; `--json` has them as `properties` (a `name` and `value`, or
-  only a `name` such as "Lasts 1 Second" when the values are in the text)
-  and `mods`, and items with a rarity have `itemText` for `whatif` and `map`.
-- `--status` picks the listings: `securable` is instant buyout only (bought
-  on the site, even from offline sellers), `available` (the default) adds
-  sellers who are online and trade in person, `online` is only those, and
-  `any` includes offline sellers, who cannot sell right now. Only in-person
-  listings carry a whisper.
-- `--open` opens the search on the trade site in the user's default browser.
-  When a browser that a tool drives is running (such as the Playwright MCP's
-  Chromium), the page can land there and block the tool; give the user the
-  link instead.
-- Every listing comes with a trade site link that finds just that listing,
-  for anyone, logged in or not: share it with someone who has no trade login.
-  With `--json`, each listing has it as `url`, and the search's own page is
-  `url` at the top level.
+  a unique, gem, rune, soul core or anything else by name (or `--base`),
+  calculating nothing, so no build is needed; a BUILD only sets the league
+  and caps the level. Names match poe.ninja's without accents or case.
+  `--filter category=map.waystone` (or `map.tablet`, `jewel`, ...) searches a
+  whole category. Each listing shows its properties and mod lines;
+  `--json` has them as `properties` and `mods`, and `itemText` for `whatif`
+  and `map`.
+- `--status` picks the listings: `securable` is instant buyout only,
+  `available` (the default) adds online sellers who trade in person, `online`
+  is only those, and `any` includes offline sellers. Only in-person listings
+  carry a whisper.
+- `--open` opens the search in the default browser; when a tool-driven
+  browser (the Playwright MCP's Chromium) is running, give the user the link
+  instead.
+- Every listing has a trade site link that finds just that listing, for
+  anyone, logged in or not (`url` in `--json`; the search's own is `url` at
+  the top level).
 - To check a listing with `whatif`, pass its `itemText` from `--json` as it
   is: `jq -r '.search.listings[0].itemText' > item.txt`, then
   `whatif BUILD --item item.txt`. `--item` also takes the listing's JSON, or
@@ -773,13 +637,10 @@ its price, each at `--tolerance` percent below the item's value or more
   filler stats, down to none; then with key stats down to their tier's
   weakest roll; then without the least valuable key stats, down to half.
 
-The output lists what stayed required, what was dropped or left out, and
-why. Totals of 10000+ are the site's cap. The estimate is the median of the
-cheapest 5 listings: a single fake cheap listing does not set it, and the
-high asks of a thin market do not pull it up. When 5 of the fetched listings
-are instant buyout, only those count, as they can be bought now; otherwise
-in-person listings 14 days old or more are left out, as such sellers often
-no longer answer.
+The output lists what stayed required, what was dropped, and why. Totals of
+10000+ are the site's cap. The estimate is the median of the cheapest 5
+listings, from instant buyouts when 5 of them are, else leaving out in-person
+listings 14 days old or more.
 
 The last line says how far to trust it. "The market floor" means enough
 listings, every key stat searched as rolled, and the cheapest asks within a
@@ -815,26 +676,19 @@ the same group. For Fists of Stone gloves (Martial Artist), PoB checks the
 Fists of Stone base, not the base the gloves really are; it says so.
 
 It shows PoB's value of adding the mod at a middle roll, and how PoB reads it
-(mod names and the config conditions they need). The score splits off
-threshold credit as rankings do ("score 0.0 + 48 Spirit"), with the note
-that explains it ("covers 96% of the Spirit shortfall"). "Not modelled" notes say
-when PoB does not read part of the text, when a config condition is off (with
-the `--config` to turn it on), or when nothing changes. PoB's value counts
-only what it reads: if a guide wants a mod for something else (the Kurgal
-Arcane Surge suffix for power charges, say), PoB does not count that, so say
-the mod is "modelled as X only" rather than presenting a loss.
+(mod names and the config conditions they need), with threshold credit apart
+as rankings show it. "Not modelled" notes say when PoB does not read part of
+the text, when a config condition is off (with the `--config` to turn it on),
+or when nothing changes. PoB counts only what it reads: if a guide wants a mod
+for something else (the Kurgal Arcane Surge suffix for power charges, say),
+say the mod is "modelled as X only" rather than presenting a loss.
 
 The market side (skip it with `--no-market`) runs two trade searches, which
-need no login: the cheapest finished item with the mod at its best tier
-(at least that tier's low end, which the header shows: "+(47-50) to Spirit
-(at least 47)"; `tradeMin` of each source in `--json`), and the cheapest base
-to craft on (a free affix of the mod's kind, enough item level, and a base
-that can roll it). Add the other mods the item must have with `--require`
-(repeatable, as in `trade search`), e.g. the flat damage prefixes a guide
-wants; both searches then need them. It prices on poe.ninja the essences and
-runes PoB names, and, for desecrated mods, the whole Abyssal Bones list.
-In `--json`, each offer of both searches has its `itemText`, to check a base
-or a finished item with `whatif --item` as it is.
+need no login: the cheapest finished item with the mod at least at its best
+tier's low end (the header shows it), and the cheapest base to craft on.
+Add other mods the item must have with `--require`. It prices the essences
+and runes PoB names on poe.ninja, and for desecrated mods the Abyssal Bones.
+In `--json`, each offer has its `itemText` for `whatif --item`.
 
 - There are no odds or expected costs: PoB's mod weights only say whether a
   base can roll a mod. Point the user to Craft of Exile (PoE2 beta) for odds.
@@ -850,18 +704,13 @@ Asked for a page, report or something to send someone, run `poe2 report`; do
 not write HTML yourself. It lays out the top moves by gain per cost (passives
 for unspent points first, then one listing per slot) with PoB's before and
 after, key stats and the config PoB assumes, warnings, the upgrade plan per
-slot with trade links (with why listings were left out and the requirement
-that keeps what the slot's item gives, as `trade search` says it, and every
-note the terminal prints for the slot: the search's requirements and notes,
-such as the boots' movement speed, and each listing's), the best
-passives, a "Copy PoB code" button and the
-sources with when the listings were fetched. Write only the notes, in
+slot with trade links and every note the terminal prints for it, the best
+passives, a "Copy PoB code" button and the sources. Write only the notes, in
 markdown (`--notes FILE` or `-`): the why, what to do first, what to skip and
-what PoB does not model, from what the commands showed. Raw HTML in notes
-shows as text. Without `--scan` it runs a `trade scan` (minutes, needs the
-login); reuse a saved `trade scan --json > scan.json` with `--scan scan.json`,
-or pass `--no-scan` for a page without listings. Tell the user where the page
-is.
+what PoB does not model. Raw HTML in notes shows as text. Without `--scan` it
+runs a `trade scan` (minutes, needs the login); reuse a saved `trade scan
+--json > scan.json` with `--scan scan.json`, or pass `--no-scan`. Tell the
+user where the page is.
 
 ### Trade login
 
