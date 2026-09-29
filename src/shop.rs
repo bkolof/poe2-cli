@@ -10,7 +10,7 @@ use poe2::trade::query::Search;
 use serde::{Deserialize, Serialize};
 
 use crate::Rank;
-use crate::report::score;
+use crate::report::{score, score_credit};
 
 /// The league to price in: the one given, the character's own, or the
 /// current challenge league.
@@ -77,7 +77,7 @@ pub fn rank_uniques(
     priced
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PricedListing {
     #[serde(flatten)]
@@ -89,6 +89,38 @@ pub struct PricedListing {
     pub best_value: bool,
     /// A trade site link that finds just this listing, for anyone.
     pub url: Option<String>,
+}
+
+/// As derived, plus the score's parts: `scoreCredit` for the thresholds the
+/// listing meets or moves toward and `scoreBase` for the rest. They follow
+/// from the score and the thresholds, so they are not stored.
+impl Serialize for PricedListing {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Parts<'a> {
+            #[serde(flatten)]
+            listing: &'a Listing,
+            divines: Option<f64>,
+            score: f64,
+            score_base: f64,
+            score_credit: f64,
+            best_value: bool,
+            url: &'a Option<String>,
+        }
+
+        let credit = score_credit(&self.listing.impact);
+        Parts {
+            listing: &self.listing,
+            divines: self.divines,
+            score: self.score,
+            score_base: self.score - credit,
+            score_credit: credit,
+            best_value: self.best_value,
+            url: &self.url,
+        }
+        .serialize(serializer)
+    }
 }
 
 /// A trade search for one slot and the listings it found, calculated.
@@ -318,5 +350,34 @@ mod tests {
             .map(|l| l.listing.id)
             .collect();
         assert_eq!(best, ["first", "real gain"]);
+    }
+
+    #[test]
+    fn serialises_the_score_with_its_parts() {
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: Vec::new(),
+        };
+        let mut spirit = listing("spirit", 5.0, 0.0, true);
+        spirit.impact.max_hit_percent = Some(-13.3);
+        spirit.impact.thresholds = vec![poe2::pob::model::ThresholdMove {
+            keep: "SpiritUnreserved>=0".into(),
+            before: -20.0,
+            after: 5.0,
+            progress: 1.0,
+            fixed: true,
+            without: None,
+        }];
+
+        let ranked = rank_listings(vec![spirit], &rates, None, Rank::Balanced);
+        let json = serde_json::to_value(&ranked[0]).unwrap();
+        assert!((json["score"].as_f64().unwrap() - 86.7).abs() < 1e-9);
+        assert!((json["scoreBase"].as_f64().unwrap() + 13.3).abs() < 1e-9);
+        assert_eq!(json["scoreCredit"], 100.0);
+        assert_eq!(json["id"], "spirit");
+        assert_eq!(json["bestValue"], false);
+
+        let back: PricedListing = serde_json::from_value(json).unwrap();
+        assert!((back.score - 86.7).abs() < 1e-9);
     }
 }

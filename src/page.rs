@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::Rank;
 use crate::report::{
     capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line, impact_notes,
-    left_out, rejections, score, spirit_shortfall_line, thousands,
+    left_out, rejections, score, score_text, spirit_shortfall_line, thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -617,7 +617,7 @@ impl Page {
             if best.is_empty() {
                 html.push_str("<p>No listing improves the build.</p>\n");
             } else {
-                html.push_str("<div class=\"tbl-wrap\"><table>\n<thead><tr><th>Price</th><th class=\"l\">Item</th><th>DPS</th><th>EHP</th><th>Max hit</th><th>Life</th><th>ES</th></tr></thead>\n<tbody>\n");
+                html.push_str("<div class=\"tbl-wrap\"><table>\n<thead><tr><th>Price</th><th class=\"l\">Item</th><th>Score</th><th>DPS</th><th>EHP</th><th>Max hit</th><th>Life</th><th>ES</th></tr></thead>\n<tbody>\n");
 
                 for listing in best {
                     let impact = &listing.listing.impact;
@@ -631,9 +631,10 @@ impl Page {
                     };
                     let _ = writeln!(
                         html,
-                        "<tr><td>{}{}</td><td class=\"l\">{name}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                        "<tr><td>{}{}</td><td class=\"l\">{name}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                         esc(&price(listing)),
                         in_divines(listing),
+                        esc(&score_text(listing.score, impact)),
                         percent(impact.dps_percent),
                         percent(impact.ehp_percent),
                         impact.max_hit_percent.map_or("-".into(), percent),

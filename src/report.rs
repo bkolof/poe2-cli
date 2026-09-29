@@ -1633,8 +1633,8 @@ fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
         format!(" ({})", notes.join("; "))
     };
     format!(
-        "{price:>9}  {:>6.1}  {}  {}{notes}",
-        listing.score,
+        "{price:>9}  {:>6}  {}  {}{notes}",
+        score_text(listing.score, &listing.listing.impact),
         impact_columns(&listing.listing.impact),
         listing.listing.name
     )
@@ -1703,12 +1703,38 @@ pub fn score(impact: &Impact, by: Rank) -> f64 {
         Rank::Dps => impact.dps_percent,
         Rank::Ehp => defence_percent(impact),
     };
-    let credit: f64 = impact
-        .thresholds
-        .iter()
-        .map(|t| THRESHOLD_CREDIT / 2.0 * (t.progress.min(1.0) + f64::from(u8::from(t.fixed))))
-        .sum();
+    let credit: f64 = impact.thresholds.iter().map(threshold_credit).sum();
     (total + credit) / f64::from(impact.points.max(1))
+}
+
+/// One threshold's credit (see `THRESHOLD_CREDIT`).
+fn threshold_credit(threshold: &ThresholdMove) -> f64 {
+    THRESHOLD_CREDIT / 2.0 * (threshold.progress.min(1.0) + f64::from(u8::from(threshold.fixed)))
+}
+
+/// The part of a score, per passive point, that is threshold credit.
+pub fn score_credit(impact: &Impact) -> f64 {
+    impact.thresholds.iter().map(threshold_credit).sum::<f64>() / f64::from(impact.points.max(1))
+}
+
+/// A score with its threshold credit apart from the rest, as
+/// "-13.3 + 100 Spirit": a full credit would otherwise read like a perfect
+/// item whatever the change does to DPS and defence.
+pub fn score_text(score: f64, impact: &Impact) -> String {
+    let points = f64::from(impact.points.max(1));
+    let mut text = format!("{:.1}", score - score_credit(impact));
+
+    for threshold in &impact.thresholds {
+        let credit = format!("{:.1}", threshold_credit(threshold) / points);
+        let name = if threshold.keep == "SpiritUnreserved>=0" {
+            "Spirit"
+        } else {
+            &threshold.keep
+        };
+        text.push_str(&format!(" + {} {name}", credit.trim_end_matches(".0")));
+    }
+
+    text
 }
 
 /// The max hit change that stands in for EHP when the lowest max hit falls
@@ -2192,6 +2218,58 @@ mod tests {
             assert_eq!(defence_percent(&impact(ehp, max_hit)), ehp);
             assert!(impact_notes(&impact(ehp, max_hit)).is_empty());
         }
+    }
+
+    #[test]
+    fn shows_threshold_credit_apart_from_the_score() {
+        let threshold = |keep: &str, progress, fixed| ThresholdMove {
+            keep: keep.into(),
+            before: 0.0,
+            after: 0.0,
+            progress,
+            fixed,
+            without: None,
+        };
+        let impact = |thresholds, points| Impact {
+            points,
+            dps_percent: 0.0,
+            ehp_percent: -0.002,
+            max_hit_percent: Some(-13.3),
+            life: 0.0,
+            energy_shield: 0.0,
+            problems: Vec::new(),
+            thresholds,
+        };
+
+        let covered = impact(vec![threshold("SpiritUnreserved>=0", 1.0, true)], 1);
+        assert_eq!(score_credit(&covered), 100.0);
+        assert_eq!(
+            score_text(score(&covered, Rank::Balanced), &covered),
+            "-13.3 + 100 Spirit"
+        );
+
+        let both = impact(
+            vec![
+                threshold("SpiritUnreserved>=0", 0.25, false),
+                threshold("CritChance>=100", 1.0, true),
+            ],
+            1,
+        );
+        assert_eq!(
+            score_text(score(&both, Rank::Balanced), &both),
+            "-13.3 + 12.5 Spirit + 100 CritChance>=100"
+        );
+
+        // Per passive point, as the score is.
+        let tree = impact(vec![threshold("CritChance>=100", 1.0, true)], 2);
+        assert_eq!(
+            score_text(score(&tree, Rank::Dps), &tree),
+            "0.0 + 50 CritChance>=100"
+        );
+
+        let plain = impact(Vec::new(), 1);
+        assert_eq!(score_credit(&plain), 0.0);
+        assert_eq!(score_text(score(&plain, Rank::Balanced), &plain), "-13.3");
     }
 
     #[test]
