@@ -170,11 +170,14 @@ pub fn rank_listings(
         })
         .collect();
 
+    // The site returns ties in its sort in any order, so ties here go by
+    // listing id: the same listings rank the same way every run.
     priced.sort_by(|a, b| {
         let price = |p: &PricedListing| p.divines.unwrap_or(f64::INFINITY);
         price(a)
             .total_cmp(&price(b))
             .then(b.score.total_cmp(&a.score))
+            .then_with(|| a.listing.id.cmp(&b.listing.id))
     });
     let mut best_so_far = 0.0;
 
@@ -256,5 +259,28 @@ mod tests {
             .map(|l| l.listing.id.as_str())
             .collect();
         assert_eq!(best, ["cheap", "better"]);
+    }
+
+    #[test]
+    fn breaks_ties_by_listing_id() {
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: vec![Currency {
+                id: "exalted".into(),
+                name: "Exalted Orb".into(),
+                divines: 0.01,
+            }],
+        };
+        let order = |ids: [&str; 3]| -> Vec<String> {
+            let listings = ids.iter().map(|id| listing(id, 10.0, 2.0, true)).collect();
+            rank_listings(listings, &rates, None, Rank::Dps)
+                .into_iter()
+                .map(|l| format!("{}{}", l.listing.id, if l.best_value { "*" } else { "" }))
+                .collect()
+        };
+
+        // The same price and score in any order the site returns them.
+        assert_eq!(order(["c", "a", "b"]), ["a*", "b", "c"]);
+        assert_eq!(order(["b", "c", "a"]), ["a*", "b", "c"]);
     }
 }
