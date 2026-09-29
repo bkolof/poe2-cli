@@ -10,7 +10,8 @@ use serde::Serialize;
 
 use crate::Rank;
 use crate::report::{
-    impact_columns, impact_notes, rank_by_score, rank_name, score, score_credit, score_text,
+    impact_columns, impact_notes, print_whole_hits, rank_by_score, rank_name, row_notes, score,
+    score_credit, score_text,
 };
 
 /// The exchange overviews that price augments, by PoB's augment type.
@@ -41,7 +42,8 @@ pub struct PricedChoice {
 
 /// As trade listings: the choice, its price and score, the score's parts
 /// (`scoreCredit` for the thresholds it meets or moves toward, `scoreBase`
-/// for the rest) and the notes the text shows (`impact_notes`).
+/// for the rest) and its notes, each complete in itself (`impact_notes`),
+/// as JSON has no list header to say how defence was counted.
 impl Serialize for PricedChoice {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
@@ -148,6 +150,12 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
     println!(
         "Augments ranked by {}, priced on poe.ninja's Currency Exchange in {league}.",
         rank_name(by)
+    );
+    print_whole_hits(
+        slots
+            .iter()
+            .flat_map(|s| s.singles.iter().chain(&s.sets))
+            .map(|c| &c.choice.impact),
     );
 
     for priced in slots {
@@ -259,7 +267,7 @@ fn choice_line(choice: &PricedChoice, names: &str, note: &str, rates: &Rates) ->
     };
     let mut note = note.to_string();
 
-    for problem in impact.problems.iter().chain(&impact_notes(impact)) {
+    for problem in impact.problems.iter().chain(&row_notes(impact)) {
         note.push_str(&format!(", {problem}"));
     }
 

@@ -24,8 +24,8 @@ use serde_json::Value;
 use crate::Rank;
 use crate::report::{
     addition_lines, capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line,
-    impact_notes, left_out, listing_notes, rank_by_score, rejections, score, score_text,
-    spirit_shortfall_line, thousands,
+    left_out, listing_notes, rank_by_score, rejections, row_notes, score, score_text,
+    spirit_shortfall_line, thousands, whole_hits_line,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -314,6 +314,22 @@ fn top_moves(scan: Option<&Scan>, tree: &[TreeSuggestion], unspent: u32, by: Ran
 }
 
 impl Page {
+    fn move_impact(&self, candidate: &Move) -> &Impact {
+        match candidate.kind {
+            MoveKind::Buy { search, listing } => {
+                &self
+                    .scan
+                    .as_ref()
+                    .expect("buy moves come from a scan")
+                    .searches[search]
+                    .listings[listing]
+                    .listing
+                    .impact
+            }
+            MoveKind::Allocate(index) => &self.tree[index].impact,
+        }
+    }
+
     pub fn render(&self) -> String {
         let mut html = String::with_capacity(64 * 1024);
         let class = self.info.ascendancy.as_deref().unwrap_or(&self.info.class);
@@ -407,6 +423,7 @@ impl Page {
                 "<p>Ranked by gain per cost ({}), as Path of Building calculates each one on its own. Passives for unspent points cost nothing and come first.</p>",
                 rank_name(self.by)
             );
+            whole_hits_note(html, self.moves.iter().map(|m| self.move_impact(m)));
         }
 
         for candidate in &self.moves {
@@ -601,6 +618,14 @@ impl Page {
             "<p>PoB weighted a trade search for each slot{within} in {}{fetched}, and calculated the best matches. Each row is the best value at its price: nothing cheaper is as good, or within half a point of it. Listings sell, so check them before you buy.</p>",
             esc(&scan.league)
         );
+        whole_hits_note(
+            html,
+            scan.searches
+                .iter()
+                .flat_map(|s| &s.listings)
+                .filter(|l| l.best_value)
+                .map(|l| &l.listing.impact),
+        );
         let top = |s: &ScanSlot| {
             s.listings
                 .iter()
@@ -721,6 +746,7 @@ impl Page {
             "<p>{unspent}{required} The best passives within {TREE_DISTANCE} points, paths included, ranked per point by {}:</p>",
             rank_name(self.by)
         );
+        whole_hits_note(html, self.tree.iter().map(|s| &s.impact));
 
         if self.tree.is_empty() {
             html.push_str("<p>No passive within reach improves the build.</p>\n");
@@ -732,7 +758,7 @@ impl Page {
                 let stats: Vec<String> = suggestion.stats.iter().map(|s| esc(s)).collect();
                 // What terminal `tree` notes under each passive, such as the
                 // config conditions its value depends on.
-                let notes: String = impact_notes(impact)
+                let notes: String = row_notes(impact)
                     .iter()
                     .map(|n| format!("<br><span class=\"note\">{}</span>", esc(n)))
                     .collect();
@@ -912,6 +938,14 @@ fn allocate_card(
     );
 }
 
+/// The whole-hit note a list states once under its header, as the terminal
+/// does (`whole_hits_line`).
+fn whole_hits_note<'a>(html: &mut String, impacts: impl IntoIterator<Item = &'a Impact>) {
+    if let Some(line) = whole_hits_line(impacts) {
+        let _ = writeln!(html, "<p class=\"note\">{}.</p>", esc(&capitalise(&line)));
+    }
+}
+
 fn gain_line(html: &mut String, impact: &Impact) {
     let mut parts = vec![
         format!("{} DPS", percent(impact.dps_percent)),
@@ -928,7 +962,7 @@ fn gain_line(html: &mut String, impact: &Impact) {
         let _ = writeln!(html, "<p class=\"warn\">{}</p>", esc(problem));
     }
 
-    for note in impact_notes(impact) {
+    for note in row_notes(impact) {
         let _ = writeln!(html, "<p class=\"note\">{}</p>", esc(&capitalise(&note)));
     }
 }

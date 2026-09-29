@@ -2756,7 +2756,11 @@ fn impacts_carry_each_types_max_hit() {
         let impact = &suggestion.impact;
         assert_eq!(impact.max_hits.len(), 5, "{impact:?}");
         let lowest = |value: fn(&poe2::pob::model::MaxHitChange) -> f64| {
-            impact.max_hits.iter().map(value).fold(f64::INFINITY, f64::min)
+            impact
+                .max_hits
+                .iter()
+                .map(value)
+                .fold(f64::INFINITY, f64::min)
         };
         let change = lowest(|m| m.after) / lowest(|m| m.before) * 100.0 - 100.0;
         assert!(

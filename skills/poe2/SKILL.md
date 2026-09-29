@@ -264,9 +264,15 @@ runes, craft, trade search and scan, report, export, ...).
   nothing, so a +300 ES passive ties with a +375 ES one and a small loss
   shows -0.0%. When the hits are within 0.01 of a whole number before and
   after a change, rankings count the lowest max hit's change instead, in
-  both directions, and the line (and `whatif`'s note) says "PoB's EHP moves
-  in whole hits here (26 hits, steps of 3.8%): ranked by the lowest max hit
-  (+54.2%)". Runic Ward's note comes first when both apply. In `--json`,
+  both directions. A ranked list says so once, under its header: "Defence:
+  the lowest max hit, as PoB's EHP moves in whole hits here (26 hits, steps
+  of 3.8%)"; each row that moves EHP or a max hit then shows its own
+  "lowest max hit +54.2%" (or how the lowest type moved, below), and rows
+  that move neither, such as pure DPS ones, say nothing about it. `whatif`
+  prints the whole sentence as a note, "PoB's EHP moves in whole hits here
+  (26 hits, steps of 3.8%): ranked by the lowest max hit (+54.2%)", and
+  `runes --json` keeps it whole in each choice's `notes`. Runic Ward's note
+  comes first when both apply. In `--json`,
   `hits` holds PoB's `TotalNumberOfHits` `before` and `after`. Builds whose
   hits are not whole rank as before. Tell the user that EHP moves in steps
   there, and compare defences by the max hits.
