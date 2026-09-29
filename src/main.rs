@@ -509,7 +509,9 @@ struct TradeArgs {
     /// Which listings to include
     #[arg(long, value_enum, default_value_t = Status::Available)]
     status: Status,
-    /// How many of the best matching listings to calculate with PoB, per search
+    /// How many of the best matching listings to calculate with PoB, per
+    /// search; with a --budget, up to twice as many are fetched to make up
+    /// those over it at poe.ninja's rates
     #[arg(long, default_value_t = 30)]
     fetch: usize,
     /// The league (default: the character's, or the current league)
@@ -1505,8 +1507,27 @@ impl TradeMarket {
                 error.context("weighted searches need a session: run `poe2 trade login`")
             }
         })?;
-        let ids: Vec<String> = result.result.iter().take(fetch).cloned().collect();
-        let bodies = client.fetch(&result.id, &ids)?;
+        let mut fetched = fetch.min(result.result.len());
+        let mut bodies = client.fetch(&result.id, &result.result[..fetched])?;
+
+        // The site's price filter converts at its own rates, so some of the
+        // listings can be over the budget at poe.ninja's; more are fetched to
+        // rank as many within it.
+        while let Some(budget) = self.budget {
+            let within = price::offers(&bodies, &self.rates, &self.league)?
+                .iter()
+                .filter(|o| o.divines.is_some_and(|d| d <= budget))
+                .count();
+            let more = top_up(within, fetch, fetched, result.result.len());
+
+            if more == 0 {
+                break;
+            }
+
+            bodies.extend(client.fetch(&result.id, &result.result[fetched..fetched + more])?);
+            fetched += more;
+        }
+
         let evaluated = pob.evaluate_listings(&slot, &bodies)?;
         let calculated = evaluated.len();
         let mut listings = shop::rank_listings(evaluated, &self.rates, self.budget, by);
@@ -1605,6 +1626,17 @@ impl TradeMarket {
             }),
         )
     }
+}
+
+/// How many more listings a search fetches when `within` of the `fetched`
+/// are within the budget: enough to make up `fetch`, in whole fetch requests
+/// of 10 listings, up to twice `fetch` in all and the listings the search
+/// found. Twice keeps the rate limits' wait to about as long again, and a
+/// budget that cuts more than half is one the site's rates are far from.
+fn top_up(within: usize, fetch: usize, fetched: usize, found: usize) -> usize {
+    let missing = fetch.saturating_sub(within);
+    let limit = (fetch * 2).min(found).saturating_sub(fetched);
+    (missing.div_ceil(10) * 10).min(limit)
 }
 
 /// The note on the fetched listings with "while you have an active Charm"
@@ -2437,5 +2469,19 @@ mod tests {
         // An item that protects little has no main defence to keep.
         let (kept, note) = keep_defence(&[], Some(10.0), "Ring 1", &with(Some(0.0))).unwrap();
         assert!(kept.filter.is_empty() && kept.require.is_empty() && note.is_none());
+    }
+
+    #[test]
+    fn fetches_more_listings_when_the_budget_cuts_them() {
+        // Nothing cut, or no more to fetch.
+        assert_eq!(top_up(30, 30, 30, 100), 0);
+        assert_eq!(top_up(13, 30, 30, 30), 0);
+        // 17 cut: two more requests of 10.
+        assert_eq!(top_up(13, 30, 30, 100), 20);
+        // 24 cut: at most twice what was asked for.
+        assert_eq!(top_up(6, 30, 30, 100), 30);
+        assert_eq!(top_up(20, 30, 60, 100), 0);
+        // Up to what the search found.
+        assert_eq!(top_up(6, 30, 30, 45), 15);
     }
 }

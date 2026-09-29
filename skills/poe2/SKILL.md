@@ -490,7 +490,9 @@ from poe.ninja, for the character's league.
   When fewer are ranked than fetched, the line after the query says why:
   listings over the budget at poe.ninja's rates (the site's price filter
   uses its own), or ones PoB could not read (`fetched` and `calculated` in
-  `--json`). The site returns listings tied in its sort in any order and
+  `--json`). With a `--budget`, a search fetches more listings to make up
+  those over it, up to twice `--fetch`, so it can report more fetched than
+  `--fetch`. The site returns listings tied in its sort in any order and
   takes only one sort key, so two runs of a search can fetch different
   listings; those fetched rank the same way every run (listings at the same
   price and score by listing id).
