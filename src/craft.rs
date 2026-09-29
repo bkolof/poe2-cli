@@ -651,6 +651,7 @@ mod tests {
             ehp_percent: 0.0,
             max_hit_percent: None,
             max_hits: Vec::new(),
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: None,

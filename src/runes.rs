@@ -296,6 +296,7 @@ mod tests {
                 ehp_percent: 0.0,
                 max_hit_percent: None,
                 max_hits: Vec::new(),
+                average_max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -341,6 +342,7 @@ mod tests {
                 ehp_percent: -0.02,
                 max_hit_percent: Some(-2.0),
                 max_hits: Vec::new(),
+                average_max_hit_percent: Some(-3.98),
                 life: 0.0,
                 energy_shield: -208.0,
                 ward: Some(WardChange {
@@ -369,7 +371,7 @@ mod tests {
         let line = choice_line(&priced, "Rune of the Blossom", "", &rates);
         assert!(
             line.starts_with(
-                "  -2.0 + 6.9 Spirit      0.0% DPS    -0.0% EHP       0 life   -208 ES  61 ex"
+                "  -2.0 + 6.9 Spirit      0.0% DPS    -0.0% EHP    -4.0% max hit       0 life   -208 ES  61 ex"
             ),
             "{line}"
         );

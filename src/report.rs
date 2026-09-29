@@ -1811,9 +1811,8 @@ pub fn prices(
 pub const THRESHOLD_CREDIT: f64 = 100.0;
 
 /// The ranking score per passive point, with the credit for thresholds the
-/// build fails that a change meets or moves toward. Defence is EHP %, or the
-/// lowest max hit's change when that falls further, Runic Ward changes or
-/// the hits survived are whole (see `defence_percent`).
+/// build fails that a change meets or moves toward. Defence is half EHP %
+/// and half the average max hit change (see `defence_percent`).
 pub fn score(impact: &Impact, by: Rank) -> f64 {
     let total = match by {
         Rank::Balanced => impact.dps_percent + defence_percent(impact),
@@ -1970,10 +1969,18 @@ pub fn quantised_hits(impact: &Impact) -> Option<f64> {
     (hits.before >= 1.0 && whole(hits.before) && whole(hits.after)).then_some(hits.before)
 }
 
-/// The defence a ranking counts: EHP %, or the lowest max hit's change when
-/// that stands in for it.
+/// The defence a ranking counts: the mean of EHP % and the average max hit
+/// change, or EHP % without max hits. PoB's EHP counts evasion, block and
+/// deflection, which max hits leave out, but adds Runic Ward on top of life
+/// and energy shield and moves in whole-hit steps on builds that survive
+/// many hits; the average max hit sees every damage type's mitigation, not
+/// only the weakest's. Half of each keeps either from ranking alone.
 pub fn defence_percent(impact: &Impact) -> f64 {
-    ehp_by_max_hit(impact).unwrap_or(impact.ehp_percent)
+    impact
+        .average_max_hit_percent
+        .map_or(impact.ehp_percent, |max_hit| {
+            (impact.ehp_percent + max_hit) / 2.0
+        })
 }
 
 /// What a candidate does that its numbers alone do not show: thresholds the
@@ -2141,9 +2148,14 @@ pub fn threshold_note(threshold: &ThresholdMove) -> String {
     }
 }
 
+/// DPS, EHP and the average max hit change, which with EHP makes up the
+/// defence a score counts, then life and energy shield.
 pub fn impact_columns(impact: &Impact) -> String {
+    let max_hit = impact
+        .average_max_hit_percent
+        .map_or("-".into(), |m| format!("{m:.1}%"));
     format!(
-        "{:>7.1}% DPS {:>7.1}% EHP {:>7} life {:>6} ES",
+        "{:>7.1}% DPS {:>7.1}% EHP {max_hit:>8} max hit {:>7} life {:>6} ES",
         impact.dps_percent,
         impact.ehp_percent,
         signed(impact.life),
@@ -2153,9 +2165,9 @@ pub fn impact_columns(impact: &Impact) -> String {
 
 pub fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % + defence % (defence: EHP, or the lowest max hit where noted)",
+        Rank::Balanced => "DPS % + defence % (defence: half EHP, half the average max hit)",
         Rank::Dps => "DPS %",
-        Rank::Ehp => "defence % (EHP, or the lowest max hit where noted)",
+        Rank::Ehp => "defence % (half EHP, half the average max hit)",
     }
 }
 
@@ -2325,6 +2337,7 @@ mod tests {
             ehp_percent: -4.0,
             max_hit_percent: None,
             max_hits: Vec::new(),
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2337,6 +2350,40 @@ mod tests {
         assert_eq!(score(&impact, Rank::Balanced), 3.0);
         assert_eq!(score(&impact, Rank::Dps), 5.0);
         assert_eq!(score(&impact, Rank::Ehp), -2.0);
+    }
+
+    #[test]
+    fn counts_defence_as_half_ehp_and_half_the_average_max_hit() {
+        let impact = |ehp_percent, average_max_hit_percent| Impact {
+            points: 1,
+            dps_percent: 2.0,
+            ehp_percent,
+            max_hit_percent: Some(-1.0),
+            max_hits: Vec::new(),
+            average_max_hit_percent,
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: None,
+            hits: None,
+            conditions: Vec::new(),
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+
+        // Runic Ward swings EHP; the max hits hold it to half.
+        let ward = impact(60.0, Some(-4.0));
+        assert_eq!(defence_percent(&ward), 28.0);
+        assert_eq!(score(&ward, Rank::Ehp), 28.0);
+        assert_eq!(score(&ward, Rank::Balanced), 30.0);
+
+        // EHP in whole-hit steps: a big gain and a small one no longer tie.
+        let big = impact(3.8, Some(26.0));
+        let small = impact(3.8, Some(3.0));
+        assert!(score(&big, Rank::Ehp) > score(&small, Rank::Ehp) + 10.0);
+
+        // The lowest max hit's change is not part of it; without max hits,
+        // defence is EHP.
+        assert_eq!(defence_percent(&impact(5.0, None)), 5.0);
     }
 
     #[test]
@@ -2379,6 +2426,7 @@ mod tests {
             ehp_percent: 0.0,
             max_hit_percent: None,
             max_hits: Vec::new(),
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2491,141 +2539,6 @@ mod tests {
     }
 
     #[test]
-    fn ranks_ehp_by_the_max_hit_when_that_falls() {
-        let impact = |ehp_percent, max_hit_percent| Impact {
-            points: 1,
-            dps_percent: 2.0,
-            ehp_percent,
-            max_hit_percent,
-            max_hits: Vec::new(),
-            life: 0.0,
-            energy_shield: 0.0,
-            ward: None,
-            hits: None,
-            conditions: Vec::new(),
-            problems: Vec::new(),
-            thresholds: Vec::new(),
-        };
-
-        // Runic Ward: EHP up 92% while every max hit falls.
-        let ward = impact(92.0, Some(-5.0));
-        assert_eq!(score(&ward, Rank::Balanced), -3.0);
-        assert_eq!(score(&ward, Rank::Ehp), -5.0);
-        assert_eq!(score(&ward, Rank::Dps), 2.0);
-        assert_eq!(
-            impact_notes(&ward),
-            ["EHP +92.0% but the lowest max hit -5.0%: ranked by the max hit"]
-        );
-
-        // Both up, EHP falling more, or no max hit: EHP counts as it is.
-        for (ehp, max_hit) in [(10.0, Some(3.0)), (-6.0, Some(-4.0)), (10.0, None)] {
-            let impact = impact(ehp, max_hit);
-            assert_eq!(score(&impact, Rank::Ehp), ehp);
-            assert!(impact_notes(&impact).is_empty());
-        }
-    }
-
-    #[test]
-    fn ranks_defence_by_the_worse_of_ehp_and_the_max_hit() {
-        let impact = |ehp_percent, max_hit_percent| Impact {
-            points: 1,
-            dps_percent: 0.0,
-            ehp_percent,
-            max_hit_percent: Some(max_hit_percent),
-            max_hits: Vec::new(),
-            life: 0.0,
-            energy_shield: 0.0,
-            ward: None,
-            hits: None,
-            conditions: Vec::new(),
-            problems: Vec::new(),
-            thresholds: Vec::new(),
-        };
-
-        // EHP flat, rising, or falling less than the max hit: the max hit.
-        for (ehp, max_hit) in [(-0.002, -13.3), (0.0, -9.0), (5.0, -2.0), (-4.0, -6.0)] {
-            assert_eq!(defence_percent(&impact(ehp, max_hit)), max_hit);
-            assert_eq!(score(&impact(ehp, max_hit), Rank::Ehp), max_hit);
-        }
-
-        assert_eq!(
-            impact_notes(&impact(-0.002, -13.3)),
-            ["EHP -0.0% but the lowest max hit -13.3%: ranked by the max hit"]
-        );
-        assert_eq!(
-            impact_notes(&impact(-4.0, -6.0)),
-            ["EHP -4.0% but the lowest max hit -6.0%: ranked by the max hit"]
-        );
-
-        // EHP falling more, both rising, or the max hit unchanged: EHP.
-        for (ehp, max_hit) in [
-            (-6.0, -4.0),
-            (-5.0, -5.0),
-            (4.0, 7.0),
-            (-3.0, 2.0),
-            (-1.0, 0.0),
-        ] {
-            assert_eq!(defence_percent(&impact(ehp, max_hit)), ehp);
-            assert!(impact_notes(&impact(ehp, max_hit)).is_empty());
-        }
-    }
-
-    #[test]
-    fn ranks_defence_by_the_max_hit_when_runic_ward_changes() {
-        let impact = |ehp_percent, max_hit_percent, ward: Option<(f64, f64)>| Impact {
-            points: 1,
-            dps_percent: 0.0,
-            ehp_percent,
-            max_hit_percent,
-            max_hits: Vec::new(),
-            life: 0.0,
-            energy_shield: 0.0,
-            ward: ward.map(|(before, after)| WardChange { before, after }),
-            hits: None,
-            conditions: Vec::new(),
-            problems: Vec::new(),
-            thresholds: Vec::new(),
-        };
-
-        // A plain rare in place of Runeforged boots: EHP falls while the max
-        // hit rises, and the max hit counts.
-        let plain = impact(-38.5, Some(3.4), Some((117.0, 67.0)));
-        assert_eq!(defence_percent(&plain), 3.4);
-        assert_eq!(score(&plain, Rank::Ehp), 3.4);
-        assert_eq!(
-            impact_notes(&plain),
-            ["Runic Ward 117 to 67: ranked by the lowest max hit (+3.4%) rather than EHP (-38.5%)"]
-        );
-
-        // Runeforged boots with a little more life: EHP up hugely, the max
-        // hit barely moving.
-        let runeforged = impact(88.4, Some(0.6), Some((67.0, 117.0)));
-        assert_eq!(defence_percent(&runeforged), 0.6);
-        assert_eq!(score(&runeforged, Rank::Balanced), 0.6);
-        assert_eq!(
-            impact_notes(&runeforged),
-            ["Runic Ward 67 to 117: ranked by the lowest max hit (+0.6%) rather than EHP (+88.4%)"]
-        );
-
-        // Ward unchanged: EHP, or the max hit only when it falls further.
-        for (ehp, max_hit, defence) in [
-            (-38.5, Some(3.4), -38.5),
-            (88.4, Some(0.6), 88.4),
-            (92.0, Some(-5.0), -5.0),
-            (-6.0, Some(-4.0), -6.0),
-        ] {
-            assert_eq!(defence_percent(&impact(ehp, max_hit, None)), defence);
-        }
-
-        assert!(impact_notes(&impact(-38.5, Some(3.4), None)).is_empty());
-
-        // No max hit: EHP, and no note, even with the ward moving.
-        let unknown = impact(-38.5, None, Some((117.0, 67.0)));
-        assert_eq!(defence_percent(&unknown), -38.5);
-        assert!(impact_notes(&unknown).is_empty());
-    }
-
-    #[test]
     fn notes_the_ward_in_whatif_as_rankings_count_it() {
         let impact = |max_hit_percent, ward: Option<(f64, f64)>| Impact {
             points: 0,
@@ -2633,6 +2546,7 @@ mod tests {
             ehp_percent: -38.5,
             max_hit_percent,
             max_hits: Vec::new(),
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: ward.map(|(before, after)| WardChange { before, after }),
@@ -2656,89 +2570,6 @@ mod tests {
     }
 
     #[test]
-    fn ranks_defence_by_the_max_hit_when_the_hits_survived_are_whole() {
-        use poe2::pob::model::HitsChange;
-
-        let impact = |ehp_percent, max_hit_percent, hits: Option<(f64, f64)>| Impact {
-            points: 1,
-            dps_percent: 1.0,
-            ehp_percent,
-            max_hit_percent,
-            max_hits: Vec::new(),
-            life: 0.0,
-            energy_shield: 0.0,
-            ward: None,
-            hits: hits.map(|(before, after)| HitsChange { before, after }),
-            conditions: Vec::new(),
-            problems: Vec::new(),
-            thresholds: Vec::new(),
-        };
-        let step = "PoB's EHP moves in whole hits here (26 hits, steps of 3.8%)";
-
-        // A gain: EHP one hit up, the chaos max hit far more; the max hit
-        // counts.
-        let gain = impact(3.8, Some(54.2), Some((26.0026, 27.0031)));
-        assert_eq!(quantised_hits(&gain), Some(26.0026));
-        assert_eq!(defence_percent(&gain), 54.2);
-        assert_eq!(score(&gain, Rank::Ehp), 54.2);
-        assert_eq!(score(&gain, Rank::Balanced), 55.2);
-        assert_eq!(
-            impact_notes(&gain),
-            [format!("{step}: ranked by the lowest max hit (+54.2%)")]
-        );
-        assert_eq!(
-            ward_note(&gain).unwrap(),
-            format!("{step}: searches rank by the lowest max hit (+54.2%)")
-        );
-
-        // A loss that shows as no EHP change at all: the max hit counts, in
-        // this direction too.
-        let loss = impact(-0.0, Some(-8.1), Some((26.0026, 26.0024)));
-        assert_eq!(defence_percent(&loss), -8.1);
-        assert_eq!(
-            impact_notes(&loss),
-            [format!("{step}: ranked by the lowest max hit (-8.1%)")]
-        );
-
-        // A max hit gain smaller than EHP's step counts as it is.
-        assert_eq!(
-            defence_percent(&impact(3.8, Some(1.5), Some((26.0, 27.0)))),
-            1.5
-        );
-
-        // Hits that are not whole, before or after: as before, EHP unless
-        // the max hit falls further.
-        for hits in [(2.53, 2.61), (26.0, 26.4), (25.6, 27.0), (0.0, 0.0)] {
-            let plain = impact(3.8, Some(54.2), Some(hits));
-            assert_eq!(quantised_hits(&plain), None);
-            assert_eq!(defence_percent(&plain), 3.8);
-            assert!(impact_notes(&plain).is_empty());
-            assert!(ward_note(&plain).is_none());
-            assert_eq!(defence_percent(&impact(-1.0, Some(-6.0), Some(hits))), -6.0);
-        }
-
-        // No hit counts: as before.
-        assert_eq!(defence_percent(&impact(3.8, Some(54.2), None)), 3.8);
-
-        // No max hit: EHP, and no note, even with whole hits.
-        let unknown = impact(3.8, None, Some((26.0, 27.0)));
-        assert_eq!(defence_percent(&unknown), 3.8);
-        assert!(impact_notes(&unknown).is_empty());
-        assert!(ward_note(&unknown).is_none());
-
-        // Runic Ward moving says so first.
-        let mut ward = impact(-38.5, Some(3.4), Some((26.0, 25.0)));
-        ward.ward = Some(WardChange {
-            before: 117.0,
-            after: 67.0,
-        });
-        assert_eq!(
-            impact_notes(&ward),
-            ["Runic Ward 117 to 67: ranked by the lowest max hit (+3.4%) rather than EHP (-38.5%)"]
-        );
-    }
-
-    #[test]
     fn lists_uniques_that_break_something_apart() {
         use poe2::pob::model::UniqueCandidate;
 
@@ -2749,6 +2580,7 @@ mod tests {
                 ehp_percent: 0.0,
                 max_hit_percent: None,
                 max_hits: Vec::new(),
+                average_max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -2879,6 +2711,7 @@ mod tests {
             ehp_percent: 1.0,
             max_hit_percent: Some(-4.0),
             max_hits: Vec::new(),
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2905,12 +2738,12 @@ mod tests {
     fn names_the_ranking_briefly() {
         assert_eq!(
             rank_name(Rank::Balanced),
-            "DPS % + defence % (defence: EHP, or the lowest max hit where noted)"
+            "DPS % + defence % (defence: half EHP, half the average max hit)"
         );
         assert_eq!(rank_name(Rank::Dps), "DPS %");
         assert_eq!(
             rank_name(Rank::Ehp),
-            "defence % (EHP, or the lowest max hit where noted)"
+            "defence % (half EHP, half the average max hit)"
         );
     }
 
@@ -2930,6 +2763,7 @@ mod tests {
             ehp_percent: -0.002,
             max_hit_percent: Some(-13.3),
             max_hits: Vec::new(),
+            average_max_hit_percent: Some(-26.6),
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -2980,6 +2814,7 @@ mod tests {
                 ehp_percent: 0.0,
                 max_hit_percent: None,
                 max_hits: Vec::new(),
+                average_max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -3013,6 +2848,7 @@ mod tests {
                     ehp_percent: 0.0,
                     max_hit_percent: None,
                     max_hits: Vec::new(),
+                    average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,
@@ -3066,6 +2902,7 @@ mod tests {
                     ehp_percent: 0.0,
                     max_hit_percent: None,
                     max_hits: Vec::new(),
+                    average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,
@@ -3211,6 +3048,7 @@ mod tests {
                     ehp_percent: 4.5,
                     max_hit_percent: Some(max_hit),
                     max_hits: Vec::new(),
+                    average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: -2659.0,
                     ward: None,
@@ -3267,6 +3105,7 @@ mod tests {
                     after,
                 })
                 .collect(),
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: None,

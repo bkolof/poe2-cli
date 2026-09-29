@@ -682,7 +682,7 @@ impl Page {
                         esc(&score_text(listing.score, impact)),
                         percent(impact.dps_percent),
                         percent(impact.ehp_percent),
-                        impact.max_hit_percent.map_or("-".into(), percent),
+                        impact.average_max_hit_percent.map_or("-".into(), percent),
                         esc(&crate::report::signed(impact.life)),
                         esc(&crate::report::signed(impact.energy_shield)),
                     );
@@ -773,7 +773,7 @@ impl Page {
                     impact.points,
                     percent(impact.dps_percent),
                     percent(impact.ehp_percent),
-                    impact.max_hit_percent.map_or("-".into(), percent),
+                    impact.average_max_hit_percent.map_or("-".into(), percent),
                     stats.join("<br>")
                 );
             }
@@ -955,8 +955,8 @@ fn gain_line(html: &mut String, impact: &Impact) {
         format!("{} EHP", percent(impact.ehp_percent)),
     ];
 
-    if let Some(max_hit) = impact.max_hit_percent {
-        parts.push(format!("{} lowest max hit", percent(max_hit)));
+    if let Some(max_hit) = impact.average_max_hit_percent {
+        parts.push(format!("{} average max hit", percent(max_hit)));
     }
 
     let _ = writeln!(html, "<p class=\"gain\">{}</p>", parts.join(", "));
@@ -1149,18 +1149,18 @@ fn utc(time: &str) -> String {
 
 fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % plus defence % (defence: EHP, or the lowest max hit where noted)",
+        Rank::Balanced => "DPS % plus defence % (defence: half EHP, half the average max hit)",
         Rank::Dps => "DPS %",
-        Rank::Ehp => "defence % (EHP, or the lowest max hit where noted)",
+        Rank::Ehp => "defence % (half EHP, half the average max hit)",
     }
 }
 
 /// `rank_name` for inside parentheses, which it would otherwise nest.
 fn rank_phrase(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % plus defence %: EHP, or the lowest max hit where noted",
+        Rank::Balanced => "DPS % plus defence %: half EHP, half the average max hit",
         Rank::Dps => "DPS %",
-        Rank::Ehp => "defence %: EHP, or the lowest max hit where noted",
+        Rank::Ehp => "defence %: half EHP, half the average max hit",
     }
 }
 
@@ -1444,7 +1444,7 @@ mod tests {
             .unwrap()
             .render();
         let plan = &page[page.find("id=\"plan\"").unwrap()..page.find("id=\"tree\"").unwrap()];
-        assert!(page.contains("paths included, ranked per point by DPS % plus defence % (defence: EHP, or the lowest max hit where noted):</p>"));
+        assert!(page.contains("paths included, ranked per point by DPS % plus defence % (defence: half EHP, half the average max hit):</p>"));
 
         assert!(
             plan.contains("<li>Note: PoB gives movement speed no weight, so this search keeps what the Boots give, 30% movement speed: --require &quot;movement speed=30&quot;; your own movement speed requirement replaces it.</li>"),
@@ -1529,6 +1529,7 @@ mod tests {
                     ehp_percent: 0.0,
                     max_hit_percent: None,
                     max_hits: Vec::new(),
+                    average_max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
                     ward: None,
@@ -1627,6 +1628,7 @@ mod tests {
                     after: 9313.0,
                 },
             ],
+            average_max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
             ward: None,
@@ -1657,7 +1659,7 @@ mod tests {
                 "Ranked by gain per cost ({}), as",
                 rank_phrase(Rank::Balanced)
             ),
-            "Ranked by gain per cost (DPS % plus defence %: EHP, or the lowest max hit where noted), as"
+            "Ranked by gain per cost (DPS % plus defence %: half EHP, half the average max hit), as"
         );
 
         for by in [Rank::Balanced, Rank::Dps, Rank::Ehp] {

@@ -467,17 +467,26 @@ local function impact(baseOutput, output, points, warnings)
 		return lowest
 	end
 
+	local function finite(value)
+		return value and value == value and value ~= math.huge
+	end
+
 	local oldMaxHit, newMaxHit = lowestMaxHit(baseOutput), lowestMaxHit(output)
-	-- Each type's max hit before and after, which rankings use to order
-	-- ties, and to say when the lowest type changes: the lowest max hit
-	-- stops rising once another type is lower.
-	local maxHits = {}
+	-- Each type's max hit before and after, and the average of their
+	-- changes, which rankings count as half of defence (see `defence_percent`
+	-- on the Rust side). Types the build is immune to have no finite max hit.
+	local maxHits, changes, change = {}, 0, 0
 
 	for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
 		local before, after = baseOutput[kind .. "MaximumHitTaken"], output[kind .. "MaximumHitTaken"]
 
 		if before and after then
 			table.insert(maxHits, { kind = kind, before = before, after = after })
+		end
+
+		if finite(before) and finite(after) and before ~= 0 then
+			changes = changes + 1
+			change = change + after / before * 100 - 100
 		end
 	end
 
@@ -488,16 +497,13 @@ local function impact(baseOutput, output, points, warnings)
 	-- hits come out whole it moves only in whole-hit steps.
 	local oldHits, newHits = baseOutput.TotalNumberOfHits, output.TotalNumberOfHits
 
-	local function finite(value)
-		return value and value == value and value ~= math.huge
-	end
-
 	return {
 		points = points,
 		dpsPercent = percent("CombinedDPS"),
 		ehpPercent = percent("TotalEHP"),
 		maxHitPercent = oldMaxHit and newMaxHit and oldMaxHit ~= 0 and (newMaxHit / oldMaxHit * 100 - 100) or nil,
 		maxHits = #maxHits > 0 and maxHits or nil,
+		averageMaxHitPercent = changes > 0 and change / changes or nil,
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
 		ward = oldWard ~= newWard and { before = oldWard, after = newWard } or nil,
@@ -2049,21 +2055,10 @@ end
 -- pool until the sets over it would pass this.
 local maxAugmentSets = 120
 
--- Whether PoB's hits survived come out whole before and after a change, as
--- `quantised_hits` on the Rust side decides.
-local function quantisedHits(hits)
-	local function whole(value)
-		return math.abs(value - math.floor(value + 0.5)) <= 0.01
-	end
-
-	return hits and hits.before >= 1 and whole(hits.before) and whole(hits.after) or false
-end
-
 -- As `score` on the Rust side ranks, before the passive points: the
--- ranking's percent, with the lowest max hit's change for EHP when that falls
--- further than EHP moves, the change moves Runic Ward or the hits survived
--- are whole, and up to 100 for each threshold the build fails that the
--- change meets or moves toward.
+-- ranking's percent, with defence as half EHP and half the average max hit,
+-- and up to 100 for each threshold the build fails that the change meets or
+-- moves toward.
 local function rankScore(result, by)
 	local credit = 0
 	local defence = result.ehpPercent
@@ -2072,10 +2067,8 @@ local function rankScore(result, by)
 		credit = credit + 50 * (math.min(threshold.progress, 1) + (threshold.fixed and 1 or 0))
 	end
 
-	local maxHit = result.maxHitPercent
-
-	if maxHit and (result.ward or quantisedHits(result.hits) or (maxHit < 0 and maxHit < defence)) then
-		defence = maxHit
+	if result.averageMaxHitPercent then
+		defence = (defence + result.averageMaxHitPercent) / 2
 	end
 
 	if by == "dps" then

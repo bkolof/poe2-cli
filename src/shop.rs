@@ -312,6 +312,7 @@ mod tests {
                 ehp_percent: 0.0,
                 max_hit_percent: None,
                 max_hits: Vec::new(),
+                average_max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
                 ward: None,
@@ -416,6 +417,7 @@ mod tests {
         };
         let mut spirit = listing("spirit", 5.0, 0.0, true);
         spirit.impact.max_hit_percent = Some(-13.3);
+        spirit.impact.average_max_hit_percent = Some(-26.6);
         spirit.impact.thresholds = vec![poe2::pob::model::ThresholdMove {
             keep: "SpiritUnreserved>=0".into(),
             before: -20.0,

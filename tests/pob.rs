@@ -2089,135 +2089,6 @@ fn keeps_what_the_item_protects_the_build_with() {
     assert_eq!(max_hit_problem(&robe), None);
 }
 
-#[test]
-fn ranks_defence_by_the_worse_of_ehp_and_the_max_hit() {
-    let Some(pob_dir) = installed() else { return };
-    let pob = Pob::start(&pob_dir).unwrap();
-    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
-        .unwrap();
-
-    // Ring 2 without its chaos resistance: EHP falls, and the lowest max hit
-    // (chaos) falls much further, which is what the ranking then counts.
-    let body = r#"{"result": [{
-        "id": "ring",
-        "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
-        "item": {
-            "rarity": "Rare", "name": "Hate Gyre", "typeLine": "Topaz Ring", "baseType": "Topaz Ring",
-            "ilvl": 81,
-            "implicitMods": [{"description": "+22% to Lightning Resistance"}],
-            "explicitMods": [
-                {"description": "Adds 14 to 23 Cold damage to Attacks"},
-                {"description": "27% increased Chaos Damage"},
-                {"description": "+28 to maximum Life"},
-                {"description": "+37% to Cold Resistance"},
-                {"description": "Leech 6.29% of Physical Attack Damage as Mana"}
-            ]
-        }
-    }]}"#;
-    let ring = pob
-        .evaluate_listings("Ring 2", &[body.into()])
-        .unwrap()
-        .remove(0)
-        .impact;
-    let max_hit = ring.max_hit_percent.unwrap();
-    assert!(ring.ehp_percent < 0.0);
-    assert!(max_hit < ring.ehp_percent - 5.0, "{ring:?}");
-
-    // The rune ranking by EHP counts the worse of the two whenever the max
-    // hit falls, also when EHP falls with it.
-    let defence = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
-        Some(max_hit) if impact.ward.is_some() => max_hit,
-        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
-        _ => impact.ehp_percent,
-    };
-    let runes = pob
-        .runes(&RunesRequest {
-            slot: None,
-            by: "ehp".into(),
-        })
-        .unwrap();
-    let singles: Vec<_> = runes.slots.iter().flat_map(|s| &s.singles).collect();
-
-    for slot in &runes.slots {
-        assert!(
-            slot.singles
-                .windows(2)
-                .all(|w| defence(&w[0].impact) >= defence(&w[1].impact)),
-            "{}",
-            slot.slot
-        );
-    }
-
-    assert!(singles.iter().any(|c| {
-        c.impact
-            .max_hit_percent
-            .is_some_and(|max_hit| max_hit < c.impact.ehp_percent && c.impact.ehp_percent < 0.0)
-    }));
-}
-
-#[test]
-fn ranks_defence_by_the_max_hit_when_runic_ward_changes() {
-    let Some(pob_dir) = installed() else { return };
-    let pob = Pob::start(&pob_dir).unwrap();
-    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
-        .unwrap();
-
-    // A plain rare in place of the Runeforged boots and their 50 Runic Ward:
-    // EHP falls while the lowest max hit rises, and the impact says the ward
-    // moved, so rankings count the max hit.
-    let body = r#"{"result": [{
-        "id": "boots",
-        "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
-        "item": {
-            "rarity": "Rare", "name": "Gale Stride", "typeLine": "Cinched Boots", "baseType": "Cinched Boots",
-            "ilvl": 80,
-            "explicitMods": [
-                {"description": "+280 to maximum Life"},
-                {"description": "30% increased Movement Speed"},
-                {"description": "+40% to Cold Resistance"}
-            ]
-        }
-    }]}"#;
-    let boots = pob
-        .evaluate_listings("Boots", &[body.into()])
-        .unwrap()
-        .remove(0)
-        .impact;
-    let ward = boots.ward.as_ref().unwrap();
-    assert_eq!((ward.before, ward.after), (50.0, 0.0));
-    assert!(boots.ehp_percent < 0.0, "{boots:?}");
-    assert!(boots.max_hit_percent.unwrap() > 0.0, "{boots:?}");
-
-    // Ward runes in the helmet add ward while EHP falls and the lowest max
-    // hit rises: the rune ranking by EHP counts their max hit.
-    let runes = pob
-        .runes(&RunesRequest {
-            slot: Some("Helmet".into()),
-            by: "ehp".into(),
-        })
-        .unwrap();
-    let singles = &runes.slots[0].singles;
-    let defence = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
-        Some(max_hit) if impact.ward.is_some() => max_hit,
-        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
-        _ => impact.ehp_percent,
-    };
-
-    assert!(singles.iter().any(|c| {
-        c.runes.iter().any(|r| r.contains("Ward Rune"))
-            && c.impact.ward.as_ref().is_some_and(|w| w.after > w.before)
-            && c.impact.ehp_percent < 0.0
-            && c.impact
-                .max_hit_percent
-                .is_some_and(|max_hit| max_hit > 0.0)
-    }));
-    assert!(
-        singles
-            .windows(2)
-            .all(|w| defence(&w[0].impact) >= defence(&w[1].impact))
-    );
-}
-
 /// Rare boots without movement speed, for the fixture's boots with 30%.
 const SLIPPERS: &str = "Item Class: Boots
 Rarity: Rare
@@ -2417,137 +2288,6 @@ fn whatif_gives_the_ward_rankings_would_count() {
         })
         .unwrap();
     assert!(passive.results[0].impact.as_ref().unwrap().ward.is_none());
-}
-
-/// Whether PoB's hits survived are whole before and after a change, as the
-/// rankings decide it.
-fn quantised(impact: &poe2::pob::model::Impact) -> bool {
-    let whole = |value: f64| (value - value.round()).abs() <= 0.01;
-    impact
-        .hits
-        .as_ref()
-        .is_some_and(|h| h.before >= 1.0 && whole(h.before) && whole(h.after))
-}
-
-/// The defence the rankings count: the lowest max hit when Runic Ward moves,
-/// the hits survived are whole, or the max hit falls further than EHP.
-fn ranked_defence(impact: &poe2::pob::model::Impact) -> f64 {
-    match impact.max_hit_percent {
-        Some(max_hit) if impact.ward.is_some() || quantised(impact) => max_hit,
-        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
-        _ => impact.ehp_percent,
-    }
-}
-
-#[test]
-fn exposes_the_hits_survived_and_ranks_the_fixture_as_before() {
-    let Some(pob_dir) = installed() else { return };
-    let pob = Pob::start(&pob_dir).unwrap();
-    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
-        .unwrap();
-
-    // PoB's hits survived come with every impact: 2.53 for the fixture, not
-    // whole, so its rankings stay what they were.
-    let tree = pob.tree_suggestions(4).unwrap();
-    assert!(!tree.is_empty());
-
-    for suggestion in &tree {
-        let hits = suggestion.impact.hits.as_ref().unwrap();
-        assert!((hits.before - 2.5347).abs() < 0.001, "{hits:?}");
-        assert!(!quantised(&suggestion.impact), "{}", suggestion.name);
-    }
-
-    let whatif = pob
-        .what_if(&WhatIfRequest {
-            allocate: vec!["Imbibed Power".into()],
-            ..Default::default()
-        })
-        .unwrap();
-    let impact = whatif.results[0].impact.as_ref().unwrap();
-    assert!(impact.hits.is_some() && !quantised(impact), "{impact:?}");
-
-    // The rune ranking by EHP counts EHP, or the max hit when it falls
-    // further or Runic Ward moves, as before.
-    let runes = pob
-        .runes(&RunesRequest {
-            slot: None,
-            by: "ehp".into(),
-        })
-        .unwrap();
-    let old_rule = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
-        Some(max_hit) if impact.ward.is_some() => max_hit,
-        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
-        _ => impact.ehp_percent,
-    };
-
-    for slot in &runes.slots {
-        assert!(slot.singles.iter().all(|c| !quantised(&c.impact)));
-        assert!(
-            slot.singles
-                .windows(2)
-                .all(|w| old_rule(&w[0].impact) >= old_rule(&w[1].impact)),
-            "{}",
-            slot.slot
-        );
-    }
-}
-
-#[test]
-fn ranks_defence_by_the_max_hit_when_the_hits_survived_are_whole() {
-    let Some(pob_dir) = installed() else { return };
-    let pob = Pob::start(&pob_dir).unwrap();
-    // The fixture with Chaos Inoculation (life 1) against weak untyped hits,
-    // which evasion does not avoid: PoB's simulation runs to its iteration
-    // limit and lands on whole hits, so EHP moves in steps of one hit.
-    let xml = pob::decode_build_code(BUILD_CODE)
-        .unwrap()
-        .replacen("nodes=\"", "nodes=\"56349,", 1);
-    pob.load(&xml).unwrap();
-    let mut config = vec!["enemyDamageType=Untyped".parse().unwrap()];
-
-    for kind in ["Physical", "Fire", "Cold", "Lightning", "Chaos"] {
-        config.push(format!("enemy{kind}Damage=1").parse().unwrap());
-    }
-
-    pob.set_config(&config).unwrap();
-
-    let whatif = pob
-        .what_if(&WhatIfRequest {
-            mods: vec![SlotMod {
-                slot: "Amulet".into(),
-                add: Some("48% increased maximum Energy Shield".into()),
-                remove: None,
-            }],
-            ..Default::default()
-        })
-        .unwrap();
-    let impact = whatif.results[0].impact.as_ref().unwrap();
-    let hits = impact.hits.as_ref().unwrap();
-    assert_eq!(hits.before.fract(), 0.0, "{hits:?}");
-    assert_eq!(hits.after.fract(), 0.0, "{hits:?}");
-    assert!(hits.after > hits.before, "{hits:?}");
-    assert!(quantised(impact));
-    assert!(impact.max_hit_percent.unwrap() > 0.0, "{impact:?}");
-
-    // The rune ranking by EHP counts the max hit for every such change.
-    let runes = pob
-        .runes(&RunesRequest {
-            slot: None,
-            by: "ehp".into(),
-        })
-        .unwrap();
-    let singles: Vec<_> = runes.slots.iter().flat_map(|s| &s.singles).collect();
-    assert!(singles.iter().any(|c| quantised(&c.impact)));
-
-    for slot in &runes.slots {
-        assert!(
-            slot.singles
-                .windows(2)
-                .all(|w| ranked_defence(&w[0].impact) >= ranked_defence(&w[1].impact)),
-            "{}",
-            slot.slot
-        );
-    }
 }
 
 #[test]
@@ -2767,6 +2507,54 @@ fn impacts_carry_each_types_max_hit() {
             (impact.max_hit_percent.unwrap() - change).abs() < 1e-6,
             "{}: {impact:?}",
             suggestion.name
+        );
+    }
+}
+
+#[test]
+fn ranks_defence_by_half_ehp_and_half_the_average_max_hit() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // The average is over every type's max hit change, leaving out types
+    // the build becomes immune to (Chaos Inoculation's chaos).
+    for suggestion in pob.tree_suggestions(4).unwrap() {
+        let impact = &suggestion.impact;
+        let changes: Vec<f64> = impact
+            .max_hits
+            .iter()
+            .filter(|m| m.after.is_finite())
+            .map(|m| m.after / m.before * 100.0 - 100.0)
+            .collect();
+        let average = changes.iter().sum::<f64>() / changes.len() as f64;
+        assert!(
+            (impact.average_max_hit_percent.unwrap() - average).abs() < 1e-6,
+            "{}: {impact:?}",
+            suggestion.name
+        );
+    }
+
+    // The rune ranking by defence, in Lua, orders as `score` does in Rust.
+    let runes = pob
+        .runes(&RunesRequest {
+            slot: None,
+            by: "ehp".into(),
+        })
+        .unwrap();
+    let defence = |impact: &poe2::pob::model::Impact| {
+        (impact.ehp_percent + impact.average_max_hit_percent.unwrap()) / 2.0
+    };
+    assert!(runes.slots.iter().any(|s| s.singles.len() > 1));
+
+    for slot in &runes.slots {
+        assert!(
+            slot.singles
+                .windows(2)
+                .all(|w| defence(&w[0].impact) >= defence(&w[1].impact)),
+            "{}",
+            slot.slot
         );
     }
 }

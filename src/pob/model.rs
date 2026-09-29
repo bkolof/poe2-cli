@@ -593,6 +593,10 @@ pub struct Impact {
     /// reports.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub max_hits: Vec<MaxHitChange>,
+    /// The average of the max hit changes, in percent, over the types with a
+    /// finite max hit: half of the defence rankings count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub average_max_hit_percent: Option<f64>,
     pub life: f64,
     pub energy_shield: f64,
     /// The build's Runic Ward before and after, when the change moves it.
