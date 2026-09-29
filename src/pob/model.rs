@@ -560,6 +560,10 @@ pub struct WhatIfResult {
     /// Thresholds the build fails that the change meets or moves toward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<ThresholdMove>,
+    /// The headline numbers rankings use, with Runic Ward before and after
+    /// when the change moves it; problems and thresholds are the ones above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact: Option<Impact>,
 }
 
 /// A stat that changed, formatted the way PoB shows it.

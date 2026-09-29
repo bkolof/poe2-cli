@@ -1284,6 +1284,14 @@ end
 -- Several changes at once, made for real and compared with the unchanged
 -- build: items per slot, then the augments and mod lines in them, then gem
 -- changes, with passives through the calculator as usual.
+-- A whatif change's headline numbers, for what rankings would count as its
+-- defence; its problems and thresholds are the result's own.
+local function whatIfImpact(baseOutput, output)
+	local result = impact(baseOutput, output, 0)
+	result.problems, result.thresholds = nil, nil
+	return result
+end
+
 local function whatIfTogether(request, override)
 	-- A fresh calculation, as after the changes, for PoB's item warnings.
 	recalculate()
@@ -1370,6 +1378,7 @@ local function whatIfTogether(request, override)
 			changes = compare(baseOutput, measured.output),
 			problems = problems(baseOutput, measured.output, newWarnings(baseWarnings, measured.warnings)),
 			thresholds = thresholdMoves(baseOutput, measured.output),
+			impact = whatIfImpact(baseOutput, measured.output),
 		} },
 	}
 end
@@ -1448,6 +1457,7 @@ function poe2.whatIf(request)
 			changes = compare(baseOutput, output),
 			problems = problems(baseOutput, output),
 			thresholds = thresholdMoves(baseOutput, output),
+			impact = whatIfImpact(baseOutput, output),
 		} } }
 	end
 
@@ -1514,6 +1524,7 @@ function poe2.whatIf(request)
 				changes = compare(base, output),
 				problems = problems(base, output, warnings and newWarnings(baseWarnings, warnings)),
 				thresholds = thresholdMoves(base, output),
+				impact = whatIfImpact(base, output),
 			})
 		end
 	end

@@ -629,6 +629,11 @@ pub fn what_if(result: &WhatIf) {
             println!("  Gain: {}", threshold_note(threshold));
         }
 
+        // PoB's EHP swings with Runic Ward far more than the ward is worth.
+        if let Some(note) = entry.impact.as_ref().and_then(ward_note) {
+            println!("  Note: {note}");
+        }
+
         for change in &entry.changes {
             let percent = change
                 .percent
@@ -1762,20 +1767,30 @@ pub fn defence_percent(impact: &Impact) -> f64 {
 /// build fails that it meets or moves toward, and EHP ranked by the max hit.
 pub fn impact_notes(impact: &Impact) -> Vec<String> {
     let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
+    notes.extend(defence_note(impact));
+    notes
+}
 
-    match (ehp_by_max_hit(impact), &impact.ward) {
-        (Some(max_hit), Some(ward)) => notes.push(format!(
+/// Why a ranking counts the lowest max hit rather than EHP, when it does.
+pub fn defence_note(impact: &Impact) -> Option<String> {
+    let max_hit = ehp_by_max_hit(impact)?;
+
+    match &impact.ward {
+        Some(ward) => Some(format!(
             "Runic Ward {:.0} to {:.0}: ranked by the lowest max hit ({max_hit:+.1}%) rather than EHP ({:+.1}%)",
             ward.before, ward.after, impact.ehp_percent
         )),
-        (Some(max_hit), None) => notes.push(format!(
+        None => Some(format!(
             "EHP {:+.1}% but the lowest max hit {max_hit:+.1}%: ranked by the max hit",
             impact.ehp_percent
         )),
-        (None, _) => {}
     }
+}
 
-    notes
+/// `defence_note` for a change that moves Runic Ward: what `whatif` says,
+/// as the rankings would count the change.
+pub fn ward_note(impact: &Impact) -> Option<String> {
+    impact.ward.as_ref().and_then(|_| defence_note(impact))
 }
 
 /// "meets --keep CritChance>=100 (92 to 100)", or for Spirit, "covers the
@@ -2283,6 +2298,33 @@ mod tests {
         let unknown = impact(-38.5, None, Some((117.0, 67.0)));
         assert_eq!(defence_percent(&unknown), -38.5);
         assert!(impact_notes(&unknown).is_empty());
+    }
+
+    #[test]
+    fn notes_the_ward_in_whatif_as_rankings_count_it() {
+        let impact = |max_hit_percent, ward: Option<(f64, f64)>| Impact {
+            points: 0,
+            dps_percent: 0.0,
+            ehp_percent: -38.5,
+            max_hit_percent,
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: ward.map(|(before, after)| WardChange { before, after }),
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+
+        let plain = impact(Some(3.4), Some((117.0, 67.0)));
+        assert_eq!(
+            ward_note(&plain).unwrap(),
+            "Runic Ward 117 to 67: ranked by the lowest max hit (+3.4%) rather than EHP (-38.5%)"
+        );
+        assert_eq!(impact_notes(&plain), [ward_note(&plain).unwrap()]);
+
+        // Only for a change that moves the ward, and with a max hit.
+        assert!(ward_note(&impact(Some(-40.0), None)).is_none());
+        assert!(defence_note(&impact(Some(-40.0), None)).is_some());
+        assert!(ward_note(&impact(None, Some((117.0, 67.0)))).is_none());
     }
 
     #[test]

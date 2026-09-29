@@ -236,8 +236,11 @@ runes, craft, trade search and scan, report, export, ...).
   whenever a change moves the build's Runic Ward, in either direction,
   rankings count the lowest max hit's change instead of EHP, whatever the
   two do, and the line says "Runic Ward 117 to 67: ranked by the lowest max
-  hit (+3.4%) rather than EHP (-38.5%)". In `--json`, `ward` holds the
-  ward's `before` and `after` when it changes. Without a max hit, EHP
+  hit (+3.4%) rather than EHP (-38.5%)". `whatif` prints the same line as a
+  note for a change that moves the ward, so a pick checked there reads as
+  the ranking counted it. In `--json`, `ward` holds the ward's `before` and
+  `after` when it changes (in `whatif`, under each result's `impact`, with
+  the EHP and max hit changes). Without a max hit, EHP
   counts as before. Tell the user both numbers, and do not call a ward item
   an upgrade or a loss by its EHP alone.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a

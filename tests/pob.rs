@@ -2386,3 +2386,35 @@ fn gives_the_least_roll_of_each_crafted_tier() {
         .unwrap();
     assert_eq!(tier.trade_min, Some(26.5));
 }
+
+#[test]
+fn whatif_gives_the_ward_rankings_would_count() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // Plain slippers in place of the Runeforged boots and their 50 ward.
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            item: Some(SLIPPERS.into()),
+            slot: Some("Boots".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let impact = whatif.results[0].impact.as_ref().unwrap();
+    let ward = impact.ward.as_ref().unwrap();
+    assert_eq!((ward.before, ward.after), (50.0, 0.0));
+    assert!(impact.ehp_percent < 0.0, "{impact:?}");
+    assert!(impact.max_hit_percent.is_some(), "{impact:?}");
+    assert!(impact.problems.is_empty() && impact.thresholds.is_empty());
+
+    // A change that leaves the ward alone has none.
+    let passive = pob
+        .what_if(&WhatIfRequest {
+            allocate: vec!["Imbibed Power".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(passive.results[0].impact.as_ref().unwrap().ward.is_none());
+}
