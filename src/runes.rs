@@ -9,7 +9,7 @@ use poe2::pob::model::{RuneChoice, RuneSlot, Runes};
 use serde::Serialize;
 
 use crate::Rank;
-use crate::report::{impact_columns, rank_name, score};
+use crate::report::{impact_columns, impact_notes, rank_name, score, score_credit, score_text};
 
 /// The exchange overviews that price augments, by PoB's augment type.
 const AUGMENT_EXCHANGES: &[(&str, &str)] = &[
@@ -27,13 +27,45 @@ pub struct PricedSlot {
     pub sets: Vec<PricedChoice>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct PricedChoice {
-    #[serde(flatten)]
     pub choice: RuneChoice,
     /// What the augments the item does not hold yet cost on poe.ninja, in
     /// divines; none when one of them has no price.
     pub divines: Option<f64>,
+    /// The ranking score, as `score` gives it.
+    pub score: f64,
+}
+
+/// As trade listings: the choice, its price and score, the score's parts
+/// (`scoreCredit` for the thresholds it meets or moves toward, `scoreBase`
+/// for the rest) and the notes the text shows (`impact_notes`).
+impl Serialize for PricedChoice {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Parts<'a> {
+            #[serde(flatten)]
+            choice: &'a RuneChoice,
+            divines: Option<f64>,
+            score: f64,
+            score_base: f64,
+            score_credit: f64,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            notes: Vec<String>,
+        }
+
+        let credit = score_credit(&self.choice.impact);
+        Parts {
+            choice: &self.choice,
+            divines: self.divines,
+            score: self.score,
+            score_base: self.score - credit,
+            score_credit: credit,
+            notes: impact_notes(&self.choice.impact),
+        }
+        .serialize(serializer)
+    }
 }
 
 /// poe.ninja's prices for the augment types in the ranking, by folded name.
@@ -74,12 +106,11 @@ pub fn rank(
                     .filter(|c| score(&c.impact, by) > 0.0)
                     .map(|choice| PricedChoice {
                         divines: cost(&choice, &current, prices),
+                        score: score(&choice.impact, by),
                         choice,
                     })
                     .collect();
-                choices.sort_by(|a, b| {
-                    score(&b.choice.impact, by).total_cmp(&score(&a.choice.impact, by))
-                });
+                choices.sort_by(|a, b| b.score.total_cmp(&a.score));
                 choices.truncate(limit);
                 choices
             };
@@ -157,7 +188,10 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
                     Some(rune) => format!(", replacing {rune}"),
                     None => String::new(),
                 };
-                print_choice(choice, &choice.choice.runes.join(""), &replacing, rates, by);
+                println!(
+                    "{}",
+                    choice_line(choice, &choice.choice.runes.join(""), &replacing, rates)
+                );
             }
         }
 
@@ -169,7 +203,10 @@ pub fn print(slots: &[PricedSlot], level: u32, league: &str, rates: &Rates, by: 
             );
 
             for choice in &priced.sets {
-                print_choice(choice, &choice.choice.runes.join(" + "), "", rates, by);
+                println!(
+                    "{}",
+                    choice_line(choice, &choice.choice.runes.join(" + "), "", rates)
+                );
             }
         }
     }
@@ -201,7 +238,9 @@ fn slot_line(slot: &RuneSlot) -> String {
     line
 }
 
-fn print_choice(choice: &PricedChoice, names: &str, note: &str, rates: &Rates, by: Rank) {
+/// A choice's row: its score as trade listings show it (threshold credit
+/// apart), what it changes, its price, and its problems and notes.
+fn choice_line(choice: &PricedChoice, names: &str, note: &str, rates: &Rates) -> String {
     let impact = &choice.choice.impact;
     let price = match choice.divines {
         Some(divines) => {
@@ -218,21 +257,21 @@ fn print_choice(choice: &PricedChoice, names: &str, note: &str, rates: &Rates, b
     };
     let mut note = note.to_string();
 
-    for problem in &impact.problems {
+    for problem in impact.problems.iter().chain(&impact_notes(impact)) {
         note.push_str(&format!(", {problem}"));
     }
 
-    println!(
-        "  {:>6.1}  {}  {:<10}{names}{note}",
-        score(impact, by),
+    format!(
+        "  {:>6}  {}  {:<10}{names}{note}",
+        score_text(choice.score, impact),
         impact_columns(impact),
         price
-    );
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use poe2::pob::model::{Impact, RuneSkips};
+    use poe2::pob::model::{Impact, RuneSkips, ThresholdMove, WardChange};
 
     use super::*;
 
@@ -268,6 +307,68 @@ mod tests {
             cost(&choice(&["Iron Rune", "Unpriced"]), &current, &prices),
             None
         );
+    }
+
+    #[test]
+    fn explains_a_score_as_trade_listings_do() {
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: vec![market::Currency {
+                id: "exalted".into(),
+                name: "Exalted Orb".into(),
+                divines: 0.01,
+            }],
+        };
+        let choice = RuneChoice {
+            runes: vec!["Rune of the Blossom".into()],
+            replacing: None,
+            impact: Impact {
+                points: 1,
+                dps_percent: 0.0,
+                ehp_percent: -0.02,
+                max_hit_percent: Some(-2.0),
+                life: 0.0,
+                energy_shield: -208.0,
+                ward: Some(WardChange {
+                    before: 117.0,
+                    after: 67.0,
+                }),
+                problems: Vec::new(),
+                thresholds: vec![ThresholdMove {
+                    keep: "SpiritUnreserved>=0".into(),
+                    before: -20.0,
+                    after: -7.0,
+                    progress: 0.138,
+                    fixed: false,
+                    without: None,
+                }],
+            },
+        };
+        let priced = PricedChoice {
+            score: score(&choice.impact, Rank::Balanced),
+            divines: Some(0.61),
+            choice,
+        };
+
+        let line = choice_line(&priced, "Rune of the Blossom", "", &rates);
+        assert!(
+            line.starts_with(
+                "  -2.0 + 6.9 Spirit      0.0% DPS    -0.0% EHP       0 life   -208 ES  61 ex"
+            ),
+            "{line}"
+        );
+        assert!(line.ends_with(
+            "Rune of the Blossom, covers 14% of the Spirit shortfall (-20 to -7 unreserved), \
+             Runic Ward 117 to 67: ranked by the lowest max hit (-2.0%) rather than EHP (-0.0%)"
+        ));
+
+        let json = serde_json::to_value(&priced).unwrap();
+        assert!((json["score"].as_f64().unwrap() - 4.9).abs() < 1e-9);
+        assert!((json["scoreBase"].as_f64().unwrap() + 2.0).abs() < 1e-9);
+        assert!((json["scoreCredit"].as_f64().unwrap() - 6.9).abs() < 1e-9);
+        assert_eq!(json["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(json["runes"][0], "Rune of the Blossom");
+        assert_eq!(json["divines"], 0.61);
     }
 
     #[test]

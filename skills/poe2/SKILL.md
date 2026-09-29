@@ -181,10 +181,11 @@ runes, craft, trade search and scan, report, export, ...).
   of the ranking's percent per threshold: 50 in proportion to the gap it
   closes and 50 more for meeting it. So a Spirit amulet that covers the
   shortfall ranks above one with 20% more DPS that does not, as the build
-  cannot run all its skills without it. Trade listings show that credit
-  apart from the rest of the score, as "-13.3 + 100 Spirit" (a keep
-  threshold is named as given); `--json` keeps `score` as the total and
-  adds `scoreBase` and `scoreCredit`. A full fix with a negative base still
+  cannot run all its skills without it. Trade listings and `runes` show
+  that credit apart from the rest of the score, as "-13.3 + 100 Spirit" (a
+  keep threshold is named as given); `--json` keeps `score` as the total and
+  adds `scoreBase` and `scoreCredit` (and for `runes`, `notes`: the
+  threshold, ward and max hit notes its rows show). A full fix with a negative base still
   costs the build what the base says; tell the user both parts.
 
 ## Reading the results
