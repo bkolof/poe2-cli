@@ -869,7 +869,7 @@ fn buy_card(html: &mut String, search: &ScanSlot, listing: &PricedListing, chang
         let _ = writeln!(
             html,
             "<p class=\"note\">{}</p>",
-            esc(&capitalise(&charm_listing_note(charm)))
+            esc(&charm_listing_note(charm))
         );
     }
 
@@ -965,8 +965,10 @@ fn gain_line(html: &mut String, impact: &Impact) {
         let _ = writeln!(html, "<p class=\"warn\">{}</p>", esc(problem));
     }
 
+    // Lowercase, as under the rows of the plan and the tree: a note
+    // continues the gain line rather than starting a sentence of its own.
     for note in row_notes(impact) {
-        let _ = writeln!(html, "<p class=\"note\">{}</p>", esc(&capitalise(&note)));
+        let _ = writeln!(html, "<p class=\"note\">{}</p>", esc(&note));
     }
 }
 
@@ -1601,6 +1603,49 @@ mod tests {
         };
         assert_eq!(calculated(&old), "PoB calculated the best 1");
         assert_eq!(rejected_list(&old), "");
+    }
+
+    /// A top move's notes read as the plan's rows do, lowercase.
+    #[test]
+    fn writes_a_top_moves_notes_as_the_rows_do() {
+        use poe2::pob::model::{HitsChange, MaxHitChange};
+
+        let impact = Impact {
+            points: 1,
+            dps_percent: 0.0,
+            ehp_percent: 3.8,
+            max_hit_percent: Some(3.0),
+            max_hits: vec![
+                MaxHitChange {
+                    kind: "Physical".into(),
+                    before: 7430.0,
+                    after: 7430.0,
+                },
+                MaxHitChange {
+                    kind: "Chaos".into(),
+                    before: 7214.0,
+                    after: 9313.0,
+                },
+            ],
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: None,
+            hits: Some(HitsChange {
+                before: 26.0,
+                after: 27.0,
+            }),
+            conditions: Vec::new(),
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+        let mut html = String::new();
+        gain_line(&mut html, &impact);
+        assert!(
+            html.contains(
+                "<p class=\"note\">chaos max hit +29.1%; the lowest is now physical (+3.0%)</p>"
+            ),
+            "{html}"
+        );
     }
 
     /// The top moves' ranking sits in parentheses, so its phrase has none of
