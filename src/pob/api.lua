@@ -137,12 +137,15 @@ local function compare(baseOutput, output)
 
 				if math.abs(diff) > 0.001 and relevant then
 					local scale = (statData.pc or statData.mod) and 100 or 1
+					-- A modifier (1.3) shows as its change from 1 (+30%), as
+					-- PoB's sidebar and `stats` show it.
+					local offset = statData.mod and 100 or 0
 					table.insert(changes, {
 						stat = statData.stat,
 						-- PoB labels a pool's unreserved share like its unreserved amount.
 						label = prefix .. statData.label .. (statData.stat:match("UnreservedPercent$") and " (of total)" or ""),
-						before = formatStat(statData.fmt, old * scale),
-						after = formatStat(statData.fmt, new * scale),
+						before = formatStat(statData.fmt, old * scale - offset),
+						after = formatStat(statData.fmt, new * scale - offset),
 						diff = formatStat(statData.fmt, diff * scale, true),
 						percent = statData.compPercent and old ~= 0 and (new / old * 100 - 100) or nil,
 						better = (statData.lowerIsBetter and diff < 0) or (not statData.lowerIsBetter and diff > 0),

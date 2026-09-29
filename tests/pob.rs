@@ -2307,3 +2307,52 @@ fn keeps_the_boots_movement_speed() {
             .any(|p| p.contains("movement speed"))
     );
 }
+
+#[test]
+fn shows_movement_speed_in_whatif_as_stats_does() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    let sidebar = pob.sidebar().unwrap();
+    let shown = |label: &str| {
+        sidebar
+            .iter()
+            .find(|r| r.label.as_deref() == Some(label))
+            .and_then(|r| r.value.clone())
+    };
+    assert_eq!(shown("Movement Speed Modifier").as_deref(), Some("+31.0%"));
+
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            item: Some(SLIPPERS.into()),
+            slot: Some("Boots".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let speed = whatif.results[0]
+        .changes
+        .iter()
+        .find(|c| c.stat == "EffectiveMovementSpeedMod")
+        .unwrap();
+    assert_eq!(speed.label, "Movement Speed Modifier");
+    assert_eq!(Some(speed.before.clone()), shown("Movement Speed Modifier"));
+    assert_eq!(speed.diff, "-29.1%");
+    assert_eq!(speed.after, "+1.9%");
+
+    // Slippers with the same 30% leave it unchanged.
+    let worn = pob
+        .what_if(&WhatIfRequest {
+            item: Some(format!("{SLIPPERS}\n30% increased Movement Speed")),
+            slot: Some("Boots".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        !worn.results[0]
+            .changes
+            .iter()
+            .any(|c| c.stat == "EffectiveMovementSpeedMod")
+    );
+}
