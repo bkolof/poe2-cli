@@ -629,9 +629,7 @@ pub fn what_if(result: &WhatIf) {
             println!("  Gain: {}", threshold_note(threshold));
         }
 
-        // PoB's EHP swings with Runic Ward far more than the ward is worth,
-        // and moves in whole-hit steps where the hits survived are whole.
-        if let Some(note) = entry.impact.as_ref().and_then(ward_note) {
+        for note in entry.impact.iter().flat_map(whatif_notes) {
             println!("  Note: {note}");
         }
 
@@ -2063,6 +2061,16 @@ pub fn ward_note(impact: &Impact) -> Option<String> {
         .flatten()
 }
 
+/// What `whatif` notes about how the rankings would count a change: PoB's
+/// EHP swings with Runic Ward far more than the ward is worth, and moves in
+/// whole-hit steps where the hits survived are whole (`ward_note`); then how
+/// the lowest type moved, as a ranked row says it, so a big gain on one type
+/// that counts as a small one reads as such.
+pub fn whatif_notes(impact: &Impact) -> Vec<String> {
+    let types = ehp_by_max_hit(impact).and_then(|_| lowest_type_note(impact));
+    ward_note(impact).into_iter().chain(types).collect()
+}
+
 /// "meets --keep CritChance>=100 (92 to 100)", or for Spirit, "covers the
 /// Spirit shortfall (-20 to 5 unreserved)". Partial Spirit credit stays
 /// measured against the whole shortfall, and names the skill without which
@@ -3349,6 +3357,32 @@ mod tests {
             )
         };
         assert!(impact_notes(&by_ehp).is_empty());
+    }
+
+    #[test]
+    fn whatif_says_how_the_lowest_type_moved() {
+        let step = "PoB's EHP moves in whole hits here (26 hits, steps of 3.8%)";
+        let chaos = max_hits_impact(
+            2.9,
+            &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
+        );
+        assert_eq!(
+            whatif_notes(&chaos),
+            [
+                format!("{step}: searches rank by the lowest max hit (+2.9%)"),
+                "chaos max hit +54.2%; the lowest is now physical (+2.9%)".into(),
+            ]
+        );
+
+        // Counted by EHP, whatif notes neither.
+        let by_ehp = Impact {
+            hits: None,
+            ..max_hits_impact(
+                2.9,
+                &[("Physical", 7430.0, 7430.0), ("Chaos", 7224.0, 11140.0)],
+            )
+        };
+        assert!(whatif_notes(&by_ehp).is_empty());
     }
 
     #[test]

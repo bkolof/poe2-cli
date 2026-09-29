@@ -285,7 +285,8 @@ runes, craft, trade search and scan, report, export, ...).
   defence counts the lowest max hit, a row then says how the types moved,
   "chaos max hit +54.2%; the lowest is now physical (+2.9%)" (or "the
   lowest is still chaos" when another type moves more than 10 points more
-  or less than the lowest). Rankings (`upgrades`, `tree`, `uniques-for`,
+  or less than the lowest). `whatif` prints the same line as a note, so a
+  +54% chaos max hit that counts as +2.9% reads as such. Rankings (`upgrades`, `tree`, `uniques-for`,
   `runes`, and trade listings at one price) order scores that show the same
   to a tenth by the average change of the max hits over the damage types, so the
   bigger gain comes first; scores stay as they are. In `--json`, `maxHits`
