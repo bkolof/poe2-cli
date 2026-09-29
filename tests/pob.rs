@@ -2126,6 +2126,7 @@ fn ranks_defence_by_the_worse_of_ehp_and_the_max_hit() {
     // The rune ranking by EHP counts the worse of the two whenever the max
     // hit falls, also when EHP falls with it.
     let defence = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
+        Some(max_hit) if impact.ward.is_some() => max_hit,
         Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
         _ => impact.ehp_percent,
     };
@@ -2152,4 +2153,67 @@ fn ranks_defence_by_the_worse_of_ehp_and_the_max_hit() {
             .max_hit_percent
             .is_some_and(|max_hit| max_hit < c.impact.ehp_percent && c.impact.ehp_percent < 0.0)
     }));
+}
+
+#[test]
+fn ranks_defence_by_the_max_hit_when_runic_ward_changes() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // A plain rare in place of the Runeforged boots and their 50 Runic Ward:
+    // EHP falls while the lowest max hit rises, and the impact says the ward
+    // moved, so rankings count the max hit.
+    let body = r#"{"result": [{
+        "id": "boots",
+        "listing": {"price": {"amount": 1, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
+        "item": {
+            "rarity": "Rare", "name": "Gale Stride", "typeLine": "Cinched Boots", "baseType": "Cinched Boots",
+            "ilvl": 80,
+            "explicitMods": [
+                {"description": "+280 to maximum Life"},
+                {"description": "30% increased Movement Speed"},
+                {"description": "+40% to Cold Resistance"}
+            ]
+        }
+    }]}"#;
+    let boots = pob
+        .evaluate_listings("Boots", &[body.into()])
+        .unwrap()
+        .remove(0)
+        .impact;
+    let ward = boots.ward.as_ref().unwrap();
+    assert_eq!((ward.before, ward.after), (50.0, 0.0));
+    assert!(boots.ehp_percent < 0.0, "{boots:?}");
+    assert!(boots.max_hit_percent.unwrap() > 0.0, "{boots:?}");
+
+    // Ward runes in the helmet add ward while EHP falls and the lowest max
+    // hit rises: the rune ranking by EHP counts their max hit.
+    let runes = pob
+        .runes(&RunesRequest {
+            slot: Some("Helmet".into()),
+            by: "ehp".into(),
+        })
+        .unwrap();
+    let singles = &runes.slots[0].singles;
+    let defence = |impact: &poe2::pob::model::Impact| match impact.max_hit_percent {
+        Some(max_hit) if impact.ward.is_some() => max_hit,
+        Some(max_hit) if max_hit < 0.0 => max_hit.min(impact.ehp_percent),
+        _ => impact.ehp_percent,
+    };
+
+    assert!(singles.iter().any(|c| {
+        c.runes.iter().any(|r| r.contains("Ward Rune"))
+            && c.impact.ward.as_ref().is_some_and(|w| w.after > w.before)
+            && c.impact.ehp_percent < 0.0
+            && c.impact
+                .max_hit_percent
+                .is_some_and(|max_hit| max_hit > 0.0)
+    }));
+    assert!(
+        singles
+            .windows(2)
+            .all(|w| defence(&w[0].impact) >= defence(&w[1].impact))
+    );
 }

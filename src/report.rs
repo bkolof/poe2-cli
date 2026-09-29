@@ -1696,7 +1696,8 @@ pub const THRESHOLD_CREDIT: f64 = 100.0;
 
 /// The ranking score per passive point, with the credit for thresholds the
 /// build fails that a change meets or moves toward. Defence is EHP %, or the
-/// lowest max hit's change when that falls further (see `defence_percent`).
+/// lowest max hit's change when that falls further or Runic Ward changes
+/// (see `defence_percent`).
 pub fn score(impact: &Impact, by: Rank) -> f64 {
     let total = match by {
         Rank::Balanced => impact.dps_percent + defence_percent(impact),
@@ -1737,18 +1738,18 @@ pub fn score_text(score: f64, impact: &Impact) -> String {
     text
 }
 
-/// The max hit change that stands in for EHP when the lowest max hit falls
-/// by more than EHP moves: defence counts the worse of the two. PoB's EHP
-/// can miss what a build loses. It adds pools such as Runic Ward on top of
-/// life and energy shield, so an item that brings one (a Blacksteel base, a
-/// Ward rune) can raise EHP a lot while every hit the build survives gets
-/// smaller; and a build whose EHP barely depends on energy shield shows EHP
-/// flat while an item takes a quarter of it. The ranking then counts the max
-/// hit, so EHP alone cannot hide such a loss.
+/// The max hit change that stands in for EHP: when the lowest max hit falls
+/// by more than EHP moves, so defence counts the worse of the two, or when
+/// the change moves Runic Ward. PoB's EHP can miss what a build loses. It
+/// adds Runic Ward on top of life and energy shield and swings far more with
+/// it than the ward is worth, so an item that brings or takes some (a
+/// Runeforged base, a Ward rune) ranks mostly by ward in either direction;
+/// and a build whose EHP barely depends on energy shield shows EHP flat
+/// while an item takes a quarter of it. The ranking then counts the max hit,
+/// so EHP alone cannot hide such a loss or fake a gain.
 pub fn ehp_by_max_hit(impact: &Impact) -> Option<f64> {
-    impact
-        .max_hit_percent
-        .filter(|&max_hit| max_hit < 0.0 && max_hit < impact.ehp_percent)
+    let max_hit = impact.max_hit_percent?;
+    (impact.ward.is_some() || (max_hit < 0.0 && max_hit < impact.ehp_percent)).then_some(max_hit)
 }
 
 /// The defence a ranking counts: EHP %, or the lowest max hit's change when
@@ -1762,11 +1763,16 @@ pub fn defence_percent(impact: &Impact) -> f64 {
 pub fn impact_notes(impact: &Impact) -> Vec<String> {
     let mut notes: Vec<String> = impact.thresholds.iter().map(threshold_note).collect();
 
-    if let Some(max_hit) = ehp_by_max_hit(impact) {
-        notes.push(format!(
+    match (ehp_by_max_hit(impact), &impact.ward) {
+        (Some(max_hit), Some(ward)) => notes.push(format!(
+            "Runic Ward {:.0} to {:.0}: ranked by the lowest max hit ({max_hit:+.1}%) rather than EHP ({:+.1}%)",
+            ward.before, ward.after, impact.ehp_percent
+        )),
+        (Some(max_hit), None) => notes.push(format!(
             "EHP {:+.1}% but the lowest max hit {max_hit:+.1}%: ranked by the max hit",
             impact.ehp_percent
-        ));
+        )),
+        (None, _) => {}
     }
 
     notes
@@ -1892,6 +1898,7 @@ pub fn capitalise(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use poe2::pob::model::WardChange;
 
     #[test]
     fn groups_thousands() {
@@ -1992,6 +1999,7 @@ mod tests {
             max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
+            ward: None,
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2042,6 +2050,7 @@ mod tests {
             max_hit_percent: None,
             life: 0.0,
             energy_shield: 0.0,
+            ward: None,
             problems: Vec::new(),
             thresholds,
         };
@@ -2157,6 +2166,7 @@ mod tests {
             max_hit_percent,
             life: 0.0,
             energy_shield: 0.0,
+            ward: None,
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2188,6 +2198,7 @@ mod tests {
             max_hit_percent: Some(max_hit_percent),
             life: 0.0,
             energy_shield: 0.0,
+            ward: None,
             problems: Vec::new(),
             thresholds: Vec::new(),
         };
@@ -2221,6 +2232,58 @@ mod tests {
     }
 
     #[test]
+    fn ranks_defence_by_the_max_hit_when_runic_ward_changes() {
+        let impact = |ehp_percent, max_hit_percent, ward: Option<(f64, f64)>| Impact {
+            points: 1,
+            dps_percent: 0.0,
+            ehp_percent,
+            max_hit_percent,
+            life: 0.0,
+            energy_shield: 0.0,
+            ward: ward.map(|(before, after)| WardChange { before, after }),
+            problems: Vec::new(),
+            thresholds: Vec::new(),
+        };
+
+        // A plain rare in place of Runeforged boots: EHP falls while the max
+        // hit rises, and the max hit counts.
+        let plain = impact(-38.5, Some(3.4), Some((117.0, 67.0)));
+        assert_eq!(defence_percent(&plain), 3.4);
+        assert_eq!(score(&plain, Rank::Ehp), 3.4);
+        assert_eq!(
+            impact_notes(&plain),
+            ["Runic Ward 117 to 67: ranked by the lowest max hit (+3.4%) rather than EHP (-38.5%)"]
+        );
+
+        // Runeforged boots with a little more life: EHP up hugely, the max
+        // hit barely moving.
+        let runeforged = impact(88.4, Some(0.6), Some((67.0, 117.0)));
+        assert_eq!(defence_percent(&runeforged), 0.6);
+        assert_eq!(score(&runeforged, Rank::Balanced), 0.6);
+        assert_eq!(
+            impact_notes(&runeforged),
+            ["Runic Ward 67 to 117: ranked by the lowest max hit (+0.6%) rather than EHP (+88.4%)"]
+        );
+
+        // Ward unchanged: EHP, or the max hit only when it falls further.
+        for (ehp, max_hit, defence) in [
+            (-38.5, Some(3.4), -38.5),
+            (88.4, Some(0.6), 88.4),
+            (92.0, Some(-5.0), -5.0),
+            (-6.0, Some(-4.0), -6.0),
+        ] {
+            assert_eq!(defence_percent(&impact(ehp, max_hit, None)), defence);
+        }
+
+        assert!(impact_notes(&impact(-38.5, Some(3.4), None)).is_empty());
+
+        // No max hit: EHP, and no note, even with the ward moving.
+        let unknown = impact(-38.5, None, Some((117.0, 67.0)));
+        assert_eq!(defence_percent(&unknown), -38.5);
+        assert!(impact_notes(&unknown).is_empty());
+    }
+
+    #[test]
     fn shows_threshold_credit_apart_from_the_score() {
         let threshold = |keep: &str, progress, fixed| ThresholdMove {
             keep: keep.into(),
@@ -2237,6 +2300,7 @@ mod tests {
             max_hit_percent: Some(-13.3),
             life: 0.0,
             energy_shield: 0.0,
+            ward: None,
             problems: Vec::new(),
             thresholds,
         };
@@ -2283,6 +2347,7 @@ mod tests {
                 max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
+                ward: None,
                 problems: Vec::new(),
                 thresholds: Vec::new(),
             },
@@ -2312,6 +2377,7 @@ mod tests {
                     max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
+                    ward: None,
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
@@ -2361,6 +2427,7 @@ mod tests {
                     max_hit_percent: None,
                     life: 0.0,
                     energy_shield: 0.0,
+                    ward: None,
                     problems: problems.iter().map(|p| p.to_string()).collect(),
                     thresholds: Vec::new(),
                 },
@@ -2472,6 +2539,7 @@ mod tests {
                     max_hit_percent: Some(max_hit),
                     life: 0.0,
                     energy_shield: -2659.0,
+                    ward: None,
                     problems: vec![format!(
                         "lowest max hit falls by more than 20%: {max_hit:.1}%"
                     )],

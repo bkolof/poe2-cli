@@ -587,6 +587,9 @@ pub struct Impact {
     pub max_hit_percent: Option<f64>,
     pub life: f64,
     pub energy_shield: f64,
+    /// The build's Runic Ward before and after, when the change moves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ward: Option<WardChange>,
     /// What the change breaks that the build depends on: Spirit short of
     /// reservations and unmet attribute requirements (which PoB still counts
     /// and the game would not), capped resistances and 100% crit chance lost,
@@ -598,6 +601,13 @@ pub struct Impact {
     /// reservations) that the change meets or moves toward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<ThresholdMove>,
+}
+
+/// PoB's Runic Ward total before and after a change.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct WardChange {
+    pub before: f64,
+    pub after: f64,
 }
 
 /// A change toward a threshold the build does not meet.

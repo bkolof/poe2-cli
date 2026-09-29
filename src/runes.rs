@@ -248,6 +248,7 @@ mod tests {
                 max_hit_percent: None,
                 life: 0.0,
                 energy_shield: 0.0,
+                ward: None,
                 problems: Vec::new(),
                 thresholds: Vec::new(),
             },

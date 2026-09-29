@@ -456,6 +456,9 @@ local function impact(baseOutput, output, points, warnings)
 	end
 
 	local oldMaxHit, newMaxHit = lowestMaxHit(baseOutput), lowestMaxHit(output)
+	-- PoB's EHP swings far more with Runic Ward than the ward is worth, so
+	-- rankings count the max hit instead when the ward moves.
+	local oldWard, newWard = baseOutput.Ward or 0, output.Ward or 0
 
 	return {
 		points = points,
@@ -464,6 +467,7 @@ local function impact(baseOutput, output, points, warnings)
 		maxHitPercent = oldMaxHit and newMaxHit and oldMaxHit ~= 0 and (newMaxHit / oldMaxHit * 100 - 100) or nil,
 		life = (output.Life or 0) - (baseOutput.Life or 0),
 		energyShield = (output.EnergyShield or 0) - (baseOutput.EnergyShield or 0),
+		ward = oldWard ~= newWard and { before = oldWard, after = newWard } or nil,
 		problems = problems(baseOutput, output, warnings),
 		thresholds = thresholdMoves(baseOutput, output),
 	}
@@ -1809,8 +1813,8 @@ local maxAugmentSets = 120
 
 -- As `score` on the Rust side ranks, before the passive points: the
 -- ranking's percent, with the lowest max hit's change for EHP when that falls
--- further than EHP moves, and up to 100 for each threshold the build fails that
--- the change meets or moves toward.
+-- further than EHP moves or the change moves Runic Ward, and up to 100 for
+-- each threshold the build fails that the change meets or moves toward.
 local function rankScore(result, by)
 	local credit = 0
 	local defence = result.ehpPercent
@@ -1819,9 +1823,9 @@ local function rankScore(result, by)
 		credit = credit + 50 * (math.min(threshold.progress, 1) + (threshold.fixed and 1 or 0))
 	end
 
-	local maxHit = result.maxHitPercent or 0
+	local maxHit = result.maxHitPercent
 
-	if maxHit < 0 and maxHit < defence then
+	if maxHit and (result.ward or (maxHit < 0 and maxHit < defence)) then
 		defence = maxHit
 	end
 
