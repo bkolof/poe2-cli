@@ -421,7 +421,7 @@ impl Page {
             let _ = writeln!(
                 html,
                 "<p>Ranked by gain per cost ({}), as Path of Building calculates each one on its own. Passives for unspent points cost nothing and come first.</p>",
-                rank_name(self.by)
+                rank_phrase(self.by)
             );
             whole_hits_note(html, self.moves.iter().map(|m| self.move_impact(m)));
         }
@@ -1150,6 +1150,15 @@ fn rank_name(by: Rank) -> &'static str {
     }
 }
 
+/// `rank_name` for inside parentheses, which it would otherwise nest.
+fn rank_phrase(by: Rank) -> &'static str {
+    match by {
+        Rank::Balanced => "DPS % plus defence %: EHP, or the lowest max hit where noted",
+        Rank::Dps => "DPS %",
+        Rank::Ehp => "defence %: EHP, or the lowest max hit where noted",
+    }
+}
+
 /// Text for HTML, in elements and in quoted attributes alike.
 fn esc(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -1589,5 +1598,22 @@ mod tests {
         };
         assert_eq!(calculated(&old), "PoB calculated the best 1");
         assert_eq!(rejected_list(&old), "");
+    }
+
+    /// The top moves' ranking sits in parentheses, so its phrase has none of
+    /// its own.
+    #[test]
+    fn names_the_top_moves_ranking_without_nested_parentheses() {
+        assert_eq!(
+            format!(
+                "Ranked by gain per cost ({}), as",
+                rank_phrase(Rank::Balanced)
+            ),
+            "Ranked by gain per cost (DPS % plus defence %: EHP, or the lowest max hit where noted), as"
+        );
+
+        for by in [Rank::Balanced, Rank::Dps, Rank::Ehp] {
+            assert!(!rank_phrase(by).contains('('), "{}", rank_phrase(by));
+        }
     }
 }

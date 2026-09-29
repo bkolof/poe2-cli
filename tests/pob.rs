@@ -2770,3 +2770,76 @@ fn impacts_carry_each_types_max_hit() {
         );
     }
 }
+
+#[test]
+fn merges_a_candidates_config_conditions_into_one_note() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // The fixture's config assumes the enemy is Chilled and Ignited, and that
+    // the character has crit recently: a ring with mods for each gets one
+    // note for all of them.
+    let ring = |mods: &[&str]| {
+        let mods: Vec<String> = mods
+            .iter()
+            .map(|m| format!("{{\"description\": \"{m}\"}}"))
+            .collect();
+        let body = format!(
+            r#"{{"result": [{{
+                "id": "ring",
+                "listing": {{"price": {{"amount": 1, "currency": "exalted"}}, "account": {{"name": "Seller#1234"}}}},
+                "item": {{
+                    "rarity": "Rare", "name": "Frost Loop", "typeLine": "Topaz Ring", "baseType": "Topaz Ring",
+                    "ilvl": 81,
+                    "explicitMods": [{}]
+                }}
+            }}]}}"#,
+            mods.join(",")
+        );
+        pob.evaluate_listings("Ring 2", &[body])
+            .unwrap()
+            .remove(0)
+            .impact
+            .conditions
+    };
+    let chilled = "30% increased Damage with Hits against Chilled Enemies";
+    let ignited = "30% increased Damage with Hits against Ignited Enemies";
+    let crit = "10% increased Attack Speed if you've dealt a Critical Hit Recently";
+
+    assert_eq!(
+        ring(&[ignited, chilled]),
+        ["counts only while the enemy is Chilled or Ignited; the config assumes both"]
+    );
+    assert_eq!(
+        ring(&[chilled, crit, ignited]),
+        [
+            "counts only while the enemy is Chilled or Ignited or with \"Have you Crit Recently\" on in PoB's config; the config assumes all of them"
+        ]
+    );
+
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            mods: vec![
+                SlotMod {
+                    slot: "Gloves".into(),
+                    add: Some(chilled.into()),
+                    remove: None,
+                },
+                SlotMod {
+                    slot: "Gloves".into(),
+                    add: Some(ignited.into()),
+                    remove: None,
+                },
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        whatif.notes,
+        [
+            "part of the change counts only while the enemy is Chilled or Ignited; the config assumes both"
+        ]
+    );
+}

@@ -151,9 +151,11 @@ runes, craft, trade search and scan, report, export, ...).
   condition, and imported configs often set several (the enemy Bleeding,
   Ignited and Chilled at once). So `tree`, `upgrades`, trade
   listings and `whatif` mark candidates whose value depends on a condition
-  the config sets, from PoB's reading of their mods: "counts only while the
-  enemy is Ignited; the config assumes it is" (`conditions` in `--json`;
-  `whatif`'s note starts "part of the change"). Rankings stay as PoB
+  the config sets, from PoB's reading of their mods, in one note per
+  candidate: "counts only while the enemy is Ignited; the config assumes it
+  is", or "counts only while the enemy is Chilled or Ignited; the config
+  assumes both" (`conditions` in `--json`; `whatif`'s note starts "part of
+  the change"). Rankings stay as PoB
   calculates them. A lightning build ranking "against Ignited Enemies"
   passives high usually does not ignite: ask, and turn the condition off with
   `--config "Is the enemy Ignited=false"` when it does not hold.
@@ -251,9 +253,10 @@ runes, craft, trade search and scan, report, export, ...).
   whenever a change moves the build's Runic Ward, in either direction,
   rankings count the lowest max hit's change instead of EHP, whatever the
   two do, and the line says "Runic Ward 117 to 67: ranked by the lowest max
-  hit (+3.4%) rather than EHP (-38.5%)". `whatif` prints the same line as a
-  note for a change that moves the ward, so a pick checked there reads as
-  the ranking counted it. In `--json`, `ward` holds the ward's `before` and
+  hit (+3.4%) rather than EHP (-38.5%)". `whatif`, which ranks nothing
+  itself, notes a change that moves the ward as "Runic Ward 117 to 67:
+  searches rank by the lowest max hit (+3.4%) rather than EHP (-38.5%)", so
+  a pick checked there reads as the ranking counted it. In `--json`, `ward` holds the ward's `before` and
   `after` when it changes (in `whatif`, under each result's `impact`, with
   the EHP and max hit changes). Without a max hit, EHP
   counts as before. Tell the user both numbers, and do not call a ward item
@@ -270,9 +273,9 @@ runes, craft, trade search and scan, report, export, ...).
   "lowest max hit +54.2%" (or how the lowest type moved, below), and rows
   that move neither, such as pure DPS ones, say nothing about it. `whatif`
   prints the whole sentence as a note, "PoB's EHP moves in whole hits here
-  (26 hits, steps of 3.8%): ranked by the lowest max hit (+54.2%)", and
-  `runes --json` keeps it whole in each choice's `notes`. Runic Ward's note
-  comes first when both apply. In `--json`,
+  (26 hits, steps of 3.8%): searches rank by the lowest max hit (+54.2%)",
+  and `runes --json` keeps the ranking's sentence whole in each choice's
+  `notes`. Runic Ward's note comes first when both apply. In `--json`,
   `hits` holds PoB's `TotalNumberOfHits` `before` and `after`. Builds whose
   hits are not whole rank as before. Tell the user that EHP moves in steps
   there, and compare defences by the max hits.

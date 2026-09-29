@@ -841,25 +841,55 @@ local function configConditions()
 	return found
 end
 
--- "counts only while the enemy is Ignited; the config assumes it is", or for
--- the player's own conditions, the config option by its label.
-local function conditionNote(option)
-	local label = stripColors(option.label):gsub("[:?]%s*$", "")
-	local enemy = label:match("^Is the enemy (.+)$")
-
-	if enemy then
-		return string.format("counts only while the enemy is %s; the config assumes it is", enemy)
+-- "A", "A or B", "A, B or C".
+local function orList(items)
+	if #items < 2 then
+		return items[1]
 	end
 
-	return string.format("counts only with \"%s\" on in PoB's config; the config assumes it is", label)
+	return table.concat(items, ", ", 1, #items - 1) .. " or " .. items[#items]
 end
 
--- Notes for the mods among the lists whose value depends on a condition the
--- build's config sets, one per config option. PoB counts such a mod as always
--- on, so a candidate can rank on a condition the build rarely meets.
+-- One note for the config options a candidate's mods count only with:
+-- "counts only while the enemy is Chilled or Ignited; the config assumes
+-- both", naming the player's own conditions by their option's label.
+local function conditionNote(options)
+	local enemy, labels = {}, {}
+
+	for _, option in ipairs(options) do
+		local label = stripColors(option.label):gsub("[:?]%s*$", "")
+		local state = label:match("^Is the enemy (.+)$")
+
+		if state then
+			table.insert(enemy, state)
+		else
+			table.insert(labels, '"' .. label .. '"')
+		end
+	end
+
+	-- Passives' mods come in no fixed order; the note should not vary.
+	table.sort(enemy)
+	table.sort(labels)
+	local parts = {}
+
+	if #enemy > 0 then
+		table.insert(parts, "while the enemy is " .. orList(enemy))
+	end
+
+	if #labels > 0 then
+		table.insert(parts, "with " .. orList(labels) .. " on in PoB's config")
+	end
+
+	local assumed = (#options == 1 and "it is") or (#options == 2 and "both") or "all of them"
+	return string.format("counts only %s; the config assumes %s", table.concat(parts, " or "), assumed)
+end
+
+-- The note for the mods among the lists whose value depends on a condition
+-- the build's config sets. PoB counts such a mod as always on, so a
+-- candidate can rank on a condition the build rarely meets.
 local function assumedConditions(modLists, conditions)
 	conditions = conditions or configConditions()
-	local notes, seen = {}, {}
+	local options, seen = {}, {}
 
 	for _, list in ipairs(modLists) do
 		for _, mod in ipairs(list or {}) do
@@ -872,14 +902,14 @@ local function assumedConditions(modLists, conditions)
 
 					if option and not seen[option] then
 						seen[option] = true
-						table.insert(notes, conditionNote(option))
+						table.insert(options, option)
 					end
 				end
 			end
 		end
 	end
 
-	return #notes > 0 and notes or nil
+	return #options > 0 and { conditionNote(options) } or nil
 end
 
 -- `assumedConditions` for a what-if, added to its notes: what of the change

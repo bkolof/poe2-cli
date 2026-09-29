@@ -2032,16 +2032,21 @@ fn whole_hits(hits: f64) -> String {
 /// Why a ranking counts the lowest max hit rather than EHP, when it does.
 /// For whole hits, only when the change moves EHP or a max hit.
 pub fn defence_note(impact: &Impact) -> Option<String> {
+    defence_sentence(impact, "ranked by")
+}
+
+/// `defence_note`, with how the ranking counts the change said by `ranked`.
+fn defence_sentence(impact: &Impact, ranked: &str) -> Option<String> {
     let max_hit = ehp_by_max_hit(impact)?;
 
     match (&impact.ward, quantised_hits(impact)) {
         (Some(ward), _) => Some(format!(
-            "Runic Ward {:.0} to {:.0}: ranked by the lowest max hit ({max_hit:+.1}%) rather than EHP ({:+.1}%)",
+            "Runic Ward {:.0} to {:.0}: {ranked} the lowest max hit ({max_hit:+.1}%) rather than EHP ({:+.1}%)",
             ward.before, ward.after, impact.ehp_percent
         )),
         (None, Some(hits)) => defence_moves(impact).then(|| {
             format!(
-                "{}: ranked by the lowest max hit ({max_hit:+.1}%)",
+                "{}: {ranked} the lowest max hit ({max_hit:+.1}%)",
                 whole_hits(hits)
             )
         }),
@@ -2054,9 +2059,10 @@ pub fn defence_note(impact: &Impact) -> Option<String> {
 
 /// `defence_note` for a change that moves Runic Ward, or whose hits survived
 /// are whole: what `whatif` says, as the rankings would count the change.
+/// `whatif` ranks nothing itself, so it says how searches rank.
 pub fn ward_note(impact: &Impact) -> Option<String> {
     (impact.ward.is_some() || quantised_hits(impact).is_some())
-        .then(|| defence_note(impact))
+        .then(|| defence_sentence(impact, "searches rank by"))
         .flatten()
 }
 
@@ -2600,9 +2606,9 @@ mod tests {
         let plain = impact(Some(3.4), Some((117.0, 67.0)));
         assert_eq!(
             ward_note(&plain).unwrap(),
-            "Runic Ward 117 to 67: ranked by the lowest max hit (+3.4%) rather than EHP (-38.5%)"
+            "Runic Ward 117 to 67: searches rank by the lowest max hit (+3.4%) rather than EHP (-38.5%)"
         );
-        assert_eq!(impact_notes(&plain), [ward_note(&plain).unwrap()]);
+        assert_eq!(impact_notes(&plain), [defence_note(&plain).unwrap()]);
 
         // Only for a change that moves the ward, and with a max hit.
         assert!(ward_note(&impact(Some(-40.0), None)).is_none());
@@ -2641,7 +2647,10 @@ mod tests {
             impact_notes(&gain),
             [format!("{step}: ranked by the lowest max hit (+54.2%)")]
         );
-        assert_eq!(ward_note(&gain), defence_note(&gain));
+        assert_eq!(
+            ward_note(&gain).unwrap(),
+            format!("{step}: searches rank by the lowest max hit (+54.2%)")
+        );
 
         // A loss that shows as no EHP change at all: the max hit counts, in
         // this direction too.
