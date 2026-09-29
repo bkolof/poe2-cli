@@ -1106,18 +1106,22 @@ fn utc(time: &str) -> String {
 
 fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % plus defence % (defence: half EHP, half the average max hit)",
+        Rank::Balanced => {
+            "DPS % plus defence % (defence: half EHP without Runic Ward, half the average max hit)"
+        }
         Rank::Dps => "DPS %",
-        Rank::Ehp => "defence % (half EHP, half the average max hit)",
+        Rank::Ehp => "defence % (half EHP without Runic Ward, half the average max hit)",
     }
 }
 
 /// `rank_name` for inside parentheses, which it would otherwise nest.
 fn rank_phrase(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % plus defence %: half EHP, half the average max hit",
+        Rank::Balanced => {
+            "DPS % plus defence %: half EHP without Runic Ward, half the average max hit"
+        }
         Rank::Dps => "DPS %",
-        Rank::Ehp => "defence %: half EHP, half the average max hit",
+        Rank::Ehp => "defence %: half EHP without Runic Ward, half the average max hit",
     }
 }
 
@@ -1401,7 +1405,7 @@ mod tests {
             .unwrap()
             .render();
         let plan = &page[page.find("id=\"plan\"").unwrap()..page.find("id=\"tree\"").unwrap()];
-        assert!(page.contains("paths included, ranked per point by DPS % plus defence % (defence: half EHP, half the average max hit):</p>"));
+        assert!(page.contains("paths included, ranked per point by DPS % plus defence % (defence: half EHP without Runic Ward, half the average max hit):</p>"));
 
         assert!(
             plan.contains("<li>Note: PoB gives movement speed no weight, so this search keeps what the Boots give, 30% movement speed: --require &quot;movement speed=30&quot;; your own movement speed requirement replaces it.</li>"),
@@ -1597,7 +1601,7 @@ mod tests {
                 "Ranked by gain per cost ({}), as",
                 rank_phrase(Rank::Balanced)
             ),
-            "Ranked by gain per cost (DPS % plus defence %: half EHP, half the average max hit), as"
+            "Ranked by gain per cost (DPS % plus defence %: half EHP without Runic Ward, half the average max hit), as"
         );
 
         for by in [Rank::Balanced, Rank::Dps, Rank::Ehp] {

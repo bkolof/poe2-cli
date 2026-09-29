@@ -566,11 +566,11 @@ enum Status {
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Rank {
-    /// DPS and defence percentage changes added together (defence: half EHP,
-    /// half the average max hit)
+    /// DPS and defence percentage changes added together (defence: half EHP
+    /// without Runic Ward, half the average max hit)
     Balanced,
     Dps,
-    /// Defence alone: half EHP, half the average max hit
+    /// Defence alone: half EHP without Runic Ward, half the average max hit
     Ehp,
 }
 

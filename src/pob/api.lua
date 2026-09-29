@@ -9,6 +9,34 @@ end
 
 local configOptions = require("Modules.ConfigOptions")
 
+-- PoB's EHP adds Runic Ward on top of life and energy shield and swings far
+-- more with it than the ward is worth, so rankings count EHP without it; the
+-- max hits keep it. Every calculation also runs PoB's defence estimation for
+-- an actor with ward as if it had none, and keeps that pass's EHP as
+-- `TotalEHPWithoutWard`; the pass with the ward runs last, so every other
+-- output is PoB's own.
+do
+	local calcs = require("Modules.CalcBase")
+	local buildDefenceEstimations = calcs.buildDefenceEstimations
+
+	function calcs.buildDefenceEstimations(env, actor)
+		local output = actor.output
+		local ward = output.Ward or 0
+
+		if ward > 0 then
+			output.Ward = 0
+			buildDefenceEstimations(env, actor)
+			output.Ward = ward
+			local withoutWard = output.TotalEHP
+			buildDefenceEstimations(env, actor)
+			output.TotalEHPWithoutWard = withoutWard
+		else
+			buildDefenceEstimations(env, actor)
+			output.TotalEHPWithoutWard = output.TotalEHP
+		end
+	end
+end
+
 local function recalculate()
 	build.buildFlag = true
 	runCallback("OnFrame")
@@ -493,7 +521,7 @@ local function impact(baseOutput, output, points, warnings)
 	return {
 		points = points,
 		dpsPercent = percent("CombinedDPS"),
-		ehpPercent = percent("TotalEHP"),
+		ehpPercent = percent("TotalEHPWithoutWard"),
 		maxHitPercent = oldMaxHit and newMaxHit and oldMaxHit ~= 0 and (newMaxHit / oldMaxHit * 100 - 100) or nil,
 		maxHits = #maxHits > 0 and maxHits or nil,
 		averageMaxHitPercent = changes > 0 and change / changes or nil,
@@ -2066,9 +2094,9 @@ end
 local maxAugmentSets = 120
 
 -- As `score` on the Rust side ranks, before the passive points: the
--- ranking's percent, with defence as half EHP and half the average max hit,
--- and up to 100 for each threshold the build fails that the change meets or
--- moves toward.
+-- ranking's percent, with defence as half EHP (without Runic Ward) and half
+-- the average max hit, and up to 100 for each threshold the build fails that
+-- the change meets or moves toward.
 local function rankScore(result, by)
 	local credit = 0
 	local defence = result.ehpPercent
@@ -2782,12 +2810,12 @@ end
 local tradeHelpers = LoadModule("Classes/TradeHelpers")
 local dkjson = require("dkjson")
 
--- What each ranking weighs, in PoB's trade weight terms. Balanced is PoB's
--- own default.
+-- What each ranking weighs, in PoB's trade weight terms: PoB's own default
+-- for balanced, with EHP without Runic Ward, as rankings count it.
 local tradeStatWeights = {
-	balanced = { { stat = "FullDPS", weightMult = 1 }, { stat = "TotalEHP", weightMult = 0.5 } },
+	balanced = { { stat = "FullDPS", weightMult = 1 }, { stat = "TotalEHPWithoutWard", weightMult = 0.5 } },
 	dps = { { stat = "FullDPS", weightMult = 1 } },
-	ehp = { { stat = "TotalEHP", weightMult = 1 } },
+	ehp = { { stat = "TotalEHPWithoutWard", weightMult = 1 } },
 }
 
 -- The listing statuses PoB's generator knows, by its index.

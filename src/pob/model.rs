@@ -585,6 +585,7 @@ pub struct Impact {
     /// Passive points the change costs.
     pub points: u32,
     pub dps_percent: f64,
+    /// The change of PoB's EHP calculated without Runic Ward.
     pub ehp_percent: f64,
     /// The change in the lowest of PoB's max hits per damage type.
     #[serde(default, skip_serializing_if = "Option::is_none")]

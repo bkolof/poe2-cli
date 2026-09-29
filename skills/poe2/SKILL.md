@@ -212,11 +212,13 @@ runes, craft, trade search and scan, report, export, ...).
   one of them (`--by dps`, `--by ehp`). Defence is half PoB's EHP % and half
   the average change of PoB's max hits over the damage types, the "max hit"
   column (`averageMaxHitPercent` in `--json`; a type the build is immune to
-  is left out); without max hits, EHP alone. EHP counts evasion, block and
-  deflection, which max hits leave out, but adds Runic Ward on top of life
-  and energy shield, and on builds that survive many hits moves in steps of
-  one hit; the max hits follow every type's mitigation. So neither decides
-  alone: for a ward item, tell the user both numbers. In `--json`,
+  is left out); without max hits, EHP alone. The EHP here, in the EHP column
+  and `ehpPercent`, is PoB's calculated without Runic Ward, which PoB's own
+  EHP (in `stats`) adds on top of life and energy shield far beyond its
+  worth; ward counts through the max hits. EHP counts evasion, block and
+  deflection, which max hits leave out, but on builds that survive many hits
+  moves in steps of one hit; the max hits follow every type's mitigation, so
+  neither decides alone. In `--json`,
   `maxHitPercent` is the change of the lowest max hit and `maxHits` has each
   type's `kind`, `before` and `after`.
 - `upgrades` adds the best tier of each mod the slot's item can roll, at a

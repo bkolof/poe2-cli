@@ -1826,11 +1826,12 @@ pub fn score_text(score: f64, impact: &Impact) -> String {
 }
 
 /// The defence a ranking counts: the mean of EHP % and the average max hit
-/// change, or EHP % without max hits. PoB's EHP counts evasion, block and
-/// deflection, which max hits leave out, but adds Runic Ward on top of life
-/// and energy shield and moves in whole-hit steps on builds that survive
-/// many hits; the average max hit sees every damage type's mitigation, not
-/// only the weakest's. Half of each keeps either from ranking alone.
+/// change, or EHP % without max hits. EHP is PoB's without Runic Ward, which
+/// it would add on top of life and energy shield far beyond its worth; it
+/// counts evasion, block and deflection, which max hits leave out, but moves
+/// in whole-hit steps on builds that survive many hits. The average max hit
+/// sees every damage type's mitigation, and the ward. Half of each keeps
+/// either from ranking alone.
 pub fn defence_percent(impact: &Impact) -> f64 {
     impact
         .average_max_hit_percent
@@ -1901,9 +1902,11 @@ pub fn impact_columns(impact: &Impact) -> String {
 
 pub fn rank_name(by: Rank) -> &'static str {
     match by {
-        Rank::Balanced => "DPS % + defence % (defence: half EHP, half the average max hit)",
+        Rank::Balanced => {
+            "DPS % + defence % (defence: half EHP without Runic Ward, half the average max hit)"
+        }
         Rank::Dps => "DPS %",
-        Rank::Ehp => "defence % (half EHP, half the average max hit)",
+        Rank::Ehp => "defence % (half EHP without Runic Ward, half the average max hit)",
     }
 }
 
@@ -2429,12 +2432,12 @@ mod tests {
     fn names_the_ranking_briefly() {
         assert_eq!(
             rank_name(Rank::Balanced),
-            "DPS % + defence % (defence: half EHP, half the average max hit)"
+            "DPS % + defence % (defence: half EHP without Runic Ward, half the average max hit)"
         );
         assert_eq!(rank_name(Rank::Dps), "DPS %");
         assert_eq!(
             rank_name(Rank::Ehp),
-            "defence % (half EHP, half the average max hit)"
+            "defence % (half EHP without Runic Ward, half the average max hit)"
         );
     }
 

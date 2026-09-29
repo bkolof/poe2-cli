@@ -2534,6 +2534,34 @@ fn ranks_defence_by_half_ehp_and_half_the_average_max_hit() {
 }
 
 #[test]
+fn ranks_ehp_without_runic_ward_and_keeps_pobs_own() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // PoB's EHP keeps the fixture's 50 ward; the one rankings use has none.
+    let output = pob.output().unwrap();
+    let ehp = |key: &str| output[key].as_f64().unwrap();
+    assert!(ehp("TotalEHPWithoutWard") < ehp("TotalEHP"));
+
+    // More ward moves no EHP in rankings, only the max hits.
+    let whatif = pob
+        .what_if(&WhatIfRequest {
+            mods: vec![SlotMod {
+                slot: "Helmet".into(),
+                add: Some("+40 to maximum Runic Ward".into()),
+                remove: None,
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    let impact = whatif.results[0].impact.as_ref().unwrap();
+    assert!(impact.ehp_percent.abs() < 1e-9, "{impact:?}");
+    assert!(impact.average_max_hit_percent.unwrap() > 0.0, "{impact:?}");
+}
+
+#[test]
 fn merges_a_candidates_config_conditions_into_one_note() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();
