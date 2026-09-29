@@ -85,7 +85,7 @@ pub struct PricedListing {
     /// The asking price in divines, when poe.ninja knows the currency.
     pub divines: Option<f64>,
     pub score: f64,
-    /// No other listing is both at least as good and cheaper.
+    /// No cheaper listing is as good, or within `BEST_VALUE_MARGIN` of it.
     pub best_value: bool,
     /// A trade site link that finds just this listing, for anyone.
     pub url: Option<String>,
@@ -140,8 +140,14 @@ pub struct NinjaPrice {
     pub exchange: Option<&'static str>,
 }
 
+/// How many points a listing's score must beat the previous best value's by
+/// to be the next one. Scores that differ by less are PoB's rounding noise or
+/// a stat the build barely uses, and a price step without a real gain is not
+/// worth taking.
+pub const BEST_VALUE_MARGIN: f64 = 0.5;
+
 /// Price the listings and mark the best value ones: going up in price, each
-/// must beat every cheaper listing. Listings the character cannot wear, and
+/// must beat every cheaper listing by more than `BEST_VALUE_MARGIN`. Listings the character cannot wear, and
 /// ones that do not improve the build, are never best value. The trade site
 /// converts prices at its own rates, so listings over the budget at
 /// poe.ninja's rates are left out here.
@@ -179,16 +185,20 @@ pub fn rank_listings(
             .then(b.score.total_cmp(&a.score))
             .then_with(|| a.listing.id.cmp(&b.listing.id))
     });
-    let mut best_so_far = 0.0;
+    let mut best_so_far: Option<f64> = None;
 
     for listing in &mut priced {
         let eligible = listing.divines.is_some()
             && listing.listing.meets_requirements
             && listing.listing.impact.problems.is_empty();
+        let beats = match best_so_far {
+            Some(best) => listing.score > best + BEST_VALUE_MARGIN,
+            None => listing.score > 0.0,
+        };
 
-        if eligible && listing.score > best_so_far {
+        if eligible && beats {
             listing.best_value = true;
-            best_so_far = listing.score;
+            best_so_far = Some(listing.score);
         }
     }
 
@@ -282,5 +292,31 @@ mod tests {
         // The same price and score in any order the site returns them.
         assert_eq!(order(["c", "a", "b"]), ["a*", "b", "c"]);
         assert_eq!(order(["b", "c", "a"]), ["a*", "b", "c"]);
+    }
+
+    #[test]
+    fn steps_to_a_dearer_best_value_only_for_a_real_gain() {
+        let rates = Rates {
+            league: "Test".into(),
+            currencies: vec![Currency {
+                id: "exalted".into(),
+                name: "Exalted Orb".into(),
+                divines: 0.01,
+            }],
+        };
+        let listings = vec![
+            listing("first", 5.0, 0.2, true),
+            listing("equal", 15.0, 0.2, true),
+            listing("near equal", 20.0, 0.7, true),
+            listing("real gain", 30.0, 0.71, true),
+            listing("near again", 40.0, 1.2, true),
+        ];
+
+        let best: Vec<String> = rank_listings(listings, &rates, None, Rank::Dps)
+            .into_iter()
+            .filter(|l| l.best_value)
+            .map(|l| l.listing.id)
+            .collect();
+        assert_eq!(best, ["first", "real gain"]);
     }
 }

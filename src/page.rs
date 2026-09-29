@@ -585,7 +585,7 @@ impl Page {
             .map_or(String::new(), |f| format!(", fetched {}", esc(&utc(f))));
         let _ = writeln!(
             html,
-            "<p>PoB weighted a trade search for each slot{within} in {}{fetched}, and calculated the best matches. Each row is the best value at its price: nothing cheaper is as good. Listings sell, so check them before you buy.</p>",
+            "<p>PoB weighted a trade search for each slot{within} in {}{fetched}, and calculated the best matches. Each row is the best value at its price: nothing cheaper is as good, or within half a point of it. Listings sell, so check them before you buy.</p>",
             esc(&scan.league)
         );
         let top = |s: &ScanSlot| {

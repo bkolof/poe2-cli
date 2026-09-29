@@ -488,7 +488,9 @@ from poe.ninja, for the character's league.
 - `trade search` lets PoB weight a trade site search by what each stat is
   worth to the build, fetches the best matches (`--fetch`, default 30) and
   calculates every one with PoB. It lists the best value at each price: each
-  step up in price is a real improvement. Items that break a threshold (see
+  step up in price beats every cheaper listing by more than half a point of
+  score, so listings that score the same at a higher price are not steps.
+  Items that break a threshold (see
   above) are left out of that list; pass the build's `--keep` thresholds.
   When fewer are ranked than fetched, the line after the query says why:
   listings over the budget at poe.ninja's rates (the site's price filter
