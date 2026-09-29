@@ -686,15 +686,14 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
         "{} in {} (item level {}): the best tier of each mod it can roll, one at a time, mid roll",
         upgrades.item, upgrades.slot, upgrades.item_level
     );
+
+    if let Some(line) = locked_line(upgrades) {
+        println!("{line}");
+    }
+
     println!(
-        "Free affixes: {} prefix, {} suffix{}\n",
-        upgrades.free_prefixes,
-        upgrades.free_suffixes,
-        if upgrades.corrupted {
-            " (corrupted: the item cannot be modified)"
-        } else {
-            ""
-        }
+        "Free affixes: {} prefix, {} suffix\n",
+        upgrades.free_prefixes, upgrades.free_suffixes
     );
 
     if upgrades.upgrades.is_empty() {
@@ -728,6 +727,16 @@ pub fn upgrades(upgrades: &SlotUpgrades, by: Rank) {
             println!("{:>60}{note}", "");
         }
     }
+}
+
+/// For an item whose mods cannot be changed (as `craft` finds it), that the
+/// mods ranked are what a new base could have, not crafts onto this item.
+fn locked_line(upgrades: &SlotUpgrades) -> Option<String> {
+    let locked = upgrades.locked.as_ref()?;
+    Some(format!(
+        "The {} is {locked}: its mods can't be changed; these show what a new base could have.",
+        upgrades.slot
+    ))
 }
 
 pub fn characters(account: &str, characters: &[CharacterSummary]) {
@@ -2593,6 +2602,30 @@ mod tests {
             lines[2],
             "\n1 more would break something the build depends on:"
         );
+    }
+
+    #[test]
+    fn says_when_the_upgraded_item_cannot_be_changed() {
+        let upgrades = |locked: Option<&str>| SlotUpgrades {
+            slot: "Amulet".into(),
+            item: "Vortex Braid".into(),
+            item_level: 81,
+            corrupted: locked == Some("corrupted"),
+            locked: locked.map(String::from),
+            free_prefixes: 1,
+            free_suffixes: 0,
+            upgrades: Vec::new(),
+        };
+
+        assert_eq!(
+            locked_line(&upgrades(Some("sanctified"))).unwrap(),
+            "The Amulet is sanctified: its mods can't be changed; these show what a new base could have."
+        );
+        assert_eq!(
+            locked_line(&upgrades(Some("corrupted"))).unwrap(),
+            "The Amulet is corrupted: its mods can't be changed; these show what a new base could have."
+        );
+        assert!(locked_line(&upgrades(None)).is_none());
     }
 
     #[test]

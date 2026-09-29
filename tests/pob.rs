@@ -2597,3 +2597,26 @@ fn judges_uniques_as_trade_listings() {
             .all(|c| c["meetsRequirements"].is_boolean())
     );
 }
+
+#[test]
+fn says_when_the_upgraded_item_cannot_be_changed() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    assert_eq!(pob.slot_upgrades("Amulet").unwrap().locked, None);
+
+    // The same amulet, sanctified: `upgrades` says so, as `craft` does.
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap().replacen(
+        "+39% to Lightning Resistance\n",
+        "+39% to Lightning Resistance\nSanctified\n",
+        1,
+    );
+    pob.load(&xml).unwrap();
+    let upgrades = pob.slot_upgrades("Amulet").unwrap();
+    assert_eq!(upgrades.locked.as_deref(), Some("sanctified"));
+    assert!(!upgrades.corrupted);
+
+    let craft = pob.craft("Amulet", "Spirit").unwrap();
+    assert_eq!(craft.locked.as_deref(), Some("sanctified"));
+}

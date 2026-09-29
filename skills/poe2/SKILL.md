@@ -260,6 +260,10 @@ runes, craft, trade search and scan, report, export, ...).
   the mods only an essence or desecration gives, marked with the essence or
   "desecrated" and the Abyssal lord. Mods marked "needs a free slot" mean
   replacing a mod, so check with `whatif` against the item as it would be.
+  When the item is sanctified, corrupted or mirrored, the header says so
+  ("The Amulet is sanctified: its mods can't be changed; these show what a
+  new base could have"; `locked` in `--json`): the list is then a shopping
+  list for a new item, not crafts onto this one.
   Free affixes here and in `craft` are recognised from mod text: a good
   guess, less so with essence, desecrated or hybrid mods.
 - `runes` tries every rune, soul core and idol PoB lets each socket take, in

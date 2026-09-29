@@ -1720,6 +1720,11 @@ local function essenceItemType(item)
 	return (item.type == "Staff" and item.base.subType) or item.type
 end
 
+-- Why an item's mods cannot be changed any more, if they cannot.
+local function lockedBy(item)
+	return item.corrupted and "corrupted" or item.mirrored and "mirrored" or item.sanctified and "sanctified" or nil
+end
+
 -- The impact of adding each mod the item in a slot could roll, one at a time,
 -- at the middle of its value range. Uses the best tier the item level allows,
 -- and also the mods only essences and desecration give.
@@ -1805,6 +1810,7 @@ function poe2.slotUpgrades(slotName)
 		item = item.name,
 		itemLevel = itemLevel,
 		corrupted = item.corrupted or false,
+		locked = lockedBy(item),
 		freePrefixes = use.free.Prefix,
 		freeSuffixes = use.free.Suffix,
 		upgrades = upgrades,
@@ -3229,7 +3235,7 @@ function poe2.craft(slotName, query)
 	local itemLevel = item.itemLevel or 100
 	local use = affixUse(item)
 	local unique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
-	local locked = item.corrupted and "corrupted" or item.mirrored and "mirrored" or item.sanctified and "sanctified"
+	local locked = lockedBy(item)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local raw = item:BuildRaw()
 	local sources = {}

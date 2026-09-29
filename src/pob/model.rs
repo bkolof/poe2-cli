@@ -665,6 +665,10 @@ pub struct SlotUpgrades {
     pub item_level: u32,
     /// Corrupted items cannot be modified further.
     pub corrupted: bool,
+    /// "corrupted", "mirrored" or "sanctified", as `craft` says it: the
+    /// item's mods cannot be changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<String>,
     /// Open affixes on a rare, recognised from the item's mod text.
     pub free_prefixes: u32,
     pub free_suffixes: u32,
