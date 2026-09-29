@@ -16,14 +16,16 @@ use poe2::pob::model::{
 use poe2::pob::{self, Pob};
 use poe2::source::LoadedBuild;
 use poe2::trade;
+use poe2::trade::query::Group;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Rank;
 use crate::report::{
-    capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line, impact_notes,
-    left_out, rejections, score, score_text, spirit_shortfall_line, thousands,
+    addition_lines, capitalise, charm_listing_note, charm_uptime_line, config_value, enemy_line,
+    impact_notes, left_out, listing_notes, rejections, score, score_text, spirit_shortfall_line,
+    thousands,
 };
 use crate::shop::{PricedListing, SlotSearch};
 
@@ -71,6 +73,14 @@ pub struct ScanSlot {
     /// listings.
     #[serde(default)]
     pub needs: Vec<SlotNeed>,
+    /// What the search requires on top of PoB's weights, and what poe2
+    /// added to it on its own and why, as the terminal prints them.
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    #[serde(default)]
+    pub filters: Vec<String>,
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +129,9 @@ impl Scan {
                     fetched: s.fetched,
                     calculated: s.calculated,
                     needs: s.needs,
+                    groups: s.search.groups,
+                    filters: s.search.filters,
+                    notes: s.search.notes,
                 })
                 .collect(),
             skipped: skipped
@@ -629,9 +642,13 @@ impl Page {
                         ),
                         None => esc(&listing.listing.name),
                     };
+                    let notes: String = listing_notes(listing)
+                        .iter()
+                        .map(|n| format!("<br><span class=\"note\">{}</span>", esc(n)))
+                        .collect();
                     let _ = writeln!(
                         html,
-                        "<tr><td>{}{}</td><td class=\"l\">{name}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                        "<tr><td>{}{}</td><td class=\"l\">{name}{notes}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                         esc(&price(listing)),
                         in_divines(listing),
                         esc(&score_text(listing.score, impact)),
@@ -647,6 +664,23 @@ impl Page {
             }
 
             html.push_str(&rejected_list(search));
+
+            let additions = addition_lines(&search.groups, &search.filters);
+
+            if !additions.is_empty() || !search.notes.is_empty() {
+                html.push_str("<ul class=\"notes\">\n");
+
+                for line in &additions {
+                    let _ = writeln!(html, "<li>The search {}.</li>", esc(line));
+                }
+
+                for note in &search.notes {
+                    let _ = writeln!(html, "<li>Note: {}.</li>", esc(note));
+                }
+
+                html.push_str("</ul>\n");
+            }
+
             html.push_str("</article>\n");
         }
 
@@ -1312,6 +1346,74 @@ mod tests {
         );
     }
 
+    /// Every note the terminal prints for a slot of a scan reaches the page:
+    /// the search's own (the boots' movement speed) and each listing's.
+    #[test]
+    fn carries_every_search_note_to_the_page() {
+        use poe2::pob::model::ThresholdMove;
+
+        let Some(dir) = pob::installed_dir() else {
+            eprintln!("skipped: PoB {} not installed", pob::VERSION);
+            return;
+        };
+        let mut scan: Scan =
+            serde_json::from_str(include_str!("../tests/fixtures/koftespies-scan.json")).unwrap();
+        let boots = scan
+            .searches
+            .iter_mut()
+            .find(|s| s.slot == "Boots")
+            .unwrap();
+        boots.notes.push(
+            "PoB gives movement speed no weight, so this search keeps what the Boots give, 30% movement speed: --require \"movement speed=30\"; your own movement speed requirement replaces it".into(),
+        );
+        // As a saved scan has the search's requirement.
+        boots.groups = serde_json::from_value(serde_json::json!([{
+            "type": "and",
+            "stats": [{"id": "explicit.stat_2250533757", "text": "#% increased Movement Speed", "min": 30.0}]
+        }]))
+        .unwrap();
+        let listing = boots.listings.iter_mut().find(|l| l.best_value).unwrap();
+        listing.listing.impact.thresholds.push(ThresholdMove {
+            keep: "SpiritUnreserved>=0".into(),
+            before: -20.0,
+            after: 5.0,
+            progress: 1.0,
+            fixed: true,
+            without: None,
+        });
+        let loaded = LoadedBuild {
+            xml: pob::decode_build_code(include_str!("../tests/fixtures/koftespies.pob")).unwrap(),
+            character: None,
+        };
+        let pob = Pob::start(&dir).unwrap();
+        pob.load(&loaded.xml).unwrap();
+
+        let page = gather(&pob, "build.pob", &loaded, Some(scan), None, Rank::Balanced)
+            .unwrap()
+            .render();
+        let plan = &page[page.find("id=\"plan\"").unwrap()..page.find("id=\"tree\"").unwrap()];
+
+        assert!(
+            plan.contains("<li>Note: PoB gives movement speed no weight, so this search keeps what the Boots give, 30% movement speed: --require &quot;movement speed=30&quot;; your own movement speed requirement replaces it.</li>"),
+            "{plan}"
+        );
+        assert!(
+            plan.contains("<li>The search requires #% increased Movement Speed &gt;= 30.</li>"),
+            "{plan}"
+        );
+        assert!(
+            plan.contains(
+                "<span class=\"note\">covers the Spirit shortfall (-20 to 5 unreserved)</span>"
+            ),
+            "{plan}"
+        );
+
+        // A scan saved before scans kept their notes still reads.
+        let old: Scan =
+            serde_json::from_str(include_str!("../tests/fixtures/koftespies-scan.json")).unwrap();
+        assert!(old.searches.iter().all(|s| s.notes.is_empty()));
+    }
+
     #[test]
     fn notes_cannot_bring_html_scripts_or_images() {
         let html = markdown(
@@ -1417,6 +1519,9 @@ mod tests {
                 filter: false,
                 defence: false,
             }],
+            groups: Vec::new(),
+            filters: Vec::new(),
+            notes: Vec::new(),
         };
 
         assert_eq!(

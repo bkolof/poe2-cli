@@ -18,7 +18,7 @@ use poe2::pob::model::{
     SkillGroup, SlotNeed, SpiritShortfall, ThresholdMove, UnsetConfig,
 };
 use poe2::trade::price::{self, Offer, PriceCheck};
-use poe2::trade::query::Search;
+use poe2::trade::query::{Group, Search};
 
 pub fn header(info: &BuildInfo, character: Option<&Character>) {
     for line in header_lines(info, character) {
@@ -1262,7 +1262,18 @@ fn ninja_line(ninja: &NinjaPrice, rates: &Rates) -> String {
 
 /// The stat groups and filters the user added to a search.
 fn search_additions(search: &Search) {
-    for group in &search.groups {
+    for line in addition_lines(&search.groups, &search.filters) {
+        println!("  {line}");
+    }
+}
+
+/// What the user and poe2 added to a search on top of PoB's weights, one
+/// line each ("requires +#% increased Movement Speed >= 30"), on the
+/// terminal and the page.
+pub fn addition_lines(groups: &[Group], filters: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+
+    for group in groups {
         let stats = |weighted: bool| -> String {
             group
                 .stats
@@ -1286,22 +1297,24 @@ fn search_additions(search: &Search) {
                 .join(", ")
         };
 
-        match group.kind {
-            "and" => println!("  requires {}", stats(false)),
-            "not" => println!("  excludes {}", stats(false)),
-            "count" => println!(
-                "  at least {} of: {}",
+        match group.kind.as_str() {
+            "and" => lines.push(format!("requires {}", stats(false))),
+            "not" => lines.push(format!("excludes {}", stats(false))),
+            "count" => lines.push(format!(
+                "at least {} of: {}",
                 group.range.min.unwrap_or(1.0),
                 stats(false)
-            ),
-            "weight" => println!("  weighted sum {}: {}", group.range, stats(true)),
+            )),
+            "weight" => lines.push(format!("weighted sum {}: {}", group.range, stats(true))),
             _ => {}
         }
     }
 
-    if !search.filters.is_empty() {
-        println!("  filters: {}", search.filters.join(", "));
+    if !filters.is_empty() {
+        lines.push(format!("filters: {}", filters.join(", ")));
     }
+
+    lines
 }
 
 /// Each slot's best value listings, the slots with the biggest upgrade first.
@@ -1690,10 +1703,17 @@ fn offer_price(offer: &Offer, rates: &Rates) -> String {
     }
 }
 
-fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
-    let price = listing.divines.map_or("?".into(), |d| rates.format(d));
+/// What a listing's row notes, on the terminal and the page: thresholds,
+/// how defence was ranked, and active-Charm mods left out.
+pub fn listing_notes(listing: &PricedListing) -> Vec<String> {
     let mut notes = impact_notes(&listing.listing.impact);
     notes.extend(listing.listing.charm.as_ref().map(charm_listing_note));
+    notes
+}
+
+fn listing_line(listing: &PricedListing, rates: &Rates) -> String {
+    let price = listing.divines.map_or("?".into(), |d| rates.format(d));
+    let notes = listing_notes(listing);
     let notes = if notes.is_empty() {
         String::new()
     } else {

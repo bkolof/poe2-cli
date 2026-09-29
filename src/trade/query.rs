@@ -5,13 +5,13 @@ use std::fmt;
 use std::str::FromStr;
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::pob::model::{TradeStat, TradeWeight};
 
 /// A minimum, a maximum or both: `25`, `25..`, `..30` or `25..30`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Range {
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -406,22 +406,22 @@ pub struct Additions {
     pub raw: Option<Value>,
 }
 
-/// A stat group added to the query, for display.
-#[derive(Debug, Serialize)]
+/// A stat group added to the query, for display, also from a saved scan.
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Group {
     #[serde(rename = "type")]
-    pub kind: &'static str,
+    pub kind: String,
     #[serde(flatten)]
     pub range: Range,
     pub stats: Vec<GroupStat>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct GroupStat {
     pub id: String,
     /// Other trade stats with the same text, which any of may stand in for it:
     /// e.g. two "+# to Spirit" stats that different mods roll.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<String>,
     pub text: String,
     #[serde(flatten)]
@@ -430,7 +430,7 @@ pub struct GroupStat {
     pub weight: Option<f64>,
     /// Found by the opposite word of the text given, so the range and weight
     /// are the given ones negated.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub negated: bool,
 }
 
@@ -579,7 +579,7 @@ impl Additions {
 
         if !self.require.is_empty() {
             groups.push(Group {
-                kind: "and",
+                kind: "and".into(),
                 range: Range::default(),
                 stats: self
                     .require
@@ -591,7 +591,7 @@ impl Additions {
 
         if !self.exclude.is_empty() {
             groups.push(Group {
-                kind: "not",
+                kind: "not".into(),
                 range: Range::default(),
                 stats: self
                     .exclude
@@ -603,7 +603,7 @@ impl Additions {
 
         for count in &self.count {
             groups.push(Group {
-                kind: "count",
+                kind: "count".into(),
                 range: Range {
                     min: Some(count.min.into()),
                     max: None,
@@ -618,7 +618,7 @@ impl Additions {
 
         for sum in &self.sum {
             groups.push(Group {
-                kind: "weight",
+                kind: "weight".into(),
                 range: Range {
                     min: sum.min,
                     max: None,
@@ -645,7 +645,7 @@ impl Additions {
                 // The site sorts by one stat; a sum of the alternatives is the
                 // value of whichever an item has.
                 groups.push(Group {
-                    kind: "weight",
+                    kind: "weight".into(),
                     range: Range::default(),
                     stats: vec![GroupStat {
                         weight: Some(if sorted.negated { -1.0 } else { 1.0 }),
@@ -654,7 +654,7 @@ impl Additions {
                 });
             } else if !present {
                 groups.push(Group {
-                    kind: "if",
+                    kind: "if".into(),
                     range: Range::default(),
                     stats: vec![sorted],
                 });
@@ -737,7 +737,7 @@ fn group_json(group: &Group) -> Vec<Value> {
 
     if group.kind != "and" {
         let stats = group.stats.iter().flat_map(filters).collect();
-        return vec![group_of(group.kind, group.range.to_json(), stats)];
+        return vec![group_of(&group.kind, group.range.to_json(), stats)];
     }
 
     let (single, several): (Vec<&GroupStat>, Vec<&GroupStat>) =
