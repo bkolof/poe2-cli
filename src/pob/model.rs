@@ -757,6 +757,10 @@ pub struct ModSource {
     pub base_count: Option<u32>,
     /// The trade site stat to search for it.
     pub trade_stat: Option<String>,
+    /// The least the stat's line rolls, as the trade site values it: the
+    /// low end of the range, e.g. 47 for "+(47-50) to Spirit".
+    #[serde(default)]
+    pub trade_min: Option<f64>,
     pub can_take: bool,
     /// Why the equipped item cannot take it.
     #[serde(default)]

@@ -3096,7 +3096,37 @@ local function basesFor(item, mod)
 	return names, count
 end
 
--- The trade site stat for a mod, on the line that matched the text.
+-- The least a mod line rolls, as the trade site values the line: the low
+-- end of its range, the average of them for several ("Adds (3-5) to (8-12)"),
+-- or its one fixed number.
+local function lowestRoll(line)
+	local lows = {}
+	local rest = line:gsub("%((%d+%.?%d*)%-(%d+%.?%d*)%)", function(low, high)
+		table.insert(lows, math.min(tonumber(low), tonumber(high)))
+		return "#"
+	end)
+
+	if #lows == 0 then
+		for number in rest:gmatch("%d+%.?%d*") do
+			table.insert(lows, tonumber(number))
+		end
+
+		if #lows ~= 1 then
+			return nil
+		end
+	end
+
+	local sum = 0
+
+	for _, low in ipairs(lows) do
+		sum = sum + low
+	end
+
+	return sum / #lows
+end
+
+-- The trade site stat for a mod, on the line that matched the text, and the
+-- least that line rolls.
 local function modTradeStat(mod, kind, query)
 	local fallback
 
@@ -3106,7 +3136,7 @@ local function modTradeStat(mod, kind, query)
 		if tradeStatText(id) then
 			for _, line in ipairs(lines) do
 				if contains(line, query) then
-					return id
+					return id, lowestRoll(line)
 				end
 			end
 
@@ -3250,11 +3280,12 @@ function poe2.craft(slotName, query)
 		for index, tier in ipairs(tiers) do
 			local mod = tier.mod
 			local bases, baseCount = basesFor(item, mod)
+			local tradeStat, tradeMin = modTradeStat(mod, "explicit", query)
 			add({
 				kind = "tier", id = tier.id, affix = mod.type, name = mod.affix, group = mod.group,
 				level = mod.level, tier = index, tiers = #tiers, lines = lines(mod), rule = weightRule(mod),
 				bases = bases, baseCount = baseCount,
-				tradeStat = modTradeStat(mod, "explicit", query),
+				tradeStat = tradeStat, tradeMin = tradeMin,
 				whyNot = affixProblems(mod, mod.type, true),
 				value = index == valued and value(mod) or nil,
 			})
@@ -3268,10 +3299,11 @@ function poe2.craft(slotName, query)
 		if mod and matches(mod) then
 			-- PoB's crafting list calls an essence's own mod without a type a suffix.
 			local affix = mod.type or "Suffix"
+			local tradeStat, tradeMin = modTradeStat(mod, "explicit", query)
 			add({
 				kind = "essence", source = essence.name, id = modId, affix = affix, name = mod.affix ~= "" and mod.affix or nil,
 				group = mod.group, level = essence.tierLevel, lines = lines(mod),
-				tradeStat = modTradeStat(mod, "explicit", query),
+				tradeStat = tradeStat, tradeMin = tradeMin,
 				whyNot = affixProblems(mod, affix, false),
 				value = value(mod),
 			})
@@ -3284,11 +3316,12 @@ function poe2.craft(slotName, query)
 
 			-- Mods for other kinds of item roll on none of these bases.
 			if #bases > 0 then
+				local tradeStat, tradeMin = modTradeStat(mod, "desecrated", query)
 				add({
 					kind = "desecrated", source = desecratedLord(mod), id = modId, affix = mod.type, name = mod.affix,
 					group = mod.group, level = mod.level, lines = lines(mod), rule = weightRule(mod),
 					bases = bases, baseCount = baseCount,
-					tradeStat = modTradeStat(mod, "desecrated", query),
+					tradeStat = tradeStat, tradeMin = tradeMin,
 					whyNot = affixProblems(mod, mod.type, true),
 					value = value(mod, true),
 				})

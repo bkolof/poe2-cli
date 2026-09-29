@@ -755,7 +755,9 @@ Arcane Surge suffix for power charges, say), PoB does not count that, so say
 the mod is "modelled as X only" rather than presenting a loss.
 
 The market side (skip it with `--no-market`) runs two trade searches, which
-need no login: the cheapest finished item with the mod, and the cheapest base
+need no login: the cheapest finished item with the mod at its best tier
+(at least that tier's low end, which the header shows: "+(47-50) to Spirit
+(at least 47)"; `tradeMin` of each source in `--json`), and the cheapest base
 to craft on (a free affix of the mod's kind, enough item level, and a base
 that can roll it). Add the other mods the item must have with `--require`
 (repeatable, as in `trade search`), e.g. the flat damage prefixes a guide

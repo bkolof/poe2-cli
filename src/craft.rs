@@ -133,21 +133,14 @@ pub fn market(
 
     // The finished item: the mod and the other stats wanted.
     let mut wanted_stats = require.to_vec();
-    wanted_stats.push(Require {
-        stat: stat.clone(),
-        range: Range::default(),
-    });
+    wanted_stats.push(finished_require(&stat, sources[0]));
     let finished = search(Additions {
         require: wanted_stats,
         filter: vec!["rarity=nonunique".parse()?],
         raw: Some(raw.clone()),
         ..Default::default()
     })?;
-    let mut wanted = vec![format!(
-        "{} with {}",
-        category,
-        sources[0].lines.join(" / ")
-    )];
+    let mut wanted = vec![finished_wanted(&category, sources[0])];
     wanted.extend(require.iter().map(|r| r.stat.clone()));
     result.finished = Some(find(
         pob,
@@ -215,6 +208,27 @@ pub fn market(
     )?);
     result.stat = Some(stat);
     Ok(result)
+}
+
+/// The finished item's mod, at least the low end of the chosen source's
+/// range: without a minimum, any tier of it matches, and the cheapest
+/// listings are the lowest tiers.
+fn finished_require(stat: &str, source: &ModSource) -> Require {
+    Require {
+        stat: stat.into(),
+        range: Range {
+            min: source.trade_min,
+            max: None,
+        },
+    }
+}
+
+/// "accessory.amulet with +(47-50) to Spirit (at least 47)".
+fn finished_wanted(category: &str, source: &ModSource) -> String {
+    let least = source
+        .trade_min
+        .map_or(String::new(), |min| format!(" (at least {min})"));
+    format!("{category} with {}{least}", source.lines.join(" / "))
 }
 
 /// Run a search and fetch its cheapest listings, keeping those on one of
@@ -614,6 +628,35 @@ mod tests {
         ]));
         assert!(target(&several).unwrap_err().contains("several mods match"));
         assert!(target(&craft(serde_json::json!([]))).is_err());
+    }
+
+    #[test]
+    fn requires_the_finished_mod_at_its_tier() {
+        let mut spirit = source("tier", "explicit.stat_1", "+(47-50) to Spirit");
+        spirit["tradeMin"] = serde_json::json!(47.0);
+        let spirit = craft(serde_json::json!([spirit]));
+        let (stat, sources) = target(&spirit).unwrap();
+        let require = finished_require(&stat, sources[0]);
+        assert_eq!(require.stat, "explicit.stat_1");
+        assert_eq!(require.range.min, Some(47.0));
+        assert_eq!(require.range.max, None);
+        assert_eq!(
+            finished_wanted("accessory.amulet", sources[0]),
+            "accessory.amulet with +(47-50) to Spirit (at least 47)"
+        );
+
+        // A line whose least roll PoB's data does not give stays open.
+        let open = craft(serde_json::json!([source(
+            "tier",
+            "explicit.stat_1",
+            "+# to Life"
+        )]));
+        let (stat, sources) = target(&open).unwrap();
+        assert_eq!(finished_require(&stat, sources[0]).range.min, None);
+        assert_eq!(
+            finished_wanted("armour.gloves", sources[0]),
+            "armour.gloves with +# to Life"
+        );
     }
 
     #[test]

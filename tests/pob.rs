@@ -2356,3 +2356,33 @@ fn shows_movement_speed_in_whatif_as_stats_does() {
             .any(|c| c.stat == "EffectiveMovementSpeedMod")
     );
 }
+
+#[test]
+fn gives_the_least_roll_of_each_crafted_tier() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+
+    // The finished item search asks for the chosen tier's low end.
+    let spirit = pob.craft("Amulet", "to Spirit").unwrap();
+    let best = &spirit.sources[0];
+    assert_eq!(best.lines, ["+(47-50) to Spirit"]);
+    assert_eq!(best.trade_min, Some(47.0));
+    assert!(
+        spirit
+            .sources
+            .iter()
+            .filter(|s| s.kind == "tier")
+            .all(|s| s.trade_min.is_some())
+    );
+
+    // Added damage is valued as the average of its two ends.
+    let cold = pob.craft("Gloves", "Cold damage to Attacks").unwrap();
+    let tier = cold
+        .sources
+        .iter()
+        .find(|s| s.lines == ["Adds (21-24) to (32-37) Cold damage to Attacks"])
+        .unwrap();
+    assert_eq!(tier.trade_min, Some(26.5));
+}
