@@ -1933,3 +1933,61 @@ fn finds_what_the_build_needs_from_a_slot() {
         "the skills reserve 120 Spirit, the build has 100 without it"
     );
 }
+
+#[test]
+fn judges_listing_requirements_as_whatif_does() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
+    // A Chieftain Cuirass needs 80 Strength, above the build's 69; 25%
+    // reduced Attribute Requirements takes it to 60.
+    let listing = |suffix: &str| {
+        format!(
+            r#"{{"result": [{{
+            "id": "cuirass",
+            "listing": {{"price": {{"amount": 1, "currency": "exalted"}}, "account": {{"name": "Seller#1234"}}}},
+            "item": {{
+                "rarity": "Rare", "name": "Grim Shell", "typeLine": "Chieftain Cuirass", "baseType": "Chieftain Cuirass",
+                "ilvl": 80,
+                "explicitMods": [
+                    {{"description": "+80 to maximum Life", "hash": "stat.explicit.stat_3299347043"}}{suffix}
+                ]
+            }}
+        }}]}}"#
+        )
+    };
+    let reduced = r#", {"description": "25% reduced Attribute Requirements", "hash": "stat.explicit.stat_3639275092"}"#;
+    let evaluate = |body: String| {
+        pob.evaluate_listings("Body Armour", &[body])
+            .unwrap()
+            .remove(0)
+    };
+    let whatif_problems = |item: &str| {
+        pob.what_if(&WhatIfRequest {
+            item: Some(item.into()),
+            slot: Some("Body Armour".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .results
+        .remove(0)
+        .problems
+    };
+
+    let plain = evaluate(listing(""));
+    assert!(!plain.meets_requirements);
+    assert!(
+        whatif_problems(&plain.item_text)
+            .iter()
+            .any(|p| p.contains("80 Strength")),
+    );
+
+    let worn = evaluate(listing(reduced));
+    assert!(worn.meets_requirements, "{:?}", worn.impact.problems);
+    assert!(
+        !whatif_problems(&worn.item_text)
+            .iter()
+            .any(|p| p.contains("Strength")),
+    );
+}

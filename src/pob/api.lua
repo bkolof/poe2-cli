@@ -3895,7 +3895,6 @@ function poe2.evaluateListings(slotName, bodies)
 				result.charm = { lines = charmLines, impact = counted }
 			end
 
-			local requirements = item.requirements or {}
 			result.id = listing.id
 			result.name = item.name
 			result.amount = listing.amount
@@ -3904,9 +3903,19 @@ function poe2.evaluateListings(slotName, bodies)
 			result.whisper = listing.whisper
 			result.itemText = listing.item_string
 			-- PoB calculates items the character cannot wear without complaint.
-			result.meetsRequirements = (output.Str or 0) >= (requirements.str or 0)
-				and (output.Dex or 0) >= (requirements.dex or 0)
-				and (output.Int or 0) >= (requirements.int or 0)
+			-- Its requirement on the slot comes after the item's own "reduced
+			-- Attribute Requirements" and the build's global ones, and its
+			-- ReqStr and so on are 0 when the build ignores requirements.
+			result.meetsRequirements = true
+
+			for _, attr in ipairs({ "Str", "Dex", "Int" }) do
+				local have = output[attr] or 0
+
+				if (output[attr .. "RequirementsOn" .. name] or 0) > have and (output["Req" .. attr] or 0) > have then
+					result.meetsRequirements = false
+				end
+			end
+
 			table.insert(results, result)
 		end
 	end
