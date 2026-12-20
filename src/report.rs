@@ -427,11 +427,18 @@ fn passives(passives: &Passives) {
         points.push(format!("ascendancy {} of {}", p.used, p.max));
     }
 
-    if let [one, two] = passives.weapon_set_points.as_slice() {
-        points.push(format!(
-            "weapon sets {} of {} and {} of {}",
-            one.used, one.max, two.used, two.max
-        ));
+    // A pair for each weapon set the build has: two, or three for a build
+    // that gains a third.
+    let sets: Vec<String> = passives
+        .weapon_set_points
+        .iter()
+        .map(|p| format!("{} of {}", p.used, p.max))
+        .collect();
+
+    if let Some((last, rest)) = sets.split_last()
+        && !rest.is_empty()
+    {
+        points.push(format!("weapon sets {} and {last}", rest.join(", ")));
     }
 
     println!("\nPassives: {}", points.join(", "));
@@ -448,17 +455,14 @@ fn passives(passives: &Passives) {
         ("Notables", names(&passives.notables, None)),
     ];
 
-    for set in [1, 2] {
+    for (set, label) in [
+        (1, "Weapon set 1"),
+        (2, "Weapon set 2"),
+        (3, "Weapon set 3"),
+    ] {
         let mut set_passives = names(&passives.keystones, Some(set));
         set_passives.extend(names(&passives.notables, Some(set)));
-        lists.push((
-            if set == 1 {
-                "Weapon set 1"
-            } else {
-                "Weapon set 2"
-            },
-            set_passives,
-        ));
+        lists.push((label, set_passives));
     }
 
     for (label, list) in lists {

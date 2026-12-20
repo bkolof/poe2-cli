@@ -40,13 +40,25 @@ Codex.
 
 Every build command takes a BUILD, which can be:
 
-- a poe.ninja profile URL, `https://poe.ninja/poe2/profile/<account>/<league>/character/<name>`
-- `account/character`, such as `Name#1234/Koftespies` (quote it in the shell)
-- a link to a build site PoB imports from: pobb.in, poe.ninja/poe2/pob, Maxroll, poe2db, pastebin
-- a file with a build code or PoB XML, `-` for stdin, or a raw build code
+- a file with a build code or PoB XML (such as a build Path of Building
+  saved), `-` for stdin, or a raw build code
+- a link to a build site PoB imports from: pobb.in, Maxroll, poe2db, pastebin
 
-`poe2 chars 'Name#1234'` lists an account's public characters. If the user
-names a character but not the account, ask for it.
+poe.ninja lets other programs read its economy data only: its API reference
+(https://poe.ninja/docs/api) names the builds, profiles and Path of Building
+endpoints as internal. So `poe2` no longer reads a character from a
+poe.ninja profile URL or from `account/character` (`Name#1234/Char`), nor a
+build from a `poe.ninja/poe2/pob/...` link, and `poe2 chars` no longer lists
+an account's characters: each only prints that explanation. When the user
+names their character or build that way, tell them, and ask for the build
+itself: they import the character in Path of Building (Import/Export
+Build), then give you the build file PoB saved, the build code it generates,
+or the link from sharing it to another build site (pobb.in). Do not fetch
+the character or build from poe.ninja another way.
+
+A build names no league. Trade and price commands use the current challenge
+league; pass `--league` when the character plays in another (`Standard`,
+`Hardcore`, or the challenge league's `HC` one), and ask when unsure.
 
 ## Commands
 
@@ -61,7 +73,7 @@ names a character but not the account, ask for it.
 | Several changes together (items, runes, gems, mods, passives) | `poe2 whatif BUILD --item "Weapon 1=staff.txt" --rune "Weapon 1=Soul Core of Topotante" --gem "Spark: +Brutality I"` |
 | What if my item had this mod, or lost that one? | `poe2 whatif BUILD --add-mod "Gloves=TEXT" --remove-mod "Gloves=TEXT"` |
 | How does my build differ from a guide or another build? | `poe2 diff BUILD OTHER [--variant NAME] [--value]` |
-| What changed on my character? | `poe2 diff 'Name#1234/Char' [--value]` |
+| What changed on my character? | `poe2 diff OLD NEW [--value]`, with an earlier export of the build and the current one |
 | Which passives next? | `poe2 tree BUILD [--by balanced\|dps\|ehp] [--distance 4] [--limit 15]` |
 | What should I craft or buy for a slot? | `poe2 upgrades BUILD --slot Boots [--by ...]` |
 | Buy it or craft it | `poe2 craft BUILD --slot Gloves --mod "Arcane Surge" [--require STAT] [--budget 5] [--no-market]` |
@@ -88,8 +100,10 @@ Build commands take a few seconds each; the very first run downloads PoB
 
 Slots are named `Weapon 1`, `Weapon 2`, `Helmet`, `Body Armour`, `Gloves`,
 `Boots`, `Amulet`, `Ring 1`, `Ring 2`, `Belt`, `Charm 1` to `3`, `Flask 1`
-and `2`; the weapon swap set's are `Weapon 1 Swap` and `Weapon 2 Swap`, and a
-Martial Artist's tattoo slots `Gloves Rune #1` and so on. Jewel sockets are
+and `2`; the weapon swap set's are `Weapon 1 Swap` and `Weapon 2 Swap`, a
+third weapon set's (only on a build that gains one) `Weapon 1 Set 3` and
+`Weapon 2 Set 3`, and a Martial Artist's tattoo slots `Gloves Rune #1` and
+so on. Jewel sockets are
 `Jewel <node id>`; for trade searches and `uniques-for`, `jewel` picks an
 empty allocated socket, or the error lists the filled ones.
 
@@ -103,8 +117,8 @@ runes, craft, trade search and scan, report, export, ...).
   the build reads a number option in PoB's config that is unset, or the
   build has a resource PoB counts as none until it is set: Rage (with the
   build's maximum), and charges a mod in the build scales with. PoB counts
-  them as 0. poe.ninja's choice of main skill can differ from the one the
-  user plays: check the header.
+  them as 0. The main skill a build was saved with can differ from the one
+  the user plays: check the header.
 - When the skills reserve more Spirit than the build has, every header (and
   `report`'s page) says so first, skill by skill (`build.spiritShortfall` in
   `--json`). PoB still calculates every reserving skill as running, so its
@@ -134,8 +148,7 @@ runes, craft, trade search and scan, report, export, ...).
   its var (`conditionEnemyShocked`). Checks take `true` or `false`, lists a
   choice's label ("Is the enemy a Boss=Standard Boss"), counts a whole
   number. An unknown name lists similar options. `sheet` shows the config the
-  build already sets; the rest is PoB's defaults (poe.ninja's for poe.ninja
-  builds).
+  build already sets; the rest is PoB's defaults.
 - PoB counts a mod that needs a condition (an Ignited or Chilled enemy,
   "Have you Crit Recently") at full value whenever the config sets it, and
   imported configs often set several. `tree`, `upgrades`, trade listings and
@@ -191,8 +204,10 @@ runes, craft, trade search and scan, report, export, ...).
   prints just that text; edit it (a mod line, a `Rune:` line) and pass it to
   `whatif --slot SLOT --item FILE`.
 - `skills` calculates each skill as if it were the main skill, including the
-  weapons' default attacks, marked `(default attack)`. DPS in `stats`,
-  `whatif`, `tree` and `upgrades` is the main skill's only; say so.
+  weapons' default attacks, marked `(default attack)`. The pinned PoB leaves
+  the default attacks out for now (a gap in its 1.0 data that PoB is fixing),
+  so a build may list none. DPS in `stats`, `whatif`, `tree` and `upgrades`
+  is the main skill's only; say so.
 - "Per use" skills (cooldowns, combos) are rated by PoB by damage per use,
   not per second; do not compare them with DPS figures. For them, attack,
   cast and cooldown speed look worthless: 20% attack speed raises "Attack
@@ -250,20 +265,25 @@ runes, craft, trade search and scan, report, export, ...).
 
 ### How fresh the data is
 
-- For a poe.ninja character, every header says how old poe.ninja's snapshot
-  is ("updated 2h 14m ago, checked 5m ago"; `snapshot` in `--json`). If the
-  user changed gear since, say the numbers may be behind, or ask for a PoB
-  code.
-- poe.ninja's characters come without weapon set passives: `sheet` shows
-  their points as `weapon sets 0 of N` even when the user has spent them, and
-  the numbers leave them out. Ask, or use a PoB code of the real build, which
-  has them.
+- A build is as old as its export. If the user changed gear, gems or
+  passives since they saved or shared it, say the numbers may be behind, and
+  ask for a fresh export.
+- A build keeps the passive tree of the game version it was saved with: one
+  from before 1.0 is still calculated on its old tree (`sheet` and the
+  numbers follow that tree), while the user's character has been moved to
+  the 1.0 tree. Ask for a current export rather than judging passives from an
+  old one.
+- A build exported by a site can come without weapon set passives: `sheet`
+  then shows their points as `weapon sets 0 of N` even when the user has
+  spent them, and the numbers leave them out. Ask, or use a build saved by
+  Path of Building, which has them.
 - Game data (mods, runes, uniques, the tree) is that of the PoB version the
   poe2 release pins, which can lag behind or run ahead of the game. Runes and
   soul cores are always calculated from PoB's rune data by their names, not
-  from the values in the item text; the two can differ (the game's text for
-  Soul Core of Topotante says 15% penetration while PoB's data applies 25%).
-  When they differ, tell the user which value poe2 used, PoB's.
+  from the values in the item text; the two can differ (an item text from
+  before a patch can say 15% penetration for Soul Core of Topotante while
+  PoB's data applies 25%). When they differ, tell the user which value poe2
+  used, PoB's.
 
 ## Items and what-ifs
 
@@ -271,7 +291,7 @@ Items are compared with the text the game copies with Ctrl+C (in game or on
 the trade site). Pass it through a heredoc so nothing needs escaping:
 
 ```sh
-poe2 whatif 'Name#1234/Char' --item - <<'EOF'
+poe2 whatif BUILD --item - <<'EOF'
 Item Class: Boots
 Rarity: Rare
 ...
@@ -279,9 +299,10 @@ EOF
 ```
 
 Without `--slot`, the item is compared in every slot it fits (both rings, for
-example), including the weapon swap set when it has a weapon. Name a swap
-slot to compare there anyway; it is compared with that set active. Charms are
-compared only in the charm slots the build has.
+example), including another weapon set (the swap set, or a third one the
+build gains) when it has a weapon. Name such a set's slot to compare there
+anyway; it is compared with that set active. Charms are compared only in the
+charm slots the build has.
 
 Several changes are compared together with the unchanged build, in one
 result:
@@ -392,20 +413,19 @@ lacks, `-` the reverse.
     (`+#% to Fire Resistance`) and are not valued. Items imported from the
     game or PoB are real and are valued. What PoB does not know (a gem or
     mod id) is listed at the end.
-- "What changed", "what did I do since": pass one BUILD, a poe.ninja
-  character. Every command that loads a character saves its build (the last
-  five different ones); diff compares the current build with the last
-  different one. The first time there is none yet, and the error says so.
-  `--skill` and `--config` apply to both: the header shows the current build
-  with them, and `--value` measures in the saved build with them.
+- "What changed", "what did I do since": pass two exports of the build, the
+  earlier one as BUILD and the current one as OTHER. One BUILD alone used to
+  be compared with the character's last snapshot from poe.ninja, which no
+  longer serves characters, and now only says so. When the user has no
+  earlier export, keep the current one in a file for the next time.
 - `--value` adds PoB's value for each piece OTHER has, added on its own to
-  BUILD (for one BUILD, to the saved build): each missing keystone, notable
-  and ascendancy passive with its path, all missing passives at once, each
-  item in its slot, and each support added to a group that pairs up. Weapon
-  set passives, new skills, gem levels and the other weapon set are not
-  valued, nor supports of a skill that is not the main one (see `--skill`).
-  Present the valued pieces as a plan, passives worth their points first,
-  and say what could not be valued.
+  BUILD: each missing keystone, notable and ascendancy passive with its
+  path, all missing passives at once, each item in its slot, and each
+  support added to a group that pairs up. Weapon set passives, new skills,
+  gem levels and the other weapon sets are not valued, nor supports of a
+  skill that is not the main one (see `--skill`). Present the valued pieces
+  as a plan, passives worth their points first, and say what could not be
+  valued.
 
 ## Maps and tablets
 
@@ -463,7 +483,8 @@ uses are a pseudo stat, `--require "uses remaining=5"`.
 ## Buying
 
 Budgets are in divines unless marked: `5`, `5div`, `300ex`, `20c`. Prices come
-from poe.ninja, for the character's league.
+from poe.ninja, for the current challenge league unless `--league` names
+another.
 
 - `uniques-for` needs no login: it calculates every unique that fits the slot
   and joins poe.ninja prices; try it before a trade search where uniques are
@@ -554,10 +575,10 @@ often for much less than trade site listings ask. `poe2 prices --type TYPE`
 lists poe.ninja's exchange prices (`currency` by default; also `runes`,
 `soul-cores`, `lineage-gems`, `uncut-gems`, `omens`, `catalysts`,
 `essences`, `fragments`, `idols`, `abyssal-bones`, `expedition`,
-`liquid-emotions`, `verisium`), and `poe2 prices NAME` finds an item in all of
-them. A slotless `trade search` shows the exchange price next to the
-listings and says when the exchange is cheaper; tell the user to buy there
-then.
+`liquid-emotions`, `verisium`, `forgemarks-and-bloodmarks`), and
+`poe2 prices NAME` finds an item in all of them. A slotless `trade search`
+shows the exchange price next to the listings and says when the exchange is
+cheaper; tell the user to buy there then.
 
 ### Advanced searches
 

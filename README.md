@@ -32,7 +32,7 @@ binary downloaded in a browser is blocked the first time: on macOS run
 then "Run anyway".
 
 The first calculation downloads the pinned Path of Building version (about
-430 MB, 78 MB unpacked) into `poe2/pob/<version>` under the local data
+430 MB, 87 MB unpacked) into `poe2/pob/<version>` under the local data
 directory: `~/.local/share` on Linux, `~/Library/Application Support` on
 macOS, `%LOCALAPPDATA%` on Windows.
 
@@ -45,8 +45,8 @@ The `poe2` skill teaches Claude Code to use the CLI. Install it as a plugin:
 /plugin install poe2@poe2-cli
 ```
 
-Then ask Claude about your character, for example "what should I upgrade on
-`Name#1234/MyCharacter` for 2 divines?".
+Then ask Claude about your build, for example "what should I upgrade on the
+build in `MyCharacter.xml` for 2 divines?".
 
 ### Codex
 
@@ -96,9 +96,18 @@ it.
 
 ## Usage
 
-A BUILD is a poe.ninja profile URL, `account/character` (`'Name#1234/Char'`),
-a link to a build site PoB imports from (pobb.in, Maxroll, ...), a file with a
-build code or PoB XML, `-` for stdin, or a build code.
+A BUILD is a link to a build site PoB imports from (pobb.in, Maxroll, ...), a
+file with a build code or PoB XML, `-` for stdin, or a build code.
+
+For your own character, import it in Path of Building (Import/Export Build),
+then pass the build file PoB saved, the code it generates, or the link from
+sharing it to a build site such as pobb.in. poe.ninja used to serve
+characters by account name, but lets other programs read its economy data
+only ([its API reference](https://poe.ninja/docs/api) names the builds,
+profiles and Path of Building endpoints as internal), so a poe.ninja link (a
+profile or a build paste) or `account/character` now only says so. Prices
+still come from poe.ninja, and trade and price commands use the current
+challenge league unless given `--league`.
 
 ```sh
 poe2 stats BUILD                          # PoB's sidebar
@@ -111,7 +120,6 @@ poe2 whatif BUILD --item "Ring 1=ring.txt" --item "Amulet=amulet.txt"    # sever
 poe2 whatif BUILD --rune "Weapon 1=Soul Core of Topotante" --gem "Falling Thunder: +Brutality I"
 poe2 whatif BUILD --add-mod "Gloves=+80 to maximum Life" --remove-mod "Gloves=chance to Blind"
 poe2 diff BUILD OTHER --value            # passives, gems and gear that differ, valued by PoB
-poe2 diff 'Name#1234/Char'                # what changed since the character's last snapshot
 poe2 diff BUILD guide.html --variant "Early Maps"   # a Mobalytics guide saved from a browser
 poe2 tree BUILD --by balanced|dps|ehp     # best passives within reach, per point
 poe2 upgrades BUILD --slot Boots          # best mods to add to a slot's item
@@ -138,7 +146,6 @@ poe2 prices "oisin"                       # an item's exchange price, in every t
 poe2 report BUILD --budget 5 --notes notes.md -o page.html   # a shareable page, scan included
 poe2 report BUILD --scan scan.json -o page.html   # the same from a saved `trade scan --json`
 poe2 export BUILD                         # build code for PoB's "Import from code"
-poe2 chars 'Name#1234'                    # an account's public characters
 poe2 mods "movement speed" --base "Silk Slippers"
 poe2 gems "falling thunder"
 poe2 uniques "atziri"
@@ -196,9 +203,9 @@ runs.
 
 ## How it works
 
-1. `source.rs` turns the BUILD argument into PoB build XML, fetching from
-   poe.ninja (`ninja.rs`) or a build site where needed. Build site links are
-   resolved with PoB's own list of sites.
+1. `source.rs` turns the BUILD argument into PoB build XML, fetching from a
+   build site where needed. Build site links are resolved with PoB's own list
+   of sites.
 2. `pob/mod.rs` boots PoB through its `HeadlessWrapper.lua` (`pob/boot.lua`)
    and loads `pob/api.lua`, which holds one Lua function per feature.
 3. Those functions use PoB's own machinery: the calculator behind its item and
@@ -206,12 +213,12 @@ runs.
    tables for searches. `report.rs` formats the results for people.
 
 The PoB version is pinned in `pob/install.rs` as a commit (`COMMIT`) and a
-name for it (`VERSION`): PoB's weekly beta of 2026-09-25, which has the game
-data of patch 0.5.5 that no release has yet. To move to another, change both
-and run the tests: `tests/pob.rs` checks that headless PoB reproduces the
-stats poe.ninja stored in a real build, apart from those it lists as
-calculated differently since. It skips itself when the pinned PoB is not
-installed yet.
+name for it (`VERSION`): PoB's `dev` branch as of 2026-12-12, which has the
+game data of patch 1.0.0 that no release or weekly beta has yet. To move to
+another, change both and run the tests: `tests/pob.rs` checks that headless
+PoB reproduces the stats poe.ninja stored in a real build, apart from those
+it lists as calculated differently since. It skips itself when the pinned PoB
+is not installed yet.
 
 ## Development
 

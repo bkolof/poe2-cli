@@ -129,6 +129,11 @@ pub const EXCHANGE_TYPES: &[ExchangeType] = &[
     exchange("Delirium", "liquid-emotions", "Liquid Emotions"),
     exchange("Breach", "breach-catalyst", "Catalysts"),
     exchange("Verisium", "verisium", "Verisium"),
+    exchange(
+        "Forgemarks",
+        "forgemarks-and-bloodmarks",
+        "Forgemarks & Bloodmarks",
+    ),
 ];
 
 const fn exchange(id: &'static str, slug: &'static str, title: &'static str) -> ExchangeType {
@@ -136,9 +141,13 @@ const fn exchange(id: &'static str, slug: &'static str, title: &'static str) -> 
 }
 
 impl ExchangeType {
-    /// The name to type: the title in lower case, with dashes.
+    /// The name to type: the title in lower case, with dashes and a spelled
+    /// out `&`.
     pub fn name(&self) -> String {
-        self.title.to_lowercase().replace(' ', "-")
+        self.title
+            .to_lowercase()
+            .replace('&', "and")
+            .replace(' ', "-")
     }
 
     /// By poe.ninja's title, page name or API type, in any case, with or
@@ -463,11 +472,15 @@ mod tests {
         assert_eq!(id("lineage-gems"), "LineageSupportGems");
         assert_eq!(id("lineage-support-gems"), "LineageSupportGems");
         assert_eq!(id("abyssal bones"), "Abyss");
+        assert_eq!(id("forgemarks"), "Forgemarks");
+        assert_eq!(id("forgemarks-and-bloodmarks"), "Forgemarks");
+        assert_eq!(id("Forgemarks & Bloodmarks"), "Forgemarks");
         assert!(ExchangeType::find("").is_err());
 
         let error = ExchangeType::find("maps").unwrap_err();
         assert!(error.contains("soul-cores"), "{error}");
         assert!(error.contains("liquid-emotions"), "{error}");
+        assert!(error.contains("forgemarks-and-bloodmarks"), "{error}");
     }
 
     #[test]

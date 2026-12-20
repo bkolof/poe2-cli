@@ -542,6 +542,21 @@ local function findSlot(name)
 	error("no item slot named '" .. name .. "'", 0)
 end
 
+-- Whether what a slot holds is the build's. PoB shows the weapon slots of the
+-- active set only; every weapon set the build has counts here, the third only
+-- for a build that gains one.
+local function slotInUse(slot)
+	if slot.inactive then
+		return false
+	end
+
+	if slot.weaponSet then
+		return slot.weaponSet <= build.itemsTab:GetWeaponSetCount()
+	end
+
+	return slot.shown()
+end
+
 -- A passive by node id or name. Several passives can share a name, so a name
 -- resolves to the allocated one (to unallocate) or the nearest reachable one.
 -- Allocating needs a path from the tree, and ascendancy passives must belong
@@ -604,7 +619,8 @@ local function findNode(name, allocated)
 end
 
 -- The raw-code download URL for a link to a build site PoB knows (pobb.in,
--- poe.ninja, Maxroll, ...), converted the way PoB's own import does it.
+-- Maxroll, poe.ninja, ...), converted the way PoB's own import does it. The
+-- caller decides which of them it may download from.
 function poe2.buildSiteUrl(link)
 	for _, site in ipairs(buildSites.websiteList) do
 		if link:match(site.matchURL) then
@@ -1486,11 +1502,68 @@ local function whatIfImpact(baseOutput, output)
 	return result
 end
 
+-- The main skill, as followMainSkill needs it to find the skill again.
+local function mainSkillRef()
+	local group = build.skillsTab.socketGroupList[build.mainSocketGroup]
+
+	if not group then
+		return nil
+	end
+
+	local activeSkill = (group.displaySkillList or {})[group.mainActiveSkill or 1]
+	local gem = group.gemList[1]
+
+	return {
+		group = group,
+		slot = group.slot,
+		skillId = gem and gem.skillId,
+		name = activeSkill and build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill),
+	}
+end
+
+-- Keeps the main skill on the skill it was after items were equipped for
+-- real. PoB keeps a skill an item grants in a group of that item: replacing
+-- the item removes the group and makes one for the new item, and the main
+-- skill is left on whichever group took the old one's place. The group the
+-- new item's skill got becomes the main one, and an item without the skill is
+-- an error, as there is nothing left to compare.
+local function followMainSkill(ref)
+	local groups = build.skillsTab.socketGroupList
+
+	if not ref or groups[build.mainSocketGroup] == ref.group then
+		return
+	end
+
+	local name = ref.name or "the main skill"
+
+	for index, group in ipairs(groups) do
+		local gem = group.gemList[1]
+
+		if group == ref.group or (group.sourceItem and group.slot == ref.slot and gem and gem.skillId == ref.skillId) then
+			build.mainSocketGroup = index
+			recalculate()
+
+			for skillIndex, activeSkill in ipairs(group.displaySkillList or {}) do
+				if build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill) == ref.name and skillIndex ~= (group.mainActiveSkill or 1) then
+					group.mainActiveSkill = skillIndex
+					recalculate()
+				end
+			end
+
+			return
+		end
+	end
+
+	error(string.format("%s is granted by the item in %s, and the item replacing it does not grant it; compare another skill with --skill",
+		name, ref.slot or "its slot"), 0)
+end
+
 local function whatIfTogether(request, override)
 	-- A fresh calculation, as after the changes, for PoB's item warnings.
 	recalculate()
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local baseWarnings = itemWarningLines()
+	local mainSkill = mainSkillRef()
 	local actions, notes, supports = {}, {}, {}
 	local charmed = nodesNeedActiveCharm(override.addNodes)
 	local modLists = nodeMods(override.addNodes)
@@ -1539,8 +1612,10 @@ local function whatIfTogether(request, override)
 			table.insert(supports, support)
 		end
 	end, function()
+		followMainSkill(mainSkill)
+
 		-- A support applies when a skill of its group has it in its effect
-		-- list. A disabled group, or one on the weapon set PoB is not
+		-- list. A disabled group, or one on a weapon set PoB is not
 		-- calculating, has no skills to check.
 		for _, support in ipairs(supports) do
 			local skills = support.group.displaySkillList or {}
@@ -1553,7 +1628,7 @@ local function whatIfTogether(request, override)
 			end
 
 			if #skills == 0 then
-				table.insert(notes, string.format("the group with %s is not calculated (disabled, or on the other weapon set), so %s changes nothing",
+				table.insert(notes, string.format("the group with %s is not calculated (disabled, or on another weapon set), so %s changes nothing",
 					support.skill, support.gem.gemData.name))
 			elseif not applied then
 				table.insert(notes, string.format("%s does not support %s, so it changes nothing",
@@ -1681,16 +1756,16 @@ function poe2.whatIf(request)
 		end
 	end
 
-	local activeSet = itemSet.useSecondWeaponSet and 2 or 1
-	local slots = { [1] = {}, [2] = {} }
+	local activeSet = itemSet.weaponSet
+	local slots = { {}, {}, {} }
 	local charms = charmLimit()
 
 	for slotName, slot in pairs(itemsTab.slots) do
 		local wanted = not request.slot or slotName:lower() == request.slot:lower()
 		-- A jewel socket being allocated in the same comparison can take a jewel.
 		local allocating = slot.nodeId and override.addNodes and override.addNodes[build.spec.nodes[slot.nodeId]]
-		-- Weapon slots are shown for the active set only; both sets are compared.
-		local active = allocating or not slot.inactive and (slot.weaponSet ~= nil or slot.shown())
+		-- Every weapon set the build has is compared.
+		local active = allocating or slotInUse(slot)
 		-- PoB's calculation ignores charms beyond the belt's charm slots.
 		local charm = tonumber(slotName:match("^Charm (%d)$"))
 		local usable = not charm or charm <= charms
@@ -1702,6 +1777,7 @@ function poe2.whatIf(request)
 
 	local results = {}
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
+	local mainSkill = mainSkillRef()
 
 	local function compareIn(slotNames, calc, base, baseWarnings)
 		for _, slotName in ipairs(slotNames) do
@@ -1717,17 +1793,36 @@ function poe2.whatIf(request)
 					local passives = { addNodes = override.addNodes, removeNodes = override.removeNodes }
 					return build.calcsTab:GetMiscCalculator()(passives)
 				end)
+			-- The slot's item grants the main skill: an override would keep that
+			-- skill at its level, whatever the new item grants. Equipped for
+			-- real, the new item's skill is compared. PoB calculates the main
+			-- skill's weapon set, so the Items tab's set stays as the build
+			-- has it, which keeps the recalculation from rebinding skills.
+			elseif mainSkill and mainSkill.group.sourceItem and mainSkill.slot == slotName then
+				local shownSet = itemSet.weaponSet
+				itemSet.weaponSet = activeSet
+				recalculate()
+				local known = itemWarningLines()
+				local equipped = withChanges(function() equip(slotName, item) end, function()
+					followMainSkill(mainSkill)
+					local passives = { addNodes = override.addNodes, removeNodes = override.removeNodes }
+					return { output = build.calcsTab:GetMiscCalculator()(passives), warnings = itemWarningLines() }
+				end)
+				itemSet.weaponSet = shownSet
+				output = equipped.output
+				warnings = newWarnings(known, equipped.warnings)
 			else
 				override.repSlotName = slotName
 				override.repItem = item
 				output, warnings = withItemWarnings(function() return calc(override) end)
+				warnings = newWarnings(baseWarnings, warnings)
 			end
 
 			table.insert(results, {
 				slot = slotName,
 				replacing = current and current.name,
 				changes = compare(base, output),
-				problems = problems(base, output, warnings and newWarnings(baseWarnings, warnings)),
+				problems = problems(base, output, warnings),
 				thresholds = thresholdMoves(base, output),
 				impact = whatIfImpact(base, output),
 			})
@@ -1735,27 +1830,29 @@ function poe2.whatIf(request)
 	end
 
 	compareIn(slots[activeSet], calcFunc, baseOutput, baseWarnings)
-	local otherSet = 3 - activeSet
 
-	-- The other weapon set is compared with it active, as when swapping to it:
+	-- Another weapon set is compared with it active, as when swapping to it:
 	-- when asked for, or when it has a weapon.
-	local otherWeapon = itemsTab.slots[otherSet == 2 and "Weapon 1 Swap" or "Weapon 1"].selItemId or 0
-	local useOther = request.slot or otherWeapon ~= 0
+	for otherSet, otherSlots in ipairs(slots) do
+		local otherWeapon = itemsTab.slots[weaponSetSlotName("Weapon 1", otherSet)].selItemId or 0
+		local useOther = otherSet ~= activeSet and (request.slot or otherWeapon ~= 0)
 
-	if useOther and #slots[otherSet] > 0 then
-		-- Skills that both sets can use follow the Items tab's active set, so
-		-- switching it compares the other set. The build is not recalculated
-		-- after the switch: PoB would then bind every skill the other set's
-		-- current weapons cannot use to this set, and they would stay bound.
-		itemSet.useSecondWeaponSet = otherSet == 2
-		local ok, err = pcall(function()
-			local otherBase, otherWarnings = withItemWarnings(function() return calcFunc({}) end)
-			compareIn(slots[otherSet], calcFunc, otherBase, otherWarnings)
-		end)
-		itemSet.useSecondWeaponSet = activeSet == 2
+		if useOther and #otherSlots > 0 then
+			-- Skills that every set can use follow the Items tab's active set,
+			-- so switching it compares the other set. The build is not
+			-- recalculated after the switch: PoB would then bind every skill
+			-- the other set's current weapons cannot use to this set, and they
+			-- would stay bound.
+			itemSet.weaponSet = otherSet
+			local ok, err = pcall(function()
+				local otherBase, otherWarnings = withItemWarnings(function() return calcFunc({}) end)
+				compareIn(otherSlots, calcFunc, otherBase, otherWarnings)
+			end)
+			itemSet.weaponSet = activeSet
 
-		if not ok then
-			error(err, 0)
+			if not ok then
+				error(err, 0)
+			end
 		end
 	end
 
@@ -2583,10 +2680,9 @@ local function sheetItems()
 
 	for _, slot in ipairs(itemsTab.orderedSlots) do
 		local item = itemsTab.items[slot.selItemId]
-		-- Weapon slots are shown for the active set only; both sets are listed.
-		local used = not slot.inactive and (slot.weaponSet ~= nil or slot.shown())
 
-		if item and used then
+		-- Every weapon set the build has is listed.
+		if item and slotInUse(slot) then
 			local runes = {}
 
 			for i = 1, item.itemSocketCount or 0 do
@@ -2687,6 +2783,8 @@ local function sheetSkillGroups()
 			})
 		end
 
+		-- "Set 2" for a group used with one weapon set; with every set, or with
+		-- two of three, PoB's label names no single set.
 		local weaponSets = build.skillsTab:GetSocketGroupWeaponSetLabel(group)
 
 		table.insert(groups, {
@@ -2695,7 +2793,7 @@ local function sheetSkillGroups()
 			main = index == build.mainSocketGroup,
 			slot = group.slot,
 			grantedBy = grantedBy(group),
-			weaponSet = weaponSets == "Set 1" and 1 or weaponSets == "Set 2" and 2 or nil,
+			weaponSet = tonumber(weaponSets:match("^Set (%d)$")),
 			spirit = spirit,
 			gems = #gems > 0 and gems or nil,
 			skills = #skills > 0 and skills or nil,
@@ -2733,10 +2831,12 @@ local function sheetPassives()
 		table.insert(points, { used = tonumber(used), max = tonumber(max) })
 	end
 
-	if #points == 4 then
+	-- The passives first and the ascendancy last, with a pair for each weapon
+	-- set the build has between them.
+	if #points >= 4 then
 		passives.points = points[1]
-		passives.weaponSetPoints = { points[2], points[3] }
-		passives.ascendancyPoints = points[4]
+		passives.weaponSetPoints = { unpack(points, 2, #points - 1) }
+		passives.ascendancyPoints = points[#points]
 	end
 
 	passives.requiredLevel = tonumber((display.req or ""):match("Required Level: (%d+)"))
@@ -3218,8 +3318,8 @@ function poe2.tradeQuery(request)
 
 	local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = build.itemsTab })
 	local generated = {}
-	generator.requesterCallback = function(_, json, err)
-		generated.json, generated.err = json, err
+	generator.requesterCallback = function(_, query, err)
+		generated.query, generated.err = query, err
 	end
 	generator.requesterContext = {}
 	generator.tradeTypeIndex = status
@@ -3241,7 +3341,7 @@ function poe2.tradeQuery(request)
 		error(generated.err, 0)
 	end
 
-	if not generated.json then
+	if not generated.query then
 		error("PoB cannot generate a trade search for " .. name, 0)
 	end
 
@@ -3249,9 +3349,14 @@ function poe2.tradeQuery(request)
 	-- search can be, and leaves the least important out of the query.
 	local weightList = {}
 
-	for _, filter in ipairs(dkjson.decode(generated.json).query.stats[1].filters) do
+	for _, filter in ipairs(generated.query.stats[1].filters) do
 		table.insert(weightList, { id = filter.id, text = tradeStatText(filter.id), weight = filter.value.weight })
 	end
+
+	-- PoB generates the search's filters alone, as its trade links carry
+	-- them. The search endpoint takes them as `query`, sorted by the weighted
+	-- sum, which is how PoB itself posts them.
+	local query = dkjson.encode({ query = generated.query, sort = { ["statgroup.0"] = "desc" } })
 
 	-- The build's attributes, which listings' requirements are capped at, as
 	-- an item's own attributes never meet its requirements. Under any such
@@ -3270,7 +3375,7 @@ function poe2.tradeQuery(request)
 		}
 	end
 
-	return { slot = name, query = generated.json, weights = weightList, attributes = attributes }
+	return { slot = name, query = query, weights = weightList, attributes = attributes }
 end
 
 -- Crafting --------------------------------------------------------------------
@@ -3348,18 +3453,24 @@ local function weightRule(mod)
 end
 
 -- The bases of the item's kind that can roll a mod. Staves and quarterstaves
--- share a type; armour's subtype is its defences.
+-- share a type; armour's subtype is its defences. PoB keys the bases by
+-- their id in the game, and several can share the name the trade site
+-- searches by.
 local function basesFor(item, mod)
-	local names, count = {}, 0
+	local rolls, names, count = {}, {}, 0
 
-	for baseName, base in pairs(data.itemBases) do
+	for _, base in pairs(data.itemBases) do
 		local kind = base.type == item.base.type and (item.base.type ~= "Staff" or base.subType == item.base.subType)
 
 		if kind and not base.hidden then
-			count = count + 1
+			if rolls[base.name] == nil then
+				rolls[base.name] = false
+				count = count + 1
+			end
 
-			if item.GetModSpawnWeight({ base = base }, mod) > 0 then
-				table.insert(names, baseName)
+			if not rolls[base.name] and item.GetModSpawnWeight({ base = base }, mod) > 0 then
+				rolls[base.name] = true
+				table.insert(names, base.name)
 			end
 		end
 	end
@@ -4200,13 +4311,40 @@ function poe2.equippedForPrice()
 	return items
 end
 
+-- A fetch response with the skills its items grant as implicit lines. PoB's
+-- trade window leaves a listing's `grantedSkills` out of the item text, so a
+-- staff would come without its spell and a sceptre without its Spirit skill.
+-- The lines are written as PoB's character import writes them.
+local function withGrantedSkills(body)
+	local decoded = dkjson.decode(body)
+	local changed = false
+
+	for _, entry in ipairs(decoded and decoded.result or {}) do
+		local item = type(entry) == "table" and entry.item
+
+		for _, skill in ipairs(item and item.grantedSkills or {}) do
+			local level = skill.values and skill.values[1] and skill.values[1][1]
+
+			if skill.name and level then
+				item.implicitMods = item.implicitMods or {}
+				table.insert(item.implicitMods, { description = skill.name .. ": " .. level })
+				changed = true
+			end
+		end
+	end
+
+	return changed and dkjson.encode(decoded) or body
+end
+
 -- Trade listings (the fetch responses' JSON) converted to item text the way
--- PoB's own trade window does it.
+-- PoB's own trade window does it, with the skills the items grant.
 local function tradeListings(bodies)
 	local requests = new("TradeQueryRequests"):TradeQueryRequests()
 	local listings = {}
 
 	for _, body in ipairs(bodies) do
+		body = withGrantedSkills(body)
+
 		requests:FetchResultBlock("", function(items, err)
 			if err then
 				error(err, 0)
@@ -5034,7 +5172,7 @@ function poe2.valueChanges(request)
 		end)
 	end
 
-	local activeSet = build.itemsTab.activeItemSet.useSecondWeaponSet and 2 or 1
+	local activeSet = build.itemsTab.activeItemSet.weaponSet
 
 	for _, entry in ipairs(request.items or {}) do
 		add("item", entry.slot, entry.slot, function()
@@ -5042,7 +5180,7 @@ function poe2.valueChanges(request)
 			local slotName, slot = findSlot(entry.slot)
 
 			if slot.weaponSet and slot.weaponSet ~= activeSet then
-				return nil, "PoB calculates the other weapon set"
+				return nil, "PoB calculates another weapon set"
 			elseif slot.nodeId and not build.spec.allocNodes[slot.nodeId] then
 				return nil, "the jewel socket is not allocated"
 			elseif not build.itemsTab:IsItemValidForSlot(item, slotName) then

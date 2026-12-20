@@ -11,6 +11,7 @@ use poe2::pob::model::{
     WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
+use poe2::source::Source;
 use poe2::trade::price;
 
 const BUILD_CODE: &str = include_str!("fixtures/koftespies.pob");
@@ -97,32 +98,42 @@ fn installed() -> Option<PathBuf> {
 const CHANGED_SINCE_STORED: &[(&str, f64)] = &[
     // Patch 0.5.5 raised the staff's Soul Core of Topotante from 15% to 25%
     // elemental penetration, and PoB now rebuilds socketed rune mods from its
-    // rune data rather than the item's rune lines (PoB-PoE2 #2505 and #2366):
-    // elemental hits deal 15% more.
-    ("AverageDamage", 12704.503478890707),
-    ("AverageBurstDamage", 12704.503478890707),
-    ("TotalDPS", 16977.28208891123),
-    ("WithBleedDPS", 16977.28208891123),
-    ("WithPoisonDPS", 16977.28208891123),
-    ("WithIgniteDPS", 16995.202164433293),
-    ("CombinedDPS", 16995.202164433293),
+    // rune data rather than the item's rune lines (PoB-PoE2 #2505 and #2366).
+    // Patch 1.0.0 then lowered the staff's base, a Lunar Quarterstaff, from
+    // 50 to 103 physical damage to 44 to 91: a hit deals 6% more than stored.
+    ("AverageDamage", 11935.08542190472),
+    ("AverageBurstDamage", 11935.08542190472),
+    // The same base attacks 1.4 times a second in 1.0.0, down from 1.5.
+    ("Speed", 1.24416),
+    ("TotalDPS", 14849.155878516975),
+    ("WithBleedDPS", 14849.155878516975),
+    ("WithPoisonDPS", 14849.155878516975),
+    // Ignite lasts 5 seconds in 1.0.0, up from 4, and PoB counts the
+    // Flammability hits build up for its chance (PoB-PoE2 #2589).
+    ("IgniteDPS", 124.11847458875026),
+    ("TotalDotDPS", 124.11847458875026),
+    ("WithIgniteDPS", 14973.274353105724),
+    ("CombinedDPS", 14973.274353105724),
     // Upfront costs are whole numbers after cost efficiency (PoB-PoE2 #2458).
     ("ManaCost", 83.0),
-    ("ManaPerSecondCost", 110.91456),
+    ("ManaPerSecondCost", 103.26528),
+    // The body armour's Greater Body Rune gives 75 Life in 1.0.0, up from 60.
+    ("Life", 1769.0),
+    ("LifeUnreserved", 1769.0),
+    ("LifeRecoverable", 1769.0),
     // Runic Ward (PoB-PoE2 #2146): the quest rewards' increased Global
     // Armour, Evasion and Energy Shield no longer raise the boots' Ward (50,
-    // was 72), so the hit pool is 22 smaller.
-    ("TotalEHP", 10762.207487443186),
-    ("PhysicalMaximumHitTaken", 3367.0),
-    ("FireMaximumHitTaken", 12904.0),
-    ("ColdMaximumHitTaken", 12426.0),
-    ("LightningMaximumHitTaken", 11982.0),
-    ("ChaosMaximumHitTaken", 3108.0),
-    // Damage conversion rounds its percentages instead of the converted
-    // damage (PoB-PoE2 #2477), which lowers the physical damage leeched from
-    // slightly.
-    ("LifeLeechGainRate", 140.61740823435315),
-    ("ManaLeechGainRate", 67.75664399041342),
+    // was 72), so the hit pool is 22 smaller, less the 15 Life above.
+    ("TotalEHP", 10815.251611814196),
+    ("PhysicalMaximumHitTaken", 3382.0),
+    ("FireMaximumHitTaken", 12962.0),
+    ("ColdMaximumHitTaken", 12481.0),
+    ("LightningMaximumHitTaken", 12036.0),
+    ("ChaosMaximumHitTaken", 3126.0),
+    // PoB calculates leech as Path of Exile 2 applies it (PoB-PoE2 #2626),
+    // which the stored rates predate.
+    ("LifeLeechGainRate", 14.018638253488906),
+    ("ManaLeechGainRate", 9.614340222758821),
 ];
 
 /// poe.ninja stores PoB's own results as `PlayerStat` entries in its build
@@ -334,7 +345,7 @@ fn analyses_a_build() {
     assert_eq!(pob.output().unwrap(), before);
 
     // A catalyst scales an exported item's mods of its kind: +20% of the
-    // amulet's +73 life.
+    // amulet's +73 life is 14, which the build's 5% increased Life makes 15.
     let catalysed = pob
         .what_if(&WhatIfRequest {
             item: Some(CATALYSED_AMULET.into()),
@@ -347,7 +358,7 @@ fn analyses_a_build() {
         .iter()
         .find(|c| c.stat == "Life")
         .expect("the catalyst adds life");
-    assert_eq!(life.diff, "+14");
+    assert_eq!(life.diff, "+15");
     let priced = pob.price_item(CATALYSED_AMULET).unwrap();
     let texts: Vec<&str> = priced.mods.iter().map(|m| m.text.as_str()).collect();
     assert!(texts.contains(&"+87 to maximum Life"), "{texts:?}");
@@ -369,7 +380,7 @@ fn analyses_a_build() {
     );
     assert_eq!(tier("Belt", "+171 to maximum Life"), (Some(1), Some(10)));
     let staff = equipped.iter().find(|i| i.slot == "Weapon 1").unwrap();
-    assert!(staff.weapon.as_ref().unwrap().physical_dps > 200.0);
+    assert!(staff.weapon.as_ref().unwrap().physical_dps > 150.0);
     let helmet = equipped.iter().find(|i| i.slot == "Helmet").unwrap();
     assert!(!helmet.mods.iter().any(|m| m.text.contains("Bonded")));
     assert!(equipped.iter().any(|i| i.slot == "Jewel 32763"));
@@ -580,12 +591,18 @@ fn describes_a_build_on_a_sheet() {
         .unwrap();
     let skills: Vec<_> = wind.skills.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(skills, ["Wind Dancer", "Gale Force"]);
+    // The pinned PoB generates no default attacks: its 1.0 data export keys
+    // them by another weapon class than its calculation looks up (PoB-PoE2
+    // #2761 fixes that, and is not merged yet). Where there is one, it is
+    // the staff's.
     let strike = sheet
         .skill_groups
         .iter()
-        .find(|g| g.granted_by.as_deref() == Some("default attack"))
-        .unwrap();
-    assert_eq!(strike.slot.as_deref(), Some("Weapon 1"));
+        .find(|g| g.granted_by.as_deref() == Some("default attack"));
+
+    if let Some(strike) = strike {
+        assert_eq!(strike.slot.as_deref(), Some("Weapon 1"));
+    }
 
     // Passives by name, and the points PoB's top bar counts.
     let passives = &sheet.passives;
@@ -751,7 +768,7 @@ fn compares_several_changes_and_keeps_thresholds() {
         ..Default::default()
     })
     .unwrap();
-    assert!((diff(&gems, "TotalDPS").unwrap() - 1125.0).abs() < 0.1);
+    assert!((diff(&gems, "TotalDPS").unwrap() - 1085.6).abs() < 0.1);
     assert_eq!(
         gems.notes,
         ["Spell Echo does not support Falling Thunder, so it changes nothing"]
@@ -764,10 +781,13 @@ fn compares_several_changes_and_keeps_thresholds() {
         .unwrap_err()
         .to_string()
     };
-    // PoB names two of the matches, in no fixed order.
+    // PoB names two of the matches, in no fixed order: Brutality I,
+    // Brutality II or Pure Brutality, as 1.0.0 calls the third.
+    let ambiguous = gem_error("Falling Thunder: +Brutality");
     assert!(
-        gem_error("Falling Thunder: +Brutality")
-            .starts_with("Ambiguous gem name 'Brutality': matches 'Brutality I")
+        ambiguous.starts_with("Ambiguous gem name 'Brutality': matches '")
+            && ambiguous.contains("'Brutality I"),
+        "{ambiguous}"
     );
     assert!(gem_error("Falling Thunder: -Nothing").contains("no single gem 'Nothing'"));
     let level = together(WhatIfRequest {
@@ -820,6 +840,103 @@ fn compares_several_changes_and_keeps_thresholds() {
             .to_string()
             .contains("no number 'NoSuchStat'")
     );
+}
+
+/// A staff as the trade site lists it: the skill it grants is not among its
+/// mods.
+const STAFF_LISTING: &str = r#"{"result": [{
+    "id": "staff",
+    "listing": {"price": {"amount": 2, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
+    "item": {
+        "rarity": "Rare", "name": "Rage Cry", "typeLine": "Ashen Staff", "baseType": "Ashen Staff",
+        "ilvl": 49,
+        "grantedSkills": [{"name": "Grants Skill", "values": [["Level 13 Firebolt", 0]], "displayMode": 0}],
+        "explicitMods": [{"description": "40% increased [Spell|Spell] Damage", "hash": "stat.explicit.stat_2974417149"}]
+    }
+}]}"#;
+
+/// A skill an item grants stays the main skill when the item is swapped
+/// together with others, and a listing keeps the skill it grants.
+#[test]
+fn follows_a_skill_its_item_grants() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    // The fixture with a bare staff that grants Firebolt in place of its
+    // quarterstaff.
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    let start = xml.find("Rarity: RARE\nSol Spire\n").unwrap();
+    let end = start + xml[start..].find("</Item>").unwrap();
+    let worn = "Rarity: RARE\nSol Spire\nAshen Staff\nItem Level: 25\nImplicits: 1\nGrants Skill: Level 7 Firebolt\n";
+    pob.load(&format!("{}{worn}{}", &xml[..start], &xml[end..]))
+        .unwrap();
+    pob.select_skill("Firebolt").unwrap();
+    let amulet = "Rarity: Rare\nTest Charm\nLunar Amulet\n+50 to maximum Life";
+    let swap = |weapon: &str| {
+        pob.what_if(&WhatIfRequest {
+            items: vec![
+                SlotItem {
+                    slot: "Weapon 1".into(),
+                    item: weapon.into(),
+                },
+                SlotItem {
+                    slot: "Amulet".into(),
+                    item: amulet.into(),
+                },
+            ],
+            ..Default::default()
+        })
+    };
+
+    let staff = &pob.listing_texts(&[STAFF_LISTING.into()]).unwrap()["staff"];
+    assert!(
+        staff.contains("\nImplicits: 1\nGrants Skill: Level 13 Firebolt\n"),
+        "{staff}"
+    );
+
+    // The listed staff grants Firebolt at a higher level, with more spell
+    // damage: the comparison is Firebolt against Firebolt.
+    let better = swap(staff).unwrap();
+    let dps = better.results[0]
+        .changes
+        .iter()
+        .find(|c| c.stat == "TotalDPS")
+        .expect("the staff changes Firebolt's DPS");
+    assert!(dps.diff.starts_with('+'), "{}", dps.diff);
+    assert_eq!(
+        pob.info().unwrap().main_skill.as_deref(),
+        Some("Firebolt"),
+        "the build is back as it was"
+    );
+
+    // A weapon without the skill leaves nothing to compare.
+    let error = swap(STAFF).unwrap_err().to_string();
+    assert!(
+        error.contains("Firebolt is granted by the item in Weapon 1"),
+        "{error}"
+    );
+
+    // A staff alone is rated with the skill it grants as well, not with the
+    // worn staff's: the same staff with a higher skill level is an upgrade.
+    let alone = |weapon: &str| {
+        pob.what_if(&WhatIfRequest {
+            item: Some(weapon.into()),
+            slot: Some("Weapon 1".into()),
+            ..Default::default()
+        })
+    };
+    let result = alone(&worn.replace("Level 7", "Level 13")).unwrap();
+    assert_eq!(
+        pob.info().unwrap().main_skill.as_deref(),
+        Some("Firebolt"),
+        "the build is back as it was"
+    );
+    let alone_dps = result.results[0]
+        .changes
+        .iter()
+        .find(|c| c.stat == "TotalDPS")
+        .expect("the skill level changes Firebolt's DPS");
+    assert!(alone_dps.diff.starts_with('+'), "{}", alone_dps.diff);
+    assert!(alone(STAFF).is_err());
 }
 
 #[test]
@@ -1014,7 +1131,8 @@ fn chooses_the_main_skill_and_config() {
         Some("Gale Force")
     );
 
-    pob.select_skill("herald of ice").unwrap();
+    // Wind Dancer deals no damage itself: its Gale Force does.
+    pob.select_skill("wind dancer").unwrap();
     assert_eq!(
         pob.info().unwrap().main_skill_problem.as_deref(),
         Some("deals no damage")
@@ -1033,7 +1151,7 @@ fn chooses_the_main_skill_and_config() {
     pob.load(&saved).unwrap();
     assert_eq!(
         pob.info().unwrap().main_skill.as_deref(),
-        Some("Herald of Ice")
+        Some("Wind Dancer")
     );
 }
 
@@ -1203,6 +1321,18 @@ fn searches_game_data_and_build_sites() {
     );
     assert_eq!(pob.build_site_url("https://example.com/x").unwrap(), None);
 
+    // PoB's list has poe.ninja's build pastes too, which poe.ninja keeps to
+    // itself: such a link is refused before anything is requested.
+    let paste = "https://poe.ninja/poe2/pob/abc123";
+    assert_eq!(
+        pob.build_site_url(paste).unwrap().as_deref(),
+        Some("https://poe.ninja/poe2/pob/raw/abc123")
+    );
+    let Err(error) = Source::read(paste).unwrap().fetch(&pob) else {
+        panic!("read a build paste from poe.ninja");
+    };
+    assert!(error.to_string().contains("economy data only"), "{error}");
+
     let stats = pob.trade_stats("movement speed").unwrap();
     assert_eq!(stats[0].id, "pseudo.pseudo_increased_movement_speed");
     let by_id = pob.trade_stats("explicit.stat_3372524247").unwrap();
@@ -1259,8 +1389,10 @@ fn prices_items_like_a_trader() {
         price::query(item, selection, "available", 0.1, step)
     };
 
-    // +2 spell levels, crit and life stay required; mana and attributes are
-    // filler, and the low tier evasion is left out.
+    // +2 spell levels and crit stay required; life, mana and attributes are
+    // filler, and the low tier evasion is left out. The amulet's 118 Life was
+    // a tier 2 roll when it was copied: patch 1.0.0 raised the life tiers,
+    // which makes it a tier 3 roll and so filler.
     let amulet = pob
         .price_item(include_str!("fixtures/stellar-amulet.txt"))
         .unwrap();
@@ -1269,13 +1401,13 @@ fn prices_items_like_a_trader() {
         texts(&selection.key),
         [
             "+2 to Level of all Spell Skills",
-            "35% increased Critical Hit Chance",
-            "+118 total maximum Life"
+            "35% increased Critical Hit Chance"
         ]
     );
     assert_eq!(
         texts(&selection.filler),
         [
+            "+118 total maximum Life",
             "+10 total maximum Mana",
             "+20 total to Strength",
             "+5 total to Dexterity",
@@ -1284,7 +1416,7 @@ fn prices_items_like_a_trader() {
     );
     let steps = price::steps(&selection, 0.1);
     let key_only = steps.iter().find(|s| s.filler == 0).unwrap();
-    assert_eq!(key_only.key, 3);
+    assert_eq!(key_only.key, 2);
     let query = price::query(&amulet, &selection, "available", 0.1, *key_only);
     let required: Vec<&str> = query["query"]["stats"][0]["filters"]
         .as_array()
@@ -1294,11 +1426,7 @@ fn prices_items_like_a_trader() {
         .collect();
     assert_eq!(
         required,
-        [
-            "explicit.stat_124131830",
-            "explicit.stat_587431675",
-            "pseudo.pseudo_total_life"
-        ]
+        ["explicit.stat_124131830", "explicit.stat_587431675"]
     );
     assert!(first_query(&amulet, &selection)["query"]["type"].is_null());
 
@@ -1722,7 +1850,7 @@ fn ranks_changes_toward_thresholds_the_build_fails() {
     });
     assert!(
         away.problems.iter().any(
-            |p| p.starts_with("moves further from the unmet --keep Life>=5000: was 1754, now ")
+            |p| p.starts_with("moves further from the unmet --keep Life>=5000: was 1769, now ")
         ),
         "{:?}",
         away.problems
@@ -2627,4 +2755,37 @@ fn merges_a_candidates_config_conditions_into_one_note() {
             "part of the change counts only while the enemy is Chilled or Ignited; the config assumes both"
         ]
     );
+}
+
+/// A third weapon set is the build's only when the build gains one: its
+/// slots are then usable, and it has passive points of its own.
+#[test]
+fn counts_a_third_weapon_set() {
+    let Some(pob_dir) = installed() else { return };
+    let pob = Pob::start(&pob_dir).unwrap();
+    let build_xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    let in_third_set = |pob: &Pob| {
+        pob.what_if(&WhatIfRequest {
+            item: Some(STAFF.into()),
+            slot: Some("Weapon 1 Set 3".into()),
+            ..Default::default()
+        })
+    };
+
+    pob.load(&build_xml).unwrap();
+    assert_eq!(pob.sheet().unwrap().passives.weapon_set_points.len(), 2);
+    let error = in_third_set(&pob).unwrap_err().to_string();
+    assert!(error.contains("fits no usable slot"), "{error}");
+
+    // The amulet grants the set.
+    let granted = build_xml.replacen(
+        "+33 to Strength\n",
+        "+33 to Strength\nGain an additional Weapon Set\n",
+        1,
+    );
+    assert_ne!(granted, build_xml);
+    pob.load(&granted).unwrap();
+    assert_eq!(pob.sheet().unwrap().passives.weapon_set_points.len(), 3);
+    let compared = in_third_set(&pob).unwrap();
+    assert_eq!(compared.results[0].slot.as_deref(), Some("Weapon 1 Set 3"));
 }

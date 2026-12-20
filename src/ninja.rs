@@ -1,15 +1,27 @@
-//! poe.ninja profile API: public characters, no auth.
+//! poe.ninja characters, as its profile API served them.
 //!
-//! A character is fetched in two steps. An SSE endpoint announces the current
-//! model version, and the model endpoint returns the character for that version.
+//! poe.ninja has since closed that API: its API reference
+//! (https://poe.ninja/docs/api) supports the economy endpoints alone, and
+//! names the builds, profiles and Path of Building endpoints as internal and
+//! not available to other programs. So nothing here asks poe.ninja for a
+//! character any more: the lookups say why, and what to pass instead. The
+//! types stay for the builds saved from it (`snapshot.rs`) and for the day an
+//! allowed source of characters exists.
 
-use std::io::{BufRead, BufReader};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-const BASE_URL: &str = "https://poe.ninja/poe2/api";
+/// Why nothing but prices is read from poe.ninja.
+pub const CLOSED: &str = "poe.ninja lets other programs read its economy data only \
+     (its API reference, https://poe.ninja/docs/api, names the builds, profiles and \
+     Path of Building endpoints as internal)";
+
+/// What to pass in place of a character on poe.ninja.
+pub const INSTEAD: &str = "Pass the build itself instead: import the character in Path of \
+     Building, then give the build file it saved or its build code, or a link to \
+     another build site";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CharacterRef {
@@ -129,51 +141,17 @@ pub fn parse_profile_url(url: &str) -> Result<CharacterRef> {
     }
 }
 
-/// Every character on an account's public profile.
+/// Every character on an account's public profile, which poe.ninja no longer
+/// tells other programs.
 pub fn list_characters(account: &str) -> Result<Vec<CharacterSummary>> {
-    let agent = agent();
-    let account = account_slug(account);
-    let version = read_sse_version(&agent, &format!("{BASE_URL}/events/characters/{account}"))?
-        .with_context(|| {
-            format!(
-                "poe.ninja has no account {account}; check the name and that the profile is public"
-            )
-        })?;
-
-    Ok(agent
-        .get(format!("{BASE_URL}/profile/characters/{account}/{version}"))
-        .call()?
-        .body_mut()
-        .read_json()?)
+    bail!("cannot list the characters of {account}: {CLOSED}.\n{INSTEAD}")
 }
 
+/// A character of a public profile, which poe.ninja no longer gives other
+/// programs.
 pub fn fetch_character(character: &CharacterRef) -> Result<Character> {
-    #[derive(Deserialize)]
-    struct Model {
-        #[serde(rename = "charModel")]
-        char_model: Character,
-    }
-
-    let agent = agent();
-    let path = format!(
-        "{}/{}/{}",
-        character.account, character.league, character.character
-    );
-    let version = read_sse_version(&agent, &format!("{BASE_URL}/events/character/{path}"))?
-        .with_context(|| {
-            format!(
-                "poe.ninja has no character {path}; check the URL and that the profile is public"
-            )
-        })?;
-    let model: Model = agent
-        .get(format!(
-            "{BASE_URL}/profile/characters/{path}/model/{version}"
-        ))
-        .call()?
-        .body_mut()
-        .read_json()?;
-
-    Ok(model.char_model)
+    let name = &character.character;
+    bail!("cannot read the character {name}: {CLOSED}.\n{INSTEAD}")
 }
 
 /// An HTTP agent that gives up on stalled requests.
@@ -183,34 +161,6 @@ pub fn agent() -> ureq::Agent {
         .user_agent(crate::USER_AGENT)
         .build()
         .into()
-}
-
-/// The first event's version, or `None` when poe.ninja answers `event: notfound`.
-fn read_sse_version(agent: &ureq::Agent, url: &str) -> Result<Option<u64>> {
-    #[derive(Deserialize)]
-    struct Event {
-        version: u64,
-    }
-
-    let response = agent
-        .get(url)
-        .call()
-        .with_context(|| format!("requesting {url}"))?;
-    let reader = BufReader::new(response.into_body().into_reader());
-
-    for line in reader.lines() {
-        let line = line?;
-
-        if line == "event: notfound" {
-            return Ok(None);
-        }
-
-        if let Some(data) = line.strip_prefix("data:") {
-            return Ok(Some(serde_json::from_str::<Event>(data.trim())?.version));
-        }
-    }
-
-    bail!("poe.ninja sent no version for {url}")
 }
 
 /// Seconds since the Unix epoch for a UTC time as poe.ninja writes it,

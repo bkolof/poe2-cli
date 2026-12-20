@@ -333,7 +333,8 @@ pub struct SidebarRow {
 #[serde(rename_all = "camelCase")]
 pub struct Sheet {
     pub build: BuildInfo,
-    /// Equipped items in PoB's slot order, both weapon sets included.
+    /// Equipped items in PoB's slot order, every weapon set the build has
+    /// included.
     #[serde(default)]
     pub items: Vec<SheetItem>,
     /// Jewels in allocated passive tree sockets.
@@ -390,7 +391,7 @@ pub struct SkillGroup {
     pub slot: Option<String>,
     /// "passive tree", "item" or "default attack" when not from a gem.
     pub granted_by: Option<String>,
-    /// The one weapon set the group is used with; none for both.
+    /// The one weapon set the group is used with; none for more than one.
     pub weapon_set: Option<u32>,
     /// The Spirit its skills reserve.
     pub spirit: u32,
@@ -443,7 +444,8 @@ pub struct Passives {
     #[serde(default)]
     pub ascendancy: Vec<Passive>,
     pub points: Option<Points>,
-    /// Each weapon set's own passive points.
+    /// Each weapon set's own passive points: two sets, or three for a build
+    /// that gains a third.
     #[serde(default)]
     pub weapon_set_points: Vec<Points>,
     pub ascendancy_points: Option<Points>,

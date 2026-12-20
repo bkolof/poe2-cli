@@ -34,8 +34,10 @@ pub struct LoadedBuild {
 }
 
 impl Source {
-    /// Accepts a poe.ninja profile URL, `account/character`, a link to a build
-    /// site, a file with a build code or XML, `-` for stdin, or a build code.
+    /// Accepts a link to a build site, a file with a build code or XML, `-`
+    /// for stdin, or a build code. A poe.ninja profile URL and
+    /// `account/character` are still told apart, so that fetching them can say
+    /// that poe.ninja no longer serves characters to other programs.
     pub fn read(arg: &str) -> Result<Self> {
         let arg = arg.trim();
 
@@ -46,7 +48,13 @@ impl Source {
         }
 
         if arg.contains("poe.ninja/poe2/profile/") {
-            return Ok(Self::Profile(ninja::parse_profile_url(arg)?));
+            // A profile link in another form names a character there all the
+            // same, and correcting its form would not make it readable.
+            let Ok(reference) = ninja::parse_profile_url(arg) else {
+                bail!("cannot read {arg}: {}.\n{}", ninja::CLOSED, ninja::INSTEAD);
+            };
+
+            return Ok(Self::Profile(reference));
         }
 
         if arg.starts_with("http://") || arg.starts_with("https://") {
@@ -94,9 +102,21 @@ impl Source {
                 let Some(url) = pob.build_site_url(&link)? else {
                     bail!(
                         "unsupported link: {link}\n\
-                         use a poe.ninja profile, a build site PoB can import from, or a build code"
+                         use a link to a build site PoB can import from, a file or a build code"
                     );
                 };
+
+                // PoB's list of build sites has poe.ninja's build pastes, which
+                // poe.ninja keeps to itself like its characters.
+                if url.starts_with("https://poe.ninja/") {
+                    bail!(
+                        "cannot read {link}: {}.\n\
+                         Open the link in a browser or in Path of Building, and pass the \
+                         build code or the saved build file instead",
+                        ninja::CLOSED
+                    );
+                }
+
                 let text = ninja::agent()
                     .get(&url)
                     .call()
@@ -167,6 +187,14 @@ mod tests {
             Source::read(" eNrtPW1z2 ").unwrap(),
             Source::Text("eNrtPW1z2".into())
         );
+    }
+
+    #[test]
+    fn refuses_profile_links_of_any_form() {
+        let error = Source::read("https://poe.ninja/poe2/profile/a-1/character/b")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("economy data only"), "{error}");
     }
 
     #[test]

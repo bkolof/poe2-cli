@@ -29,10 +29,12 @@ use shop::{ItemSearch, NinjaPrice, SlotSearch};
 
 /// Path of Exile 2 build analysis, backed by headless Path of Building.
 ///
-/// Wherever a command takes a BUILD, it accepts a poe.ninja profile URL,
-/// `account/character` (as in `Name#1234/Character`), a link to a build site
-/// PoB imports from (pobb.in, poe.ninja/poe2/pob, Maxroll, ...), a file with
-/// a build code or PoB XML, `-` for stdin, or a build code.
+/// Wherever a command takes a BUILD, it accepts a link to a build site PoB
+/// imports from (pobb.in, Maxroll, poe2db, ...), a file with a build code or
+/// PoB XML (such as a build Path of Building saved), `-` for stdin, or a
+/// build code. poe.ninja lets other programs read its prices only, so a
+/// poe.ninja link (a profile or a build paste) or `account/character` only
+/// says so.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -109,13 +111,13 @@ impl Calc {
 enum Command {
     /// PoB's sidebar stats for a build
     Stats {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
     },
     /// What a build has: gear, skills and gems, passives, the config it sets
     /// and PoB's warnings
     Sheet {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// Print only the item in this slot (e.g. "Gloves", "Jewel 32763") as
         /// the text `whatif --item` takes
@@ -124,7 +126,7 @@ enum Command {
     },
     /// DPS of every active skill, each calculated as the main skill
     Skills {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
     },
     /// Stat changes from equipping items, changing runes, mods and gems, or
@@ -134,7 +136,7 @@ enum Command {
     /// each item its slot as `SLOT=FILE`.
     #[command(visible_alias = "what-if")]
     Whatif {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// Item text as copied in game with Ctrl+C, or a listing's `itemText` from
         /// `trade search --json`: a file, or `-` for stdin; `SLOT=FILE` puts it in that
@@ -171,15 +173,15 @@ enum Command {
         unallocate: Vec<String>,
     },
     /// What differs between two builds: class and level, passives, gems and
-    /// gear; with one build, what changed on a poe.ninja character
+    /// gear
     ///
     /// The second build can also be a Mobalytics guide saved from a browser
     /// (the page, or its `window.__PRELOADED_STATE__` as JSON), with
-    /// --variant. With one build, a poe.ninja character is compared with its
-    /// last different build seen: every command that loads a character saves
-    /// its build.
+    /// --variant. One build alone was compared with its last different
+    /// snapshot from poe.ninja, which no longer serves characters to other
+    /// programs: pass both builds.
     Diff {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// The build to compare with, as BUILD, or a saved Mobalytics guide page or state
         other: Option<String>,
@@ -193,7 +195,7 @@ enum Command {
     },
     /// The best unallocated passives within reach, including their paths
     Tree {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// What to rank by, per passive point spent
         #[arg(long, value_enum, default_value_t = Rank::Balanced)]
@@ -206,7 +208,7 @@ enum Command {
     },
     /// The mods that would help most on the item in a slot
     Upgrades {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"
         #[arg(long)]
@@ -225,7 +227,7 @@ enum Command {
     /// Without --no-market, it runs two trade searches (no login needed) and
     /// prices essences and Abyssal bones on poe.ninja.
     Craft {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// The item slot, e.g. "Gloves", "Ring 1", "Weapon 1"
         #[arg(long)]
@@ -251,7 +253,7 @@ enum Command {
     /// have ..."); the rest are listed as not modelled. With --json, `exclude`
     /// lists the dangerous mods' trade stats for waystone searches.
     Map {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// The waystone's text as copied in game with Ctrl+C, or a listing's `itemText`
         /// from `trade search --json`: a file, or `-` for stdin
@@ -260,10 +262,11 @@ enum Command {
     },
     /// The build's PoB build code, for the PoB GUI's "Import from code"
     Export {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
     },
-    /// The public characters on a poe.ninja account (`Name#1234`)
+    /// The public characters on a poe.ninja account (`Name#1234`); poe.ninja
+    /// no longer tells other programs, so this only says what to do instead
     Chars { account: String },
     /// Search item mods by text
     Mods {
@@ -282,7 +285,7 @@ enum Command {
     },
     /// The uniques that would improve a slot, with poe.ninja prices
     UniquesFor {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"; a jewel socket as
         /// "Jewel <node id>", or "jewel" for an empty allocated one
@@ -308,7 +311,7 @@ enum Command {
     /// out augments past a limit PoB counts over the whole character, and
     /// those above the character's level.
     Runes {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// Only this slot, e.g. "Weapon 1", "Body Armour", or a Martial Artist
         /// tattoo slot such as "Gloves Rune #1"
@@ -333,8 +336,8 @@ enum Command {
     /// mods at a tolerance, requiring fewer of them until enough listings match)
     /// and estimates the price from the cheapest. Needs no login.
     Price {
-        /// The build whose equipped items to price: a poe.ninja URL, account/character,
-        /// build site link, file, `-` or build code
+        /// The build whose equipped items to price: a build site link, a file, `-`
+        /// or a build code
         #[arg(required_unless_present = "item", conflicts_with = "item")]
         build: Option<String>,
         /// Item text as copied in game with Ctrl+C: a file, or `-` for stdin
@@ -363,7 +366,7 @@ enum Command {
         name: Option<String>,
         /// What to price: currency (the default), fragments, abyssal-bones, uncut-gems,
         /// lineage-gems, essences, soul-cores, idols, runes, omens, expedition,
-        /// liquid-emotions, catalysts or verisium
+        /// liquid-emotions, catalysts, verisium or forgemarks-and-bloodmarks
         #[arg(long = "type", value_parser = ExchangeType::find)]
         kind: Option<&'static ExchangeType>,
         /// The league (default: the current challenge league)
@@ -380,7 +383,7 @@ enum Command {
     /// --notes comes from you. Without --scan, it runs `trade scan` first,
     /// which takes minutes and needs `trade login`.
     Report {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// Where to write the page
         #[arg(short, long)]
@@ -422,7 +425,7 @@ enum TradeCommand {
     ///
     /// Stats are given by their trade site text or id (see `trade stats`).
     Search {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         #[arg(required_unless_present_any = ["name", "base", "filter"])]
         build: Option<String>,
         /// The item slot, e.g. "Boots", "Ring 1", "Weapon 1"; a jewel socket as
@@ -481,7 +484,7 @@ enum TradeCommand {
     },
     /// The best value upgrades across the gear slots: one weighted search per slot
     Scan {
-        /// The build: a poe.ninja URL, account/character, build site link, file, `-` or build code
+        /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// A slot to search (repeatable; default: weapons, armour, jewellery and belt)
         #[arg(long)]

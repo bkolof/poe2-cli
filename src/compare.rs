@@ -88,8 +88,9 @@ pub fn run(
     } else {
         let Some(character) = &loaded.character else {
             bail!(
-                "one BUILD compares a poe.ninja character with its last snapshot; \
-                 pass a second BUILD to compare with"
+                "one BUILD was compared with its last snapshot from poe.ninja, which \
+                 no longer serves characters to other programs; pass a second BUILD \
+                 to compare with"
             );
         };
         let Some(previous) = snapshot::previous(character)? else {
@@ -276,6 +277,7 @@ fn print_passives(diff: &Diff, value_of: &dyn Fn(&str, &str) -> String) {
         (None, "Passives"),
         (Some(1), "Weapon set 1 passives"),
         (Some(2), "Weapon set 2 passives"),
+        (Some(3), "Weapon set 3 passives"),
     ];
 
     for (weapon_set, title) in groups {
