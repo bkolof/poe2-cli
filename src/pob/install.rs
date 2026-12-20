@@ -10,12 +10,11 @@ use flate2::read::GzDecoder;
 /// The PoB-PoE2 version this binary is tested against, as the install
 /// directory and messages name it. Bumping it (and `COMMIT`) means running the
 /// stats regression test in `tests/pob.rs`.
-pub const VERSION: &str = "dev-2026-12-12";
+pub const VERSION: &str = "v0.27.0";
 
-/// The commit `VERSION` names: PoB's `dev` branch as of 2026-12-12. It has
-/// the game data of patch 1.0.0, which no PoB release or weekly `beta` build
-/// has yet.
-const COMMIT: &str = "86854871610bb027d672a9a6076dba260398d9b2";
+/// The commit `VERSION` names: PoB's release 0.27.0 of 2026-12-20, with the
+/// game data of patch 1.0.0.
+const COMMIT: &str = "fe64d19f40608af7595d4a737441c7651aa33e2f";
 
 /// Where the pinned version lives, if it is fully installed.
 pub fn installed_dir() -> Option<PathBuf> {

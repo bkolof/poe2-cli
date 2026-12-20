@@ -2,7 +2,6 @@
 
 use anyhow::{Context, Result};
 use poe2::market::{self, Price, Rates};
-use poe2::ninja::Character;
 use poe2::pob::model::{Listing, SlotNeed, UniqueCandidate};
 use poe2::trade::Total;
 use poe2::trade::price::Offer;
@@ -12,13 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::Rank;
 use crate::report::{score, score_credit};
 
-/// The league to price in: the one given, the character's own, or the
-/// current challenge league.
-pub fn league(given: Option<String>, character: Option<&Character>) -> Result<String> {
-    match (given, character) {
-        (Some(league), _) => Ok(league),
-        (None, Some(character)) => Ok(character.league.clone()),
-        (None, None) => market::current_league(),
+/// The league to price in: the one given, or the current challenge league.
+pub fn league(given: Option<String>) -> Result<String> {
+    match given {
+        Some(league) => Ok(league),
+        None => market::current_league(),
     }
 }
 

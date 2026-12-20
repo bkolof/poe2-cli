@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use poe2::market::{self, ExchangeType, Price, Rates};
-use poe2::ninja::{self, Character};
+use poe2::ninja;
 use poe2::pob::model::{
     Attributes, ConfigSetting, GemChange, Keep, RunesRequest, SlotItem, SlotMod, SlotNeed,
     SlotRunes, SlotSpirit, TradeQueryRequest, TradeStat, WhatIfRequest,
@@ -177,16 +177,14 @@ enum Command {
     ///
     /// The second build can also be a Mobalytics guide saved from a browser
     /// (the page, or its `window.__PRELOADED_STATE__` as JSON), with
-    /// --variant. One build alone was compared with its last different
-    /// snapshot from poe.ninja, which no longer serves characters to other
-    /// programs: pass both builds.
+    /// --variant.
     Diff {
         /// The build: a build site link, a file, `-` or a build code
         build: String,
         /// The build to compare with, as BUILD, or a saved Mobalytics guide page or state
-        other: Option<String>,
+        other: String,
         /// The Mobalytics guide's variant, by name, a part of its name, or id
-        #[arg(long, requires = "other")]
+        #[arg(long)]
         variant: Option<String>,
         /// Value what the second build has in the first with PoB: passives,
         /// items and support gems, each on its own
@@ -265,9 +263,6 @@ enum Command {
         /// The build: a build site link, a file, `-` or a build code
         build: String,
     },
-    /// The public characters on a poe.ninja account (`Name#1234`); poe.ninja
-    /// no longer tells other programs, so this only says what to do instead
-    Chars { account: String },
     /// Search item mods by text
     Mods {
         query: String,
@@ -299,7 +294,7 @@ enum Command {
         by: Rank,
         #[arg(long, default_value_t = 15)]
         limit: usize,
-        /// The league to price in (default: the character's, or the current league)
+        /// The league to price in (default: the current challenge league)
         #[arg(long)]
         league: Option<String>,
     },
@@ -323,7 +318,7 @@ enum Command {
         /// How many singles and sets to show per slot
         #[arg(long, default_value_t = 5)]
         limit: usize,
-        /// The league to price in (default: the character's, or the current league)
+        /// The league to price in (default: the current challenge league)
         #[arg(long)]
         league: Option<String>,
     },
@@ -352,7 +347,7 @@ enum Command {
         /// How many of the cheapest listings to fetch per item
         #[arg(long, default_value_t = 10)]
         fetch: usize,
-        /// The league (default: the character's, or the current league)
+        /// The league (default: the current challenge league)
         #[arg(long)]
         league: Option<String>,
         /// Open the search on the trade site (with --item)
@@ -517,7 +512,7 @@ struct TradeArgs {
     /// those over it at poe.ninja's rates
     #[arg(long, default_value_t = 30)]
     fetch: usize,
-    /// The league (default: the character's, or the current league)
+    /// The league (default: the current challenge league)
     #[arg(long)]
     league: Option<String>,
 }
@@ -591,24 +586,23 @@ fn main() -> Result<()> {
 
     match cli.command {
         Command::Stats { build } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let info = pob.info()?;
             let warnings = pob.warnings()?;
 
             if json {
                 let stats = pob.output()?;
-                return print_build_json(
+                return print_json(
                     &serde_json::json!({ "build": info, "warnings": warnings, "stats": stats }),
-                    loaded.character.as_ref(),
                 );
             }
 
-            report::header(&info, loaded.character.as_ref());
+            report::header(&info);
             report::warnings(&warnings, &info);
             report::sidebar(&pob.sidebar()?);
         }
         Command::Sheet { build, slot } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let sheet = pob.sheet()?;
 
             if let Some(slot) = slot {
@@ -627,7 +621,7 @@ fn main() -> Result<()> {
                 };
 
                 if json {
-                    return print_build_json(item, loaded.character.as_ref());
+                    return print_json(item);
                 }
 
                 println!("{}", item.text);
@@ -635,21 +629,21 @@ fn main() -> Result<()> {
             }
 
             if json {
-                return print_build_json(&sheet, loaded.character.as_ref());
+                return print_json(&sheet);
             }
 
-            report::header(&sheet.build, loaded.character.as_ref());
+            report::header(&sheet.build);
             report::sheet(&sheet);
         }
         Command::Skills { build } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let skills = pob.skills()?;
 
             if json {
                 return print_json(&skills);
             }
 
-            report::header(&pob.info()?, loaded.character.as_ref());
+            report::header(&pob.info()?);
             report::skills(skills);
         }
         Command::Whatif {
@@ -732,14 +726,14 @@ fn main() -> Result<()> {
                 );
             }
 
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let result = pob.what_if(&request)?;
 
             if json {
-                return print_build_json(&result, loaded.character.as_ref());
+                return print_json(&result);
             }
 
-            report::header(&pob.info()?, loaded.character.as_ref());
+            report::header(&pob.info()?);
             report::what_if(&result);
         }
         Command::Diff {
@@ -747,21 +741,14 @@ fn main() -> Result<()> {
             other,
             variant,
             value,
-        } => compare::run(
-            &build,
-            other.as_deref(),
-            variant.as_deref(),
-            value,
-            json,
-            &calc,
-        )?,
+        } => compare::run(&build, &other, variant.as_deref(), value, json, &calc)?,
         Command::Tree {
             build,
             by,
             distance,
             limit,
         } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let mut suggestions = pob.tree_suggestions(distance)?;
             suggestions.retain(|s| report::score(&s.impact, by) > 0.0);
             report::rank_by_score(&mut suggestions, |s| report::score(&s.impact, by));
@@ -772,7 +759,7 @@ fn main() -> Result<()> {
             }
 
             let info = pob.info()?;
-            report::header(&info, loaded.character.as_ref());
+            report::header(&info);
             report::tree(&suggestions, by, &info.charms);
         }
         Command::Upgrades {
@@ -781,7 +768,7 @@ fn main() -> Result<()> {
             by,
             limit,
         } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let mut upgrades = pob.slot_upgrades(&slot)?;
             upgrades
                 .upgrades
@@ -790,11 +777,11 @@ fn main() -> Result<()> {
             upgrades.upgrades.truncate(limit);
 
             if json {
-                return print_build_json(&upgrades, loaded.character.as_ref());
+                return print_json(&upgrades);
             }
 
             let info = pob.info()?;
-            report::header(&info, loaded.character.as_ref());
+            report::header(&info);
             report::upgrades(&upgrades, by, &info.charms);
         }
         Command::Map { build, item } => {
@@ -807,18 +794,15 @@ fn main() -> Result<()> {
                 );
             }
 
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let mut found = pob.map_mods(&lines)?;
             let exclude = map::judge(&mut found);
 
             if json {
-                return print_build_json(
-                    &serde_json::json!({ "map": found, "exclude": exclude }),
-                    loaded.character.as_ref(),
-                );
+                return print_json(&serde_json::json!({ "map": found, "exclude": exclude }));
             }
 
-            report::header(&pob.info()?, loaded.character.as_ref());
+            report::header(&pob.info()?);
             map::print(&found, &exclude);
         }
         Command::Craft {
@@ -829,24 +813,23 @@ fn main() -> Result<()> {
             no_market,
             trade,
         } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let found = pob.craft(&slot, &query)?;
             let market = if no_market {
                 None
             } else {
-                let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+                let market = TradeMarket::new(&trade)?;
                 let found = craft::market(&pob, &found, &require, &trade, &market)?;
                 Some((found, market.rates))
             };
 
             if json {
-                return print_build_json(
+                return print_json(
                     &serde_json::json!({ "craft": found, "market": market.as_ref().map(|m| &m.0) }),
-                    loaded.character.as_ref(),
                 );
             }
 
-            report::header(&pob.info()?, loaded.character.as_ref());
+            report::header(&pob.info()?);
             craft::report(
                 &found,
                 &query,
@@ -855,51 +838,17 @@ fn main() -> Result<()> {
             );
         }
         Command::Export { build } => {
-            // The code alone goes to stdout, to be copied or piped.
-            let snapshot_note = |character: &Character| {
-                if let Some(line) = report::snapshot_line(character) {
-                    eprintln!("{line}");
-                }
-            };
-
             // A chosen skill or config only exists once PoB has the build.
             if !calc.is_empty() {
-                let (pob, loaded) = open(&build, &calc)?;
-
-                if let Some(character) = &loaded.character {
-                    snapshot_note(character);
-                }
-
+                let (pob, _) = open(&build, &calc)?;
                 println!("{}", pob::encode_build_code(&pob.save()?)?);
                 return Ok(());
             }
 
             let source = Source::read(&build)?;
-
-            if let Source::Profile(reference) = &source {
-                let character = ninja::fetch_character(reference)?;
-                snapshot_note(&character);
-                println!("{}", character.path_of_building_export);
-                return Ok(());
-            }
-
             let pob = Pob::start(&pob::ensure_installed()?)?;
             let loaded = source.fetch(&pob)?;
-
-            if let Some(character) = &loaded.character {
-                snapshot_note(character);
-            }
-
             println!("{}", pob::encode_build_code(&loaded.xml)?);
-        }
-        Command::Chars { account } => {
-            let characters = ninja::list_characters(&account)?;
-
-            if json {
-                return print_json(&characters);
-            }
-
-            report::characters(&account, &characters);
         }
         Command::Mods { query, base } => {
             let pob = Pob::start(&pob::ensure_installed()?)?;
@@ -940,8 +889,8 @@ fn main() -> Result<()> {
             limit,
             league,
         } => {
-            let (pob, loaded) = open(&build, &calc)?;
-            let league = shop::league(league, loaded.character.as_ref())?;
+            let (pob, _) = open(&build, &calc)?;
+            let league = shop::league(league)?;
             let rates = market::currency_rates(&league)?;
             let budget = shop::budget_in_divines(budget.as_ref(), &rates)?;
             let info = pob.info()?;
@@ -954,7 +903,7 @@ fn main() -> Result<()> {
                 return print_json(&uniques);
             }
 
-            report::header(&info, loaded.character.as_ref());
+            report::header(&info);
             report::uniques_for(&slot.slot, &league, &uniques, &rates, by, &info.charms);
         }
         Command::Runes {
@@ -964,26 +913,23 @@ fn main() -> Result<()> {
             limit,
             league,
         } => {
-            let (pob, loaded) = open(&build, &calc)?;
+            let (pob, _) = open(&build, &calc)?;
             let info = pob.info()?;
             let found = pob.runes(&RunesRequest {
                 slot,
                 by: rank_id(by).into(),
             })?;
-            let league = shop::league(league, loaded.character.as_ref())?;
+            let league = shop::league(league)?;
             let prices = runes::prices(&league, &found)?;
             let level = found.level;
             let slots = runes::rank(found, &prices, by, limit);
 
             if json {
-                return print_build_json(
-                    &serde_json::json!({ "league": league, "slots": slots }),
-                    loaded.character.as_ref(),
-                );
+                return print_json(&serde_json::json!({ "league": league, "slots": slots }));
             }
 
             let rates = market::currency_rates(&league)?;
-            report::header(&info, loaded.character.as_ref());
+            report::header(&info);
             runes::print(&slots, level, &league, &rates, by);
         }
         Command::Trade(command) => trade_command(command, json, &calc)?,
@@ -996,26 +942,26 @@ fn main() -> Result<()> {
             league,
             open,
         } => {
-            let (character, items) = match (build, item) {
+            let items = match (build, item) {
                 (Some(build), _) => {
-                    let (pob, loaded) = self::open(&build, &calc)?;
+                    let (pob, _) = self::open(&build, &calc)?;
 
                     // Pricing takes a while; say first which build it prices.
                     if !json {
-                        report::header(&pob.info()?, loaded.character.as_ref());
+                        report::header(&pob.info()?);
                     }
 
-                    (loaded.character, pob.equipped_for_price()?)
+                    pob.equipped_for_price()?
                 }
                 (None, Some(path)) => {
                     // Read before PoB starts, which changes the working directory.
                     let text = item_text(read_input(&path)?);
                     let pob = Pob::start(&pob::ensure_installed()?)?;
-                    (None, vec![pob.price_item(&text)?])
+                    vec![pob.price_item(&text)?]
                 }
                 (None, None) => unreachable!("clap requires a build or --item"),
             };
-            let league = shop::league(league, character.as_ref())?;
+            let league = shop::league(league)?;
             let rates = market::currency_rates(&league)?;
             let uniques = if items.iter().any(|i| i.unique) {
                 market::unique_prices(&league)?
@@ -1063,9 +1009,8 @@ fn main() -> Result<()> {
             }
 
             if json {
-                return print_build_json(
+                return print_json(
                     &serde_json::json!({ "league": league, "items": checks, "failed": failed }),
-                    character.as_ref(),
                 );
             }
 
@@ -1140,7 +1085,7 @@ fn main() -> Result<()> {
             let output = std::path::absolute(&output)
                 .with_context(|| format!("cannot write to {}", output.display()))?;
             let (pob, loaded) = open(&build, &calc)?;
-            report::header(&pob.info()?, loaded.character.as_ref());
+            report::header(&pob.info()?);
 
             let scan = match (saved, no_scan) {
                 (_, true) => None,
@@ -1154,7 +1099,7 @@ fn main() -> Result<()> {
                     Some(scan)
                 }
                 (None, false) => {
-                    let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+                    let market = TradeMarket::new(&trade)?;
                     let slots = scan_slots(slot);
                     let (found, skipped) = market.scan(&pob, &slots, &trade)?;
                     Some(page::Scan::from_searches(
@@ -1275,8 +1220,8 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
             };
 
             let build = build.context("a search for a slot needs a build")?;
-            let (pob, loaded) = self::open(&build, calc)?;
-            let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+            let (pob, _) = self::open(&build, calc)?;
+            let market = TradeMarket::new(&trade)?;
             let target = if name.is_some() || base.is_some() {
                 Target::Item { name, base }
             } else {
@@ -1290,7 +1235,7 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
 
             // Searching takes a while; say first which build it searches for.
             if !json {
-                report::header(&pob.info()?, loaded.character.as_ref());
+                report::header(&pob.info()?);
             }
 
             let client = trade::Client::new()?;
@@ -1309,9 +1254,8 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
             }
 
             if json {
-                return print_build_json(
+                return print_json(
                     &serde_json::json!({ "league": market.league, "url": found.url, "search": found }),
-                    loaded.character.as_ref(),
                 );
             }
 
@@ -1319,12 +1263,12 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
         }
         TradeCommand::Scan { build, slot, trade } => {
             let slots = scan_slots(slot);
-            let (pob, loaded) = open(&build, calc)?;
-            let market = TradeMarket::new(&trade, loaded.character.as_ref())?;
+            let (pob, _) = open(&build, calc)?;
+            let market = TradeMarket::new(&trade)?;
 
             // The scan takes minutes; say first which build it scans for.
             if !json {
-                report::header(&pob.info()?, loaded.character.as_ref());
+                report::header(&pob.info()?);
             }
 
             let (found, skipped) = market.scan(&pob, &slots, &trade)?;
@@ -1336,16 +1280,13 @@ fn trade_command(command: TradeCommand, json: bool, calc: &Calc) -> Result<()> {
                     .collect();
                 // `report --scan` shows when the listings were fetched and
                 // the budget they were found within.
-                return print_build_json(
-                    &serde_json::json!({
-                        "league": market.league,
-                        "budget": market.budget,
-                        "fetched": ninja::format_utc(SystemTime::now()),
-                        "searches": found,
-                        "skipped": skipped,
-                    }),
-                    loaded.character.as_ref(),
-                );
+                return print_json(&serde_json::json!({
+                    "league": market.league,
+                    "budget": market.budget,
+                    "fetched": ninja::format_utc(SystemTime::now()),
+                    "searches": found,
+                    "skipped": skipped,
+                }));
             }
 
             report::trade_scan(
@@ -1381,8 +1322,8 @@ struct TradeMarket {
 }
 
 impl TradeMarket {
-    fn new(trade: &TradeArgs, character: Option<&Character>) -> Result<Self> {
-        let league = shop::league(trade.league.clone(), character)?;
+    fn new(trade: &TradeArgs) -> Result<Self> {
+        let league = shop::league(trade.league.clone())?;
         let rates = market::currency_rates(&league)?;
         let budget = shop::budget_in_divines(trade.budget.as_ref(), &rates)?;
         Ok(Self {
@@ -1923,15 +1864,15 @@ fn item_search_query(
         );
     }
 
-    let (pob, character, level) = match build {
+    let (pob, level) = match build {
         Some(build) => {
-            let (pob, loaded) = open(build, calc)?;
+            let (pob, _) = open(build, calc)?;
             let level = pob.info()?.level;
-            (pob, loaded.character, Some(level))
+            (pob, Some(level))
         }
-        None => (Pob::start(&pob::ensure_installed()?)?, None, None),
+        None => (Pob::start(&pob::ensure_installed()?)?, None),
     };
-    let market = TradeMarket::new(trade, character.as_ref())?;
+    let market = TradeMarket::new(trade)?;
     let unique = name.as_deref().and_then(|n| pob.find_unique(n).ok());
     let (item_name, item_type, ninja) = match (unique, name) {
         (Some(unique), _) => {
@@ -2092,23 +2033,6 @@ fn print_json(value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-/// A build command's JSON object, and how old poe.ninja's snapshot is when
-/// the build came from there. Other sources have none.
-#[derive(Serialize)]
-struct WithSnapshot<'a, T> {
-    #[serde(flatten)]
-    value: &'a T,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    snapshot: Option<ninja::Snapshot>,
-}
-
-fn print_build_json<T: Serialize>(value: &T, character: Option<&Character>) -> Result<()> {
-    print_json(&WithSnapshot {
-        value,
-        snapshot: character.map(|c| c.snapshot(SystemTime::now())),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2175,37 +2099,6 @@ mod tests {
         );
         assert!(calc(&["stats", "b"]).unwrap().1.is_empty());
         assert!(calc(&["stats", "b", "--config", "shocked"]).is_err());
-    }
-
-    #[test]
-    fn build_json_says_how_old_a_ninja_snapshot_is() {
-        let character: Character = serde_json::from_value(serde_json::json!({
-            "name": "Character",
-            "level": 82,
-            "class": "Monk",
-            "league": "Standard",
-            "pathOfBuildingExport": "",
-            "updatedUtc": "2026-09-25T23:26:13.939421Z",
-            "lastCheckedUtc": "2026-09-26T01:11:24.431146Z",
-        }))
-        .unwrap();
-        let stats = serde_json::json!({ "build": {}, "stats": {} });
-        let json = |character: Option<&Character>| {
-            serde_json::to_value(WithSnapshot {
-                value: &stats,
-                snapshot: character.map(|c| c.snapshot(SystemTime::now())),
-            })
-            .unwrap()
-        };
-
-        let from_ninja = json(Some(&character));
-        assert_eq!(from_ninja["stats"], serde_json::json!({}));
-        assert_eq!(
-            from_ninja["snapshot"]["checked"],
-            "2026-09-26T01:11:24.431146Z"
-        );
-        assert!(from_ninja["snapshot"]["updatedMinutesAgo"].is_u64());
-        assert_eq!(json(None), stats);
     }
 
     #[test]

@@ -36,5 +36,5 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
       - name: Install Path of Building and calculate the test build
-        run: cargo run -- stats tests/fixtures/koftespies.pob
+        run: cargo run -- stats tests/fixtures/blood-mage.pob
       - run: cargo test

@@ -9,7 +9,7 @@ use std::fs;
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
-use poe2::ninja::{self, Snapshot};
+use poe2::ninja;
 use poe2::pob::model::{
     BuildInfo, Impact, Sheet, SidebarRow, SlotNeed, StatChange, TreeSuggestion, WhatIfRequest,
 };
@@ -157,7 +157,6 @@ impl Scan {
 /// Everything the page shows, gathered from PoB.
 pub struct Page {
     info: BuildInfo,
-    snapshot: Option<Snapshot>,
     /// The build's link, when it came from one.
     link: Option<String>,
     sheet: Sheet,
@@ -232,10 +231,6 @@ pub fn gather(
 
     Ok(Page {
         info: pob.info()?,
-        snapshot: loaded
-            .character
-            .as_ref()
-            .map(|c| c.snapshot(SystemTime::now())),
         link: build.starts_with("https://").then(|| build.to_string()),
         stats: pob.output()?,
         sidebar: pob.sidebar()?,
@@ -317,10 +312,7 @@ impl Page {
     pub fn render(&self) -> String {
         let mut html = String::with_capacity(64 * 1024);
         let class = self.info.ascendancy.as_deref().unwrap_or(&self.info.class);
-        let title = match &self.snapshot {
-            Some(snapshot) => format!("{}: build report", snapshot.character),
-            None => format!("Level {} {class}: build report", self.info.level),
-        };
+        let title = format!("Level {} {class}: build report", self.info.level);
         let _ = write!(
             html,
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -349,11 +341,7 @@ impl Page {
             Some(ascendancy) => format!("{ascendancy} ({})", self.info.class),
             None => self.info.class.clone(),
         };
-        let league = self
-            .snapshot
-            .as_ref()
-            .map(|s| s.league.as_str())
-            .or(self.scan.as_ref().map(|s| s.league.as_str()));
+        let league = self.scan.as_ref().map(|s| s.league.as_str());
         let mut line = format!("Level {} {}", self.info.level, esc(&class));
 
         if let Some(league) = league {
@@ -374,10 +362,6 @@ impl Page {
                 "not a boss".into()
             };
             let _ = write!(line, " Enemy: <strong>{}</strong>{default}.", esc(&against));
-        }
-
-        if let Some(updated) = self.snapshot.as_ref().and_then(|s| s.updated.as_deref()) {
-            let _ = write!(line, " poe.ninja snapshot from {}.", esc(&utc(updated)));
         }
 
         let _ = writeln!(html, "<p class=\"sub\">{line}</p>");
@@ -781,25 +765,7 @@ impl Page {
 
     fn sources_section(&self, html: &mut String) {
         html.push_str("<footer id=\"sources\" class=\"foot\">\n<h2>Sources</h2>\n<ul>\n");
-        let build = match &self.snapshot {
-            Some(snapshot) => {
-                let mut line = format!(
-                    "The character as poe.ninja saw it: {}",
-                    esc(&snapshot.character)
-                );
-
-                if let Some(updated) = &snapshot.updated {
-                    let _ = write!(line, ", updated {}", esc(&utc(updated)));
-                }
-
-                if let Some(checked) = &snapshot.checked {
-                    let _ = write!(line, ", checked {}", esc(&utc(checked)));
-                }
-
-                line
-            }
-            None => "A Path of Building build code or file".into(),
-        };
+        let build = "A Path of Building build code or file";
         let link = self.link.as_ref().map_or(String::new(), |l| {
             format!(
                 " (<a href=\"{}\" target=\"_blank\" rel=\"noopener\">source</a>)",
@@ -1296,8 +1262,7 @@ mod tests {
         let listing = boots.listings.iter_mut().find(|l| l.best_value).unwrap();
         listing.listing.name = "<img src=x onerror=alert(1)> & \"Pace\"".into();
         let loaded = LoadedBuild {
-            xml: pob::decode_build_code(include_str!("../tests/fixtures/koftespies.pob")).unwrap(),
-            character: None,
+            xml: pob::decode_build_code(include_str!("../tests/fixtures/blood-mage.pob")).unwrap(),
         };
         let pob = Pob::start(&dir).unwrap();
         pob.load(&loaded.xml).unwrap();
@@ -1323,7 +1288,7 @@ mod tests {
         for text in [
             "Top moves",
             "What Path of Building assumes",
-            "Do you use Power Charges?",
+            "Have you Crit Recently?",
             "Open on trade site",
             "Seller: <code>Seller#",
             "Run the search",
@@ -1399,8 +1364,7 @@ mod tests {
             without: None,
         });
         let loaded = LoadedBuild {
-            xml: pob::decode_build_code(include_str!("../tests/fixtures/koftespies.pob")).unwrap(),
-            character: None,
+            xml: pob::decode_build_code(include_str!("../tests/fixtures/blood-mage.pob")).unwrap(),
         };
         let pob = Pob::start(&dir).unwrap();
         pob.load(&loaded.xml).unwrap();

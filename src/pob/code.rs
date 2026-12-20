@@ -37,17 +37,17 @@ mod tests {
 
     #[test]
     fn decodes_build_code() {
-        let code = include_str!("../../tests/fixtures/koftespies.pob");
+        let code = include_str!("../../tests/fixtures/blood-mage.pob");
 
         let xml = decode_build_code(code).unwrap();
 
-        assert!(xml.contains(r#"className="Monk""#));
-        assert!(xml.contains(r#"level="79""#));
+        assert!(xml.contains(r#"className="Witch""#));
+        assert!(xml.contains(r#"level="86""#));
     }
 
     #[test]
     fn encodes_what_it_decodes() {
-        let xml = decode_build_code(include_str!("../../tests/fixtures/koftespies.pob")).unwrap();
+        let xml = decode_build_code(include_str!("../../tests/fixtures/blood-mage.pob")).unwrap();
 
         let code = encode_build_code(&xml).unwrap();
 

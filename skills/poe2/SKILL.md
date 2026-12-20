@@ -48,8 +48,8 @@ poe.ninja lets other programs read its economy data only: its API reference
 (https://poe.ninja/docs/api) names the builds, profiles and Path of Building
 endpoints as internal. So `poe2` no longer reads a character from a
 poe.ninja profile URL or from `account/character` (`Name#1234/Char`), nor a
-build from a `poe.ninja/poe2/pob/...` link, and `poe2 chars` no longer lists
-an account's characters: each only prints that explanation. When the user
+build from a `poe.ninja/poe2/pob/...` link, and there is no `poe2 chars`
+any more: such a BUILD is refused with that explanation. When the user
 names their character or build that way, tell them, and ask for the build
 itself: they import the character in Path of Building (Import/Export
 Build), then give you the build file PoB saved, the build code it generates,
@@ -204,10 +204,8 @@ runes, craft, trade search and scan, report, export, ...).
   prints just that text; edit it (a mod line, a `Rune:` line) and pass it to
   `whatif --slot SLOT --item FILE`.
 - `skills` calculates each skill as if it were the main skill, including the
-  weapons' default attacks, marked `(default attack)`. The pinned PoB leaves
-  the default attacks out for now (a gap in its 1.0 data that PoB is fixing),
-  so a build may list none. DPS in `stats`, `whatif`, `tree` and `upgrades`
-  is the main skill's only; say so.
+  weapons' default attacks, marked `(default attack)`. DPS in `stats`,
+  `whatif`, `tree` and `upgrades` is the main skill's only; say so.
 - "Per use" skills (cooldowns, combos) are rated by PoB by damage per use,
   not per second; do not compare them with DPS figures. For them, attack,
   cast and cooldown speed look worthless: 20% attack speed raises "Attack
@@ -271,8 +269,10 @@ runes, craft, trade search and scan, report, export, ...).
 - A build keeps the passive tree of the game version it was saved with: one
   from before 1.0 is still calculated on its old tree (`sheet` and the
   numbers follow that tree), while the user's character has been moved to
-  the 1.0 tree. Ask for a current export rather than judging passives from an
-  old one.
+  the 1.0 tree. It also loses its quest rewards, which 1.0 turned into
+  passives: Spirit, resistances and charm slots come out low, and the Spirit
+  and resistance warnings fire for that reason. Ask for a current export
+  rather than judging an old one.
 - A build exported by a site can come without weapon set passives: `sheet`
   then shows their points as `weapon sets 0 of N` even when the user has
   spent them, and the numbers leave them out. Ask, or use a build saved by
@@ -303,6 +303,11 @@ example), including another weapon set (the swap set, or a third one the
 build gains) when it has a weapon. Name such a set's slot to compare there
 anyway; it is compared with that set active. Charms are compared only in the
 charm slots the build has.
+
+When the main skill comes from the item in the slot (a staff's or a
+sceptre's skill), the new item is compared with the skill it grants. One that
+does not grant it is still compared, with a problem saying the numbers are
+for another skill; compare that one with `--skill`.
 
 Several changes are compared together with the unchanged build, in one
 result:
@@ -414,9 +419,7 @@ lacks, `-` the reverse.
     game or PoB are real and are valued. What PoB does not know (a gem or
     mod id) is listed at the end.
 - "What changed", "what did I do since": pass two exports of the build, the
-  earlier one as BUILD and the current one as OTHER. One BUILD alone used to
-  be compared with the character's last snapshot from poe.ninja, which no
-  longer serves characters, and now only says so. When the user has no
+  earlier one as BUILD and the current one as OTHER. When the user has no
   earlier export, keep the current one in a file for the next time.
 - `--value` adds PoB's value for each piece OTHER has, added on its own to
   BUILD: each missing keystone, notable and ascendancy passive with its

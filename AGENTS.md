@@ -14,8 +14,13 @@ local checkout links it into the agent's skills directory.
 - Install the binary the user runs: `mise x -- cargo install --path . --root ~/.local`.
   Reinstall after every change that should reach `poe2` on PATH.
 - `tests/pob.rs` runs against the real pinned PoB and skips itself when PoB is
-  not installed yet. Its fixture, `tests/fixtures/koftespies.pob`, is the
-  user's character.
+  not installed yet. Its fixture, `tests/fixtures/blood-mage.pob`, is a
+  public level 86 Blood Mage from poe.ninja, saved again with the pinned PoB
+  so its stored stats are that PoB's. poe.ninja's PoB predates the quest
+  reward nodes, so they were allocated by hand: 16 of the 19, with the
+  choices its export recorded as quest config, which reproduces poe.ninja's
+  Spirit, life, energy shield and resistances. The three logbook rewards are
+  left out, and the Clan Relics choice is a guess.
 
 ## Layout
 
@@ -27,10 +32,9 @@ local checkout links it into the agent's skills directory.
   - `install.rs` downloads the pinned PoB commit (`COMMIT`, named by
     `VERSION`) into the local data directory.
 - `src/source.rs` turns a BUILD argument into build XML.
-- `src/ninja.rs` holds poe.ninja's characters as its profile API served
-  them. poe.ninja closed that API to other programs, so the lookups make no
-  request and say what to pass instead. `src/market.rs` is poe.ninja prices,
-  the one thing still read from it, cached on disk for an hour.
+- `src/ninja.rs` is what poe2 may use of poe.ninja: the HTTP agent, and why
+  characters and build pastes there are refused. `src/market.rs` is
+  poe.ninja prices, the one thing read from it, cached on disk for an hour.
 - `src/trade/` is the pathofexile.com trade API: session storage, and rate
   limits saved to disk across runs.
 - `src/main.rs` holds the clap commands, `src/report.rs` the text output and
@@ -42,11 +46,11 @@ local checkout links it into the agent's skills directory.
   calculations. Examples: `build.calcsTab:GetMiscCalculator()` (the calculator
   behind PoB's tooltips) for comparisons, `build.displayStats` for stat lists,
   PoB's `TradeQueryGenerator` and `TradeQueryRequests` for trade.
-- The PoB source to read is in `~/.local/share/poe2/pob/dev-2026-12-12/src`
-  (`%LOCALAPPDATA%\poe2\pob\dev-2026-12-12\src` on Windows).
+- The PoB source to read is in `~/.local/share/poe2/pob/v0.27.0/src`
+  (`%LOCALAPPDATA%\poe2\pob\v0.27.0\src` on Windows).
 - For quick Lua experiments, the Podman image `localhost/poe2-pob:v0.23.1`
   runs a script against that directory:
-  `podman run --rm --network=none --entrypoint luajit -v ~/.local/share/poe2/pob/dev-2026-12-12:/pob:ro,z -v <dir>:/work:ro,z -w /pob/src localhost/poe2-pob:v0.23.1 /work/x.lua`,
+  `podman run --rm --network=none --entrypoint luajit -v ~/.local/share/poe2/pob/v0.27.0:/pob:ro,z -v <dir>:/work:ro,z -w /pob/src localhost/poe2-pob:v0.23.1 /work/x.lua`,
   where the script `dofile`s copies of `boot.lua` and `api.lua`. The image
   only provides LuaJIT and lua-utf8: its tag names the PoB it was built with,
   which the mount replaces.
@@ -60,10 +64,9 @@ local checkout links it into the agent's skills directory.
   - PoB classes are constructed as `new("Item"):Item(raw)`; `new` refuses
     constructor arguments.
 - Verify changes against the real build, not only the tests:
-  `poe2 stats tests/fixtures/koftespies.pob`, or a current build of the
+  `poe2 stats tests/fixtures/blood-mage.pob`, or a current build of the
   user's (ask for a build file, code or link: poe.ninja no longer serves
-  characters). The fixture predates 1.0 and stays on the 0.5 passive tree it
-  was saved with; trade and price checks use the current challenge league
+  characters); trade and price checks use the current challenge league
   unless `--league` names another.
 
 ## Reference
@@ -132,9 +135,7 @@ Facts checked against the live services; recheck them when something breaks.
     (the "per use" skills).
   - Skills granted by the tree carry `group.source = "Tree:<id>"`. Weapons'
     default attacks are generated groups with `group.source = "Default Attack"`,
-    bound to their weapon's set. The pinned commit generates none: its 1.0
-    data export keys them by another weapon class than `CalcSetup.lua` looks
-    up, which PoB-PoE2 #2761 fixes.
+    bound to their weapon's set.
   - A skill an item grants lives in a group of that item (`group.sourceItem`,
     `group.slot`, a `source` naming the item). Equipping another item for real
     removes the group and appends one for the new item's skill, and
@@ -172,7 +173,12 @@ Facts checked against the live services; recheck them when something breaks.
   - PoB keeps a passive tree per game version (`0_1` to `1_0`). A build stays
     on the tree it was saved with until converted
     (`build.treeTab:ConvertToVersion`), which drops passives the new tree
-    lacks.
+    lacks. Loading a build on an older tree loads that tree as well, about
+    two seconds; boot loads only the newest.
+  - Quest rewards are passive nodes since 1.0 (PoB-PoE2 #2951 and #2970), and
+    their config options are gone: a build from before 1.0 loses its quest
+    rewards (Spirit, resistances, charm slots), while a 1.0 import has them
+    as allocated nodes.
   - The weighted-search defaults are `FullDPS` 1.0 and `TotalEHP` 0.5.
   - The main skill is `build.mainSocketGroup` and that group's
     `mainActiveSkill` (an index into its `displaySkillList`, which only

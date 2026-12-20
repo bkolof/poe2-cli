@@ -1525,16 +1525,15 @@ end
 -- real. PoB keeps a skill an item grants in a group of that item: replacing
 -- the item removes the group and makes one for the new item, and the main
 -- skill is left on whichever group took the old one's place. The group the
--- new item's skill got becomes the main one, and an item without the skill is
--- an error, as there is nothing left to compare.
+-- new item's skill got becomes the main one. An item without the skill leaves
+-- the main skill on another group, and the problem returned says so: a
+-- comparison that stops here would also stop a report or a list of slots.
 local function followMainSkill(ref)
 	local groups = build.skillsTab.socketGroupList
 
 	if not ref or groups[build.mainSocketGroup] == ref.group then
-		return
+		return nil
 	end
-
-	local name = ref.name or "the main skill"
 
 	for index, group in ipairs(groups) do
 		local gem = group.gemList[1]
@@ -1544,18 +1543,36 @@ local function followMainSkill(ref)
 			recalculate()
 
 			for skillIndex, activeSkill in ipairs(group.displaySkillList or {}) do
-				if build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill) == ref.name and skillIndex ~= (group.mainActiveSkill or 1) then
-					group.mainActiveSkill = skillIndex
-					recalculate()
+				if build.calcsTab.calcs.getActiveSkillDisplayName(activeSkill) == ref.name then
+					if skillIndex ~= (group.mainActiveSkill or 1) then
+						group.mainActiveSkill = skillIndex
+						recalculate()
+					end
+
+					break
 				end
 			end
 
-			return
+			return nil
 		end
 	end
 
-	error(string.format("%s is granted by the item in %s, and the item replacing it does not grant it; compare another skill with --skill",
-		name, ref.slot or "its slot"), 0)
+	local now = mainSkillRef()
+	return string.format("%s is granted by the item in %s, and the item replacing it does not grant it, so the numbers are %s; compare another skill with --skill",
+		ref.name or "the main skill", ref.slot or "its slot",
+		now and now.name and ("for " .. now.name) or "without a main skill")
+end
+
+-- A result's problems with the main skill's loss first, as problems() gives
+-- none as nil.
+local function withLostSkill(found, lost)
+	if not lost then
+		return found
+	end
+
+	found = found or {}
+	table.insert(found, 1, lost)
+	return found
 end
 
 local function whatIfTogether(request, override)
@@ -1612,7 +1629,7 @@ local function whatIfTogether(request, override)
 			table.insert(supports, support)
 		end
 	end, function()
-		followMainSkill(mainSkill)
+		local lost = followMainSkill(mainSkill)
 
 		-- A support applies when a skill of its group has it in its effect
 		-- list. A disabled group, or one on a weapon set PoB is not
@@ -1638,7 +1655,7 @@ local function whatIfTogether(request, override)
 
 		-- The recalculation's warnings, and the augment limits of the pass.
 		local output = build.calcsTab:GetMiscCalculator()(override)
-		return { output = output, warnings = itemWarningLines() }
+		return { output = output, warnings = itemWarningLines(), lost = lost }
 	end)
 
 	local charmNoted = charmed and charmNote("the changes'")
@@ -1654,11 +1671,17 @@ local function whatIfTogether(request, override)
 		notes = #notes > 0 and notes or nil,
 		results = { {
 			changes = compare(baseOutput, measured.output),
-			problems = problems(baseOutput, measured.output, newWarnings(baseWarnings, measured.warnings)),
+			problems = withLostSkill(problems(baseOutput, measured.output, newWarnings(baseWarnings, measured.warnings)), measured.lost),
 			thresholds = thresholdMoves(baseOutput, measured.output),
 			impact = whatIfImpact(baseOutput, measured.output),
 		} },
 	}
+end
+
+-- 1 for a passive that costs a point, 0 for one that is free to allocate,
+-- such as a quest reward, as PoB's own count (`CountAllocNodes`) has it.
+local function costsPoint(node)
+	return node.isFreeAllocate and 0 or 1
 end
 
 -- Stat changes from equipping an item (in every slot it fits, or one slot)
@@ -1690,7 +1713,7 @@ function poe2.whatIf(request)
 			for _, pathNode in ipairs(node.path) do
 				if not pathNode.alloc and not override.addNodes[pathNode] then
 					override.addNodes[pathNode] = true
-					count = count + 1
+					count = count + costsPoint(pathNode)
 				end
 			end
 
@@ -1709,7 +1732,7 @@ function poe2.whatIf(request)
 			for _, dependent in ipairs(node.depends or { node }) do
 				if not override.removeNodes[dependent] then
 					override.removeNodes[dependent] = true
-					count = count + 1
+					count = count + costsPoint(dependent)
 				end
 			end
 
@@ -1743,7 +1766,6 @@ function poe2.whatIf(request)
 
 	local item = parseItem(request.item)
 	local itemsTab = build.itemsTab
-	local itemSet = itemsTab.activeItemSet
 	itemsTab:UpdateSockets()
 
 	-- A jewel socket holds a jewel only when it is, or is being, allocated.
@@ -1756,7 +1778,7 @@ function poe2.whatIf(request)
 		end
 	end
 
-	local activeSet = itemSet.weaponSet
+	local activeSet = itemsTab.activeItemSet.weaponSet
 	local slots = { {}, {}, {} }
 	local charms = charmLimit()
 
@@ -1779,11 +1801,17 @@ function poe2.whatIf(request)
 	local _, baseWarnings = withItemWarnings(function() return calcFunc({}) end)
 	local mainSkill = mainSkillRef()
 
-	local function compareIn(slotNames, calc, base, baseWarnings)
+	-- Equipping an item for real puts PoB's undo state back, which replaces
+	-- the active item set with a copy: the set is looked up at every switch.
+	local function showWeaponSet(set)
+		itemsTab.activeItemSet.weaponSet = set
+	end
+
+	local function compareIn(slotNames, calc, setBase, baseWarnings)
 		for _, slotName in ipairs(slotNames) do
 			local slot = itemsTab.slots[slotName]
 			local current = itemsTab.items[slot.selItemId]
-			local output, warnings
+			local base, output, warnings, lost = setBase
 
 			-- A timeless jewel conquers the passives in its radius, which PoB
 			-- applies to the tree when the jewel is socketed, never through a
@@ -1797,20 +1825,23 @@ function poe2.whatIf(request)
 			-- skill at its level, whatever the new item grants. Equipped for
 			-- real, the new item's skill is compared. PoB calculates the main
 			-- skill's weapon set, so the Items tab's set stays as the build
-			-- has it, which keeps the recalculation from rebinding skills.
+			-- has it, which keeps the recalculation from rebinding skills; the
+			-- base is calculated with that set too, so both sides match.
 			elseif mainSkill and mainSkill.group.sourceItem and mainSkill.slot == slotName then
-				local shownSet = itemSet.weaponSet
-				itemSet.weaponSet = activeSet
+				local shownSet = itemsTab.activeItemSet.weaponSet
+				showWeaponSet(activeSet)
 				recalculate()
 				local known = itemWarningLines()
+				base = calcFunc({})
 				local equipped = withChanges(function() equip(slotName, item) end, function()
-					followMainSkill(mainSkill)
+					local lost = followMainSkill(mainSkill)
 					local passives = { addNodes = override.addNodes, removeNodes = override.removeNodes }
-					return { output = build.calcsTab:GetMiscCalculator()(passives), warnings = itemWarningLines() }
+					return { output = build.calcsTab:GetMiscCalculator()(passives), warnings = itemWarningLines(), lost = lost }
 				end)
-				itemSet.weaponSet = shownSet
+				showWeaponSet(shownSet)
 				output = equipped.output
 				warnings = newWarnings(known, equipped.warnings)
+				lost = equipped.lost
 			else
 				override.repSlotName = slotName
 				override.repItem = item
@@ -1822,7 +1853,7 @@ function poe2.whatIf(request)
 				slot = slotName,
 				replacing = current and current.name,
 				changes = compare(base, output),
-				problems = problems(base, output, warnings),
+				problems = withLostSkill(problems(base, output, warnings), lost),
 				thresholds = thresholdMoves(base, output),
 				impact = whatIfImpact(base, output),
 			})
@@ -1843,12 +1874,12 @@ function poe2.whatIf(request)
 			-- recalculated after the switch: PoB would then bind every skill
 			-- the other set's current weapons cannot use to this set, and they
 			-- would stay bound.
-			itemSet.weaponSet = otherSet
+			showWeaponSet(otherSet)
 			local ok, err = pcall(function()
 				local otherBase, otherWarnings = withItemWarnings(function() return calcFunc({}) end)
 				compareIn(otherSlots, calcFunc, otherBase, otherWarnings)
 			end)
-			itemSet.weaponSet = activeSet
+			showWeaponSet(activeSet)
 
 			if not ok then
 				error(err, 0)
@@ -4314,15 +4345,18 @@ end
 -- A fetch response with the skills its items grant as implicit lines. PoB's
 -- trade window leaves a listing's `grantedSkills` out of the item text, so a
 -- staff would come without its spell and a sceptre without its Spirit skill.
--- The lines are written as PoB's character import writes them.
+-- The lines are written as PoB's character import writes them. A listing
+-- gone since the search is a null in `result`: decoded as dkjson's null, it
+-- keeps its place, where a hole would stop the walk and the encoding.
 local function withGrantedSkills(body)
-	local decoded = dkjson.decode(body)
+	local decoded = dkjson.decode(body, 1, dkjson.null)
 	local changed = false
 
 	for _, entry in ipairs(decoded and decoded.result or {}) do
 		local item = type(entry) == "table" and entry.item
 
 		for _, skill in ipairs(item and item.grantedSkills or {}) do
+			-- The value is the line's text after the label, "Level 13 Firebolt".
 			local level = skill.values and skill.values[1] and skill.values[1][1]
 
 			if skill.name and level then
@@ -4368,7 +4402,8 @@ function poe2.listingTexts(bodies)
 	local items = {}
 
 	for _, body in ipairs(bodies) do
-		local decoded = dkjson.decode(body)
+		-- A listing gone since the search is a null, kept in its place.
+		local decoded = dkjson.decode(body, 1, dkjson.null)
 		local kept = {}
 
 		for _, entry in ipairs(decoded and decoded.result or {}) do

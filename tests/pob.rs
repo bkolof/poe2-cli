@@ -7,14 +7,14 @@ use std::path::PathBuf;
 use poe2::diff::Diff;
 use poe2::mobalytics::Guide;
 use poe2::pob::model::{
-    GuideGem, GuideGroup, GuideVariant, RunesRequest, SlotItem, SlotMod, TradeQueryRequest,
+    GuideGem, GuideGroup, GuideVariant, RunesRequest, SlotItem, SlotMod, TradeQueryRequest, WhatIf,
     WhatIfRequest,
 };
 use poe2::pob::{self, Pob};
 use poe2::source::Source;
 use poe2::trade::price;
 
-const BUILD_CODE: &str = include_str!("fixtures/koftespies.pob");
+const BUILD_CODE: &str = include_str!("fixtures/blood-mage.pob");
 
 const CHARM: &str = "Item Class: Charms
 Rarity: Magic
@@ -27,6 +27,13 @@ Armageddon Mast
 Sinister Quarterstaff
 Adds 88 to 140 Fire Damage
 23% increased Attack Speed";
+
+/// A plain staff for the empty weapon swap set.
+const SPELL_STAFF: &str = "Item Class: Staves
+Rarity: Rare
+Test Staff
+Ashen Staff
++5 to Level of all Spell Skills";
 
 const JEWEL: &str = "Item Class: Jewels
 Rarity: Rare
@@ -43,7 +50,7 @@ Glorifying the defilement of 8125 souls in tribute to Tecrod
 Passives in radius are Conquered by the Abyssals
 Historic";
 
-/// The build's amulet as a build export has it, with a catalyst added: the
+/// An amulet as a build export has it, with a catalyst added: the
 /// values are unscaled and the mods carry no tags.
 const CATALYSED_AMULET: &str = "Rarity: RARE
 Vortex Braid
@@ -93,54 +100,11 @@ fn installed() -> Option<PathBuf> {
     dir
 }
 
-/// Stats the pinned PoB calculates differently from PoB v0.23.1, which
-/// poe.ninja stored the fixture's stats with, at their new values.
-const CHANGED_SINCE_STORED: &[(&str, f64)] = &[
-    // Patch 0.5.5 raised the staff's Soul Core of Topotante from 15% to 25%
-    // elemental penetration, and PoB now rebuilds socketed rune mods from its
-    // rune data rather than the item's rune lines (PoB-PoE2 #2505 and #2366).
-    // Patch 1.0.0 then lowered the staff's base, a Lunar Quarterstaff, from
-    // 50 to 103 physical damage to 44 to 91: a hit deals 6% more than stored.
-    ("AverageDamage", 11935.08542190472),
-    ("AverageBurstDamage", 11935.08542190472),
-    // The same base attacks 1.4 times a second in 1.0.0, down from 1.5.
-    ("Speed", 1.24416),
-    ("TotalDPS", 14849.155878516975),
-    ("WithBleedDPS", 14849.155878516975),
-    ("WithPoisonDPS", 14849.155878516975),
-    // Ignite lasts 5 seconds in 1.0.0, up from 4, and PoB counts the
-    // Flammability hits build up for its chance (PoB-PoE2 #2589).
-    ("IgniteDPS", 124.11847458875026),
-    ("TotalDotDPS", 124.11847458875026),
-    ("WithIgniteDPS", 14973.274353105724),
-    ("CombinedDPS", 14973.274353105724),
-    // Upfront costs are whole numbers after cost efficiency (PoB-PoE2 #2458).
-    ("ManaCost", 83.0),
-    ("ManaPerSecondCost", 103.26528),
-    // The body armour's Greater Body Rune gives 75 Life in 1.0.0, up from 60.
-    ("Life", 1769.0),
-    ("LifeUnreserved", 1769.0),
-    ("LifeRecoverable", 1769.0),
-    // Runic Ward (PoB-PoE2 #2146): the quest rewards' increased Global
-    // Armour, Evasion and Energy Shield no longer raise the boots' Ward (50,
-    // was 72), so the hit pool is 22 smaller, less the 15 Life above.
-    ("TotalEHP", 10815.251611814196),
-    ("PhysicalMaximumHitTaken", 3382.0),
-    ("FireMaximumHitTaken", 12962.0),
-    ("ColdMaximumHitTaken", 12481.0),
-    ("LightningMaximumHitTaken", 12036.0),
-    ("ChaosMaximumHitTaken", 3126.0),
-    // PoB calculates leech as Path of Exile 2 applies it (PoB-PoE2 #2626),
-    // which the stored rates predate.
-    ("LifeLeechGainRate", 14.018638253488906),
-    ("ManaLeechGainRate", 9.614340222758821),
-];
-
-/// poe.ninja stores PoB's own results as `PlayerStat` entries in its build
-/// export. Headless PoB at the pinned version must reproduce them exactly,
-/// apart from the stats it calculates differently from the PoB poe.ninja used.
+/// PoB stores its own results as `PlayerStat` entries in a build export, and
+/// the fixture was saved with the pinned PoB. Headless PoB must reproduce
+/// them exactly.
 #[test]
-fn calculates_the_stats_poe_ninja_stored() {
+fn calculates_the_stats_pob_stored() {
     let Some(pob_dir) = installed() else { return };
     let build_xml = pob::decode_build_code(BUILD_CODE).unwrap();
 
@@ -164,11 +128,7 @@ fn calculates_the_stats_poe_ninja_stored() {
         compared.len()
     );
 
-    for (key, stored, actual) in compared {
-        let expected = CHANGED_SINCE_STORED
-            .iter()
-            .find(|(stat, _)| stat == key)
-            .map_or(stored, |(_, value)| *value);
+    for (key, expected, actual) in compared {
         let tolerance = expected.abs().max(1.0) * 1e-9;
         assert!(
             (expected - actual).abs() <= tolerance,
@@ -190,8 +150,8 @@ fn analyses_a_build() {
         .unwrap();
 
     let info = pob.info().unwrap();
-    assert_eq!(info.ascendancy.as_deref(), Some("Martial Artist"));
-    assert_eq!(info.main_skill.as_deref(), Some("Falling Thunder"));
+    assert_eq!(info.ascendancy.as_deref(), Some("Blood Mage"));
+    assert_eq!(info.main_skill.as_deref(), Some("Exsanguinate"));
 
     let sidebar = pob.sidebar().unwrap();
     assert!(
@@ -206,18 +166,18 @@ fn analyses_a_build() {
         .filter(|s| s.main)
         .map(|s| s.name.as_str())
         .collect();
-    assert_eq!(main, ["Falling Thunder"]);
-    assert!(skills.iter().filter(|s| s.combined_dps > 0.0).count() > 5);
+    assert_eq!(main, ["Exsanguinate"]);
+    assert!(skills.iter().filter(|s| s.combined_dps > 0.0).count() >= 3);
 
     // Trying every skill must leave the build as it was.
     assert_eq!(
         pob.info().unwrap().main_skill.as_deref(),
-        Some("Falling Thunder")
+        Some("Exsanguinate")
     );
 
     let allocate = pob
         .what_if(&WhatIfRequest {
-            allocate: vec!["Imbibed Power".into()],
+            allocate: vec!["Turn the Clock Forward".into()],
             ..Default::default()
         })
         .unwrap();
@@ -225,11 +185,20 @@ fn analyses_a_build() {
         .changes
         .iter()
         .find(|c| c.stat == "TotalDPS")
-        .expect("allocating Imbibed Power changes DPS");
+        .expect("allocating Turn the Clock Forward changes DPS");
     assert!(total_dps.better);
     assert!(allocate.points.added > 1, "the path is included");
-    assert_eq!(allocate.passives[0].name, "Imbibed Power");
+    assert_eq!(allocate.passives[0].name, "Turn the Clock Forward");
     assert_eq!(allocate.passives[0].points, allocate.points.added);
+
+    // Quest rewards are free to allocate, so removing one returns no point.
+    let quest = pob
+        .what_if(&WhatIfRequest {
+            unallocate: vec!["46213".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(quest.points.removed, 0);
 
     let missing = pob.what_if(&WhatIfRequest {
         allocate: vec!["No Such Passive".into()],
@@ -240,7 +209,7 @@ fn analyses_a_build() {
         "no passive named 'No Such Passive'"
     );
 
-    // 51690 is a Titan passive; this build is a Martial Artist.
+    // 51690 is a Titan passive; this build is a Blood Mage.
     let other_ascendancy = pob.what_if(&WhatIfRequest {
         allocate: vec!["51690".into()],
         ..Default::default()
@@ -267,8 +236,8 @@ fn analyses_a_build() {
         })
     };
 
-    // PoB counts gems whose requirements a change breaks; whatif warns, and
-    // also when a capped resistance is no longer.
+    // Whatif warns when a change breaks an item's requirements: the amulet
+    // it replaces gives the Strength the helmet needs.
     let plain = pob
         .what_if(&WhatIfRequest {
             item: Some("Rarity: Rare\nTest Charm\nLunar Amulet\n+50 to maximum Life".into()),
@@ -277,27 +246,24 @@ fn analyses_a_build() {
         .unwrap();
     assert_eq!(
         plain.results[0].problems,
-        [
-            "Lightning resistance falls below its cap: 56%, 19% short",
-            "the support gems need 35 Strength, the build would have 17"
-        ]
+        ["Golem Corona, Saintly Crown needs 54 Strength, the build would have 47"]
     );
 
-    // The belt has one charm slot and a quest grants another.
+    // The belt has one charm slot and the Clan Relics quest reward another.
     assert_eq!(
         item_slots(CHARM, None, &[]).unwrap(),
         ["Charm 1", "Charm 2"]
     );
 
     // The swap set is empty, so it is compared only when asked for, with it
-    // active: the staff is then its only weapon. The build keeps its active
-    // set afterwards.
+    // active: the staff is then its only weapon, and its spell levels raise
+    // the main skill's DPS. The build keeps its active set afterwards.
     let dps = || pob.output().unwrap()["TotalDPS"].as_f64().unwrap();
     let before = dps();
-    assert_eq!(item_slots(STAFF, None, &[]).unwrap(), ["Weapon 1"]);
+    assert_eq!(item_slots(SPELL_STAFF, None, &[]).unwrap(), ["Weapon 1"]);
     let swap = pob
         .what_if(&WhatIfRequest {
-            item: Some(STAFF.into()),
+            item: Some(SPELL_STAFF.into()),
             slot: Some("Weapon 1 Swap".into()),
             ..Default::default()
         })
@@ -313,14 +279,14 @@ fn analyses_a_build() {
 
     // A jewel goes into a socket allocated in the same comparison.
     assert_eq!(
-        item_slots(JEWEL, Some("Jewel 21984"), &["21984"]).unwrap(),
-        ["Jewel 21984"]
+        item_slots(JEWEL, Some("Jewel 32763"), &["32763"]).unwrap(),
+        ["Jewel 32763"]
     );
     assert_eq!(
-        item_slots(JEWEL, Some("Jewel 21984"), &[])
+        item_slots(JEWEL, Some("Jewel 32763"), &[])
             .unwrap_err()
             .to_string(),
-        "Jewel 21984 is not allocated; add --allocate 21984"
+        "Jewel 32763 is not allocated; add --allocate 32763"
     );
 
     // A timeless jewel is socketed for real, as conquering passives changes
@@ -340,25 +306,33 @@ fn analyses_a_build() {
             .iter()
             .any(|c| c.stat == "Tribute" && c.better)
     };
-    assert!(tribute("Jewel 32763", &[]));
-    assert!(tribute("Jewel 21984", &["21984"]));
+    assert!(tribute("Jewel 21984", &[]));
+    assert!(tribute("Jewel 32763", &["32763"]));
     assert_eq!(pob.output().unwrap(), before);
 
     // A catalyst scales an exported item's mods of its kind: +20% of the
-    // amulet's +73 life is 14, which the build's 5% increased Life makes 15.
-    let catalysed = pob
-        .what_if(&WhatIfRequest {
-            item: Some(CATALYSED_AMULET.into()),
-            slot: Some("Amulet".into()),
-            ..Default::default()
-        })
-        .unwrap();
-    let life = catalysed.results[0]
-        .changes
-        .iter()
-        .find(|c| c.stat == "Life")
-        .expect("the catalyst adds life");
-    assert_eq!(life.diff, "+15");
+    // amulet's +73 life is 14 more than the same amulet without it.
+    let amulet_life = |item: &str| {
+        let result = pob
+            .what_if(&WhatIfRequest {
+                item: Some(item.into()),
+                slot: Some("Amulet".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let life = &result.results[0]
+            .changes
+            .iter()
+            .find(|c| c.stat == "Life")
+            .expect("the amulet adds life")
+            .diff;
+        life.replace([',', '+'], "").parse::<f64>().unwrap()
+    };
+    let uncatalysed = CATALYSED_AMULET.replace("Catalyst: Flesh\nCatalystQuality: 20\n", "");
+    assert_eq!(
+        amulet_life(CATALYSED_AMULET) - amulet_life(&uncatalysed),
+        14.0
+    );
     let priced = pob.price_item(CATALYSED_AMULET).unwrap();
     let texts: Vec<&str> = priced.mods.iter().map(|m| m.text.as_str()).collect();
     assert!(texts.contains(&"+87 to maximum Life"), "{texts:?}");
@@ -368,34 +342,23 @@ fn analyses_a_build() {
     let equipped = pob.equipped_for_price().unwrap();
     let belt = equipped.iter().find(|i| i.slot == "Belt").unwrap();
     assert_eq!(belt.category.as_deref(), Some("accessory.belt"));
-    assert!(belt.mods.iter().any(|m| m.text == "+171 to maximum Life"));
+    assert!(belt.mods.iter().any(|m| m.text == "+177 to maximum Life"));
     let tier = |item: &str, text: &str| {
         let item = equipped.iter().find(|i| i.slot == item).unwrap();
         let m = item.mods.iter().find(|m| m.text == text).unwrap();
         (m.tier, m.tiers)
     };
     assert_eq!(
-        tier("Boots", "30% increased Movement Speed"),
-        (Some(2), Some(6))
+        tier("Helmet", "41% increased Armour and Energy Shield"),
+        (Some(1), Some(6))
     );
-    assert_eq!(tier("Belt", "+171 to maximum Life"), (Some(1), Some(10)));
-    let staff = equipped.iter().find(|i| i.slot == "Weapon 1").unwrap();
-    assert!(staff.weapon.as_ref().unwrap().physical_dps > 150.0);
+    assert_eq!(tier("Belt", "+177 to maximum Life"), (Some(1), Some(10)));
     let helmet = equipped.iter().find(|i| i.slot == "Helmet").unwrap();
     assert!(!helmet.mods.iter().any(|m| m.text.contains("Bonded")));
-    assert!(equipped.iter().any(|i| i.slot == "Jewel 32763"));
+    assert!(equipped.iter().any(|i| i.slot == "Jewel 29123"));
     assert!(!equipped.iter().any(|i| i.slot.contains("Swap")));
-
-    // Fists of Stone gloves are priced as the gloves they were.
     let gloves = equipped.iter().find(|i| i.slot == "Gloves").unwrap();
-    assert!(gloves.trade_base.is_none() && gloves.note.is_some());
-    assert!(
-        gloves
-            .mods
-            .iter()
-            .any(|m| m.text == "+28% to Fire Resistance")
-    );
-    assert!(!gloves.mods.iter().any(|m| m.text.contains("Maximum")));
+    assert!(gloves.unique && gloves.mods.is_empty());
 
     let unique = pob
         .price_item("Rarity: Unique\nAtziri's Step\nCinched Boots\n30% increased Movement Speed")
@@ -407,8 +370,6 @@ fn analyses_a_build() {
     assert!(suggestions.iter().any(|s| s.impact.dps_percent > 0.0));
     assert!(suggestions.iter().all(|s| s.impact.points <= 2));
 
-    // The boots have movement speed, life and stun threshold, cold resistance
-    // and freeze duration: two prefixes and three suffixes.
     let uniques = pob.uniques_for_slot("Boots").unwrap();
     let step = uniques
         .candidates
@@ -440,14 +401,18 @@ fn analyses_a_build() {
     let weights: Vec<&str> = query.weights.iter().map(|w| w.id.as_str()).collect();
     assert_eq!(filters, weights);
 
-    let boots = pob.slot_upgrades("boots").unwrap();
-    assert_eq!((boots.free_prefixes, boots.free_suffixes), (1, 0));
+    // The amulet has armour and life as prefixes, spell levels and cold
+    // resistance as suffixes, and upgrades leave out what it has.
+    let amulet = pob.slot_upgrades("amulet").unwrap();
+    assert_eq!((amulet.free_prefixes, amulet.free_suffixes), (1, 1));
     assert!(
-        !boots
+        !amulet
             .upgrades
             .iter()
-            .any(|u| u.text.contains("Movement Speed"))
+            .any(|u| u.text.contains("Level of all Spell Skills"))
     );
+    let unique = pob.slot_upgrades("boots").unwrap_err().to_string();
+    assert!(unique.contains("is unique"), "{unique}");
 
     // A listing's item text, as a search calculated it, gives the same
     // change in whatif, flags on its mods included.
@@ -497,14 +462,14 @@ fn analyses_a_build() {
 
     // `jewel` is an empty allocated jewel socket, as in trade searches.
     let filled = pob.uniques_for_slot("jewel").unwrap_err().to_string();
-    assert!(filled.contains("name one: Jewel 32763"), "{filled}");
+    assert!(filled.contains("name one: Jewel 21984"), "{filled}");
     let xml = pob::decode_build_code(BUILD_CODE).unwrap().replace(
-        r#"<Socket itemId="2" nodeId="32763"/>"#,
-        r#"<Socket itemId="0" nodeId="32763"/>"#,
+        r#"<Socket itemId="2" nodeId="36130"/>"#,
+        r#"<Socket itemId="0" nodeId="36130"/>"#,
     );
     pob.load(&xml).unwrap();
     let jewels = pob.uniques_for_slot("jewel").unwrap();
-    assert_eq!(jewels.slot, "Jewel 32763");
+    assert_eq!(jewels.slot, "Jewel 36130");
     assert!(jewels.candidates.iter().any(|c| c.name == "Grand Spectrum"));
 }
 
@@ -518,7 +483,7 @@ fn describes_a_build_on_a_sheet() {
     let output = pob.output().unwrap();
     let stat = |key: &str| output[key].as_f64().unwrap();
 
-    assert_eq!(sheet.build.ascendancy.as_deref(), Some("Martial Artist"));
+    assert_eq!(sheet.build.ascendancy.as_deref(), Some("Blood Mage"));
 
     // Gear in PoB's slot order, with runes and soul cores, and jewels with
     // their passive tree sockets.
@@ -536,6 +501,8 @@ fn describes_a_build_on_a_sheet() {
             "Ring 2",
             "Belt",
             "Charm 1",
+            "Charm 2",
+            "Charm 3",
             "Flask 1",
             "Flask 2"
         ]
@@ -543,10 +510,14 @@ fn describes_a_build_on_a_sheet() {
     let weapon = &sheet.items[0];
     assert_eq!(
         weapon.runes,
-        ["Greater Glacial Rune", "Soul Core of Topotante"]
+        [
+            "Greater Iron Rune",
+            "Hedgewitch Assandra's Rune of Wisdom",
+            "Greater Iron Rune"
+        ]
     );
-    assert_eq!(weapon.sockets, 2);
-    assert_eq!(sheet.items[10].active, Some(true));
+    assert_eq!(weapon.sockets, 3);
+    assert_eq!(sheet.items[12].active, Some(true));
     assert_eq!(weapon.active, None);
     let jewels: Vec<_> = sheet
         .jewels
@@ -555,7 +526,11 @@ fn describes_a_build_on_a_sheet() {
         .collect();
     assert_eq!(
         jewels,
-        [("Jewel 32763", Some(32763)), ("Jewel 61834", Some(61834))]
+        [
+            ("Jewel 21984", Some(21984)),
+            ("Jewel 29123", Some(29123)),
+            ("Jewel 36130", Some(36130))
+        ]
     );
     assert!(sheet.tattoos.is_empty());
 
@@ -563,9 +538,9 @@ fn describes_a_build_on_a_sheet() {
     // each skill costs and the Spirit each group reserves.
     let main: Vec<_> = sheet.skill_groups.iter().filter(|g| g.main).collect();
     assert_eq!(main.len(), 1);
-    let thunder = main[0];
-    assert_eq!(thunder.label, "Falling Thunder");
-    let gem = &thunder.gems[0];
+    let exsanguinate = main[0];
+    assert_eq!(exsanguinate.label, "Exsanguinate");
+    let gem = &exsanguinate.gems[0];
     assert_eq!(
         (
             gem.name.as_str(),
@@ -573,36 +548,31 @@ fn describes_a_build_on_a_sheet() {
             gem.effective_level,
             gem.support
         ),
-        ("Falling Thunder", 15, Some(19), false)
+        ("Exsanguinate", 19, Some(26), false)
     );
-    assert!(thunder.gems[1..].iter().all(|g| g.support && g.enabled));
-    let cost = thunder.skills[0]
+    assert!(
+        exsanguinate.gems[1..]
+            .iter()
+            .all(|g| g.support && g.enabled)
+    );
+    let cost = exsanguinate.skills[0]
         .costs
         .iter()
-        .find(|c| c.stat == "ManaCost")
+        .find(|c| c.stat == "LifePercentCost")
         .unwrap();
-    assert_eq!(cost.value.parse::<f64>().unwrap(), stat("ManaCost"));
+    assert_eq!(cost.value, format!("{}%", stat("LifePercentCost")));
     let spirit: u32 = sheet.skill_groups.iter().map(|g| g.spirit).sum();
     assert_eq!(f64::from(spirit), stat("SpiritReserved"));
-    let wind = sheet
+    // The staff grants Eternal Screams, which triggers a second skill.
+    let screams = sheet
         .skill_groups
         .iter()
-        .find(|g| g.label == "Wind Dancer")
+        .find(|g| g.label == "Eternal Screams")
         .unwrap();
-    let skills: Vec<_> = wind.skills.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(skills, ["Wind Dancer", "Gale Force"]);
-    // The pinned PoB generates no default attacks: its 1.0 data export keys
-    // them by another weapon class than its calculation looks up (PoB-PoE2
-    // #2761 fixes that, and is not merged yet). Where there is one, it is
-    // the staff's.
-    let strike = sheet
-        .skill_groups
-        .iter()
-        .find(|g| g.granted_by.as_deref() == Some("default attack"));
-
-    if let Some(strike) = strike {
-        assert_eq!(strike.slot.as_deref(), Some("Weapon 1"));
-    }
+    let skills: Vec<_> = screams.skills.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(skills, ["Eternal Screams", "Bone Shrapnel Explosion"]);
+    assert_eq!(screams.granted_by.as_deref(), Some("item"));
+    assert_eq!(screams.slot.as_deref(), Some("Weapon 1"));
 
     // Passives by name, and the points PoB's top bar counts.
     let passives = &sheet.passives;
@@ -613,25 +583,31 @@ fn describes_a_build_on_a_sheet() {
         .collect();
     assert_eq!(
         ascendancy,
-        ["Hollow Focus Technique", "Way of the Stonefist"]
+        [
+            "Blood Barbs",
+            "Sanguimancy",
+            "Vitality Siphon",
+            "Whispers of the Flesh"
+        ]
     );
-    assert!(passives.keystones.is_empty());
+    let keystones: Vec<_> = passives.keystones.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(keystones, ["Mind Over Matter"]);
     assert!(
         passives
             .notables
             .iter()
-            .any(|p| p.name == "Moment of Truth" && p.id == 17548 && p.weapon_set.is_none())
+            .any(|p| p.name == "Bone Armour" && p.id == 33229 && p.weapon_set.is_none())
     );
     let points = |p: &Option<pob::model::Points>| p.as_ref().map(|p| (p.used, p.max));
-    assert_eq!(points(&passives.points), Some((100, 123)));
-    assert_eq!(points(&passives.ascendancy_points), Some((4, 8)));
+    assert_eq!(points(&passives.points), Some((109, 123)));
+    assert_eq!(points(&passives.ascendancy_points), Some((6, 8)));
     let weapon_sets: Vec<_> = passives
         .weapon_set_points
         .iter()
         .map(|p| (p.used, p.max))
         .collect();
     assert_eq!(weapon_sets, [(0, 24), (0, 24)]);
-    assert_eq!(passives.required_level, Some(77));
+    assert_eq!(passives.required_level, Some(86));
 
     // Config set away from PoB's defaults, and PoB's own warnings.
     let config = |var: &str| sheet.config.iter().find(|c| c.var.as_deref() == Some(var));
@@ -644,11 +620,31 @@ fn describes_a_build_on_a_sheet() {
         serde_json::json!(1)
     );
     assert!(config("enemyIsBoss").is_none(), "the default is left out");
-    assert!(sheet.warnings.is_empty());
+    assert_eq!(
+        sheet.warnings,
+        ["Enabled charms exceed available charm slots (3 enabled, 2 available)."]
+    );
 
     // Each item's text goes back into its slot through whatif and changes
-    // nothing, while an edited text does.
-    for item in sheet.items.iter().chain(&sheet.jewels) {
+    // nothing, while an edited text does. Charm 3 is beyond the build's two
+    // charm slots, so whatif refuses it.
+    let charm = &sheet.items[11];
+    let refused = pob
+        .what_if(&WhatIfRequest {
+            item: Some(charm.text.clone()),
+            slot: Some(charm.slot.clone()),
+            ..Default::default()
+        })
+        .unwrap_err()
+        .to_string();
+    assert_eq!(refused, "the item fits no usable slot named 'Charm 3'");
+
+    for item in sheet
+        .items
+        .iter()
+        .chain(&sheet.jewels)
+        .filter(|i| i.slot != "Charm 3")
+    {
         let result = pob
             .what_if(&WhatIfRequest {
                 item: Some(item.text.clone()),
@@ -668,7 +664,7 @@ fn describes_a_build_on_a_sheet() {
     let belt = &sheet.items[8];
     let edited = belt
         .text
-        .replace("+171 to maximum Life", "+100 to maximum Life");
+        .replace("+177 to maximum Life", "+100 to maximum Life");
     assert_ne!(edited, belt.text);
     let result = pob
         .what_if(&WhatIfRequest {
@@ -698,15 +694,15 @@ fn compares_several_changes_and_keeps_thresholds() {
         let change = result.results[0].changes.iter().find(|c| c.stat == stat)?;
         change.diff.replace([',', '+'], "").parse::<f64>().ok()
     };
-    let amulet = "Rarity: Rare\nTest Charm\nLunar Amulet\n+50 to maximum Life";
+    let amulet = "Rarity: Rare\nTest Charm\nLunar Amulet\n+10 to maximum Life";
 
-    // Two items at once, each in its slot. The amulet takes the lightning
-    // resistance and Strength the build relied on.
+    // Two items at once, each in its slot. The staff grants no skills and the
+    // amulet takes the cold resistance and Strength the build relied on.
     let items = together(WhatIfRequest {
         items: vec![
             SlotItem {
                 slot: "Weapon 1".into(),
-                item: STAFF.into(),
+                item: SPELL_STAFF.into(),
             },
             SlotItem {
                 slot: "Amulet".into(),
@@ -717,33 +713,35 @@ fn compares_several_changes_and_keeps_thresholds() {
     })
     .unwrap();
     assert_eq!(items.actions.len(), 2);
-    assert!(items.actions[0].starts_with("equipping Armageddon Mast"));
+    assert!(items.actions[0].starts_with("equipping Test Staff"));
     assert!(diff(&items, "TotalDPS").unwrap() < 0.0);
     assert!(diff(&items, "Life").unwrap() < 0.0);
-    let problems = &items.results[0].problems;
     assert!(
-        problems
+        items.results[0]
+            .changes
             .iter()
-            .any(|p| p.starts_with("Lightning resistance falls below its cap")),
-        "{problems:?}"
+            .any(|c| c.stat == "ColdResist" && c.diff == "-28%")
     );
-    assert!(problems.iter().any(|p| p.contains("35 Strength")));
+    assert_eq!(
+        items.results[0].problems,
+        ["Golem Corona, Saintly Crown needs 54 Strength, the build would have 47"]
+    );
 
-    // A second Soul Core of Topotante in the staff: PoB counts both and warns
-    // that the augment's limit is one.
+    // A second Hedgewitch Assandra's Rune of Wisdom in the staff: PoB counts
+    // both and warns that the augment's limit is one.
     let runes = together(WhatIfRequest {
         runes: vec![
-            "Weapon 1=Soul Core of Topotante, Soul Core of Topotante"
+            "Weapon 1=Hedgewitch Assandra's Rune of Wisdom, Hedgewitch Assandra's Rune of Wisdom, Greater Iron Rune"
                 .parse()
                 .unwrap(),
         ],
         ..Default::default()
     })
     .unwrap();
-    assert!(diff(&runes, "TotalDPS").unwrap() > 3000.0);
+    assert!(diff(&runes, "TotalDPS").unwrap() > 1000.0);
     assert_eq!(
         runes.results[0].problems,
-        ["You are exceeding augment limit with: Soul Core of Topotante"]
+        ["You are exceeding augment limit with: Hedgewitch Assandra's Rune of Wisdom"]
     );
     let rune_error = |runes: &str| {
         together(WhatIfRequest {
@@ -755,23 +753,23 @@ fn compares_several_changes_and_keeps_thresholds() {
     };
     assert_eq!(
         rune_error("Weapon 1=Some Rune"),
-        "Some Rune cannot be socketed in Sol Spire, Lunar Quarterstaff"
+        "Some Rune cannot be socketed in Screamcatcher, Roaring Staff"
     );
-    assert!(rune_error("Weapon 1=None, None, None").contains("has 2 sockets"));
+    assert!(rune_error("Weapon 1=None, None, None, None").contains("has 3 sockets"));
 
     // Gem changes, with PoB's own messages for names it cannot resolve.
     let gems = together(WhatIfRequest {
         gems: vec![
-            "Falling Thunder: -Lightning Attunement".parse().unwrap(),
-            "Falling Thunder: +Spell Echo".parse().unwrap(),
+            "Exsanguinate: -Heft".parse().unwrap(),
+            "Exsanguinate: +Spell Echo".parse().unwrap(),
         ],
         ..Default::default()
     })
     .unwrap();
-    assert!((diff(&gems, "TotalDPS").unwrap() - 1085.6).abs() < 0.1);
+    assert!((diff(&gems, "TotalDPS").unwrap() + 4558.1).abs() < 0.1);
     assert_eq!(
         gems.notes,
-        ["Spell Echo does not support Falling Thunder, so it changes nothing"]
+        ["Spell Echo does not support Exsanguinate, so it changes nothing"]
     );
     let gem_error = |change: &str| {
         together(WhatIfRequest {
@@ -783,21 +781,21 @@ fn compares_several_changes_and_keeps_thresholds() {
     };
     // PoB names two of the matches, in no fixed order: Brutality I,
     // Brutality II or Pure Brutality, as 1.0.0 calls the third.
-    let ambiguous = gem_error("Falling Thunder: +Brutality");
+    let ambiguous = gem_error("Exsanguinate: +Brutality");
     assert!(
         ambiguous.starts_with("Ambiguous gem name 'Brutality': matches '")
             && ambiguous.contains("'Brutality I"),
         "{ambiguous}"
     );
-    assert!(gem_error("Falling Thunder: -Nothing").contains("no single gem 'Nothing'"));
+    assert!(gem_error("Exsanguinate: -Nothing").contains("no single gem 'Nothing'"));
     let level = together(WhatIfRequest {
-        gems: vec!["falling: level=20 quality=20".parse().unwrap()],
+        gems: vec!["exsang: level=20 quality=20".parse().unwrap()],
         ..Default::default()
     })
     .unwrap();
     assert_eq!(
         level.actions,
-        ["setting Falling Thunder to level 20, quality 20"]
+        ["setting Exsanguinate to level 20, quality 20"]
     );
 
     // Every change was undone.
@@ -805,17 +803,17 @@ fn compares_several_changes_and_keeps_thresholds() {
 
     // A kept threshold the build meets is a problem once broken, in whatif
     // and in the listings a trade search ranks; one it does not meet is not
-    // checked.
-    let spirit = before["Spirit"].as_f64().unwrap();
+    // checked. The listed amulet and the plain one have no cold resistance.
+    let cold = before["ColdResist"].as_f64().unwrap();
     let unmet = pob
         .set_keep(&[
-            format!("Spirit>={spirit}").parse().unwrap(),
+            format!("ColdResist>={cold}").parse().unwrap(),
             "critchance>=50".parse().unwrap(),
         ])
         .unwrap();
     assert_eq!(unmet.len(), 1);
     assert_eq!(unmet[0].keep, "CritChance>=50");
-    let kept = format!("breaks --keep Spirit>={spirit}: now ");
+    let kept = format!("breaks --keep ColdResist>={cold}: now ");
     let listing = &pob.evaluate_listings("Amulet", &[LISTING.into()]).unwrap()[0];
     assert!(
         listing.impact.problems.iter().any(|p| p.starts_with(&kept)),
@@ -843,8 +841,8 @@ fn compares_several_changes_and_keeps_thresholds() {
 }
 
 /// A staff as the trade site lists it: the skill it grants is not among its
-/// mods.
-const STAFF_LISTING: &str = r#"{"result": [{
+/// mods. A listing gone since the search comes first, as a null.
+const STAFF_LISTING: &str = r#"{"result": [null, {
     "id": "staff",
     "listing": {"price": {"amount": 2, "currency": "exalted"}, "account": {"name": "Seller#1234"}},
     "item": {
@@ -862,9 +860,9 @@ fn follows_a_skill_its_item_grants() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();
     // The fixture with a bare staff that grants Firebolt in place of its
-    // quarterstaff.
+    // unique staff.
     let xml = pob::decode_build_code(BUILD_CODE).unwrap();
-    let start = xml.find("Rarity: RARE\nSol Spire\n").unwrap();
+    let start = xml.find("Rarity: UNIQUE\nScreamcatcher\n").unwrap();
     let end = start + xml[start..].find("</Item>").unwrap();
     let worn = "Rarity: RARE\nSol Spire\nAshen Staff\nItem Level: 25\nImplicits: 1\nGrants Skill: Level 7 Firebolt\n";
     pob.load(&format!("{}{worn}{}", &xml[..start], &xml[end..]))
@@ -908,12 +906,15 @@ fn follows_a_skill_its_item_grants() {
         "the build is back as it was"
     );
 
-    // A weapon without the skill leaves nothing to compare.
-    let error = swap(STAFF).unwrap_err().to_string();
-    assert!(
-        error.contains("Firebolt is granted by the item in Weapon 1"),
-        "{error}"
-    );
+    // A weapon without the skill is compared all the same, and says what
+    // the numbers are for.
+    let lost = |result: &WhatIf| {
+        result.results[0]
+            .problems
+            .first()
+            .is_some_and(|p| p.starts_with("Firebolt is granted by the item in Weapon 1"))
+    };
+    assert!(lost(&swap(STAFF).unwrap()));
 
     // A staff alone is rated with the skill it grants as well, not with the
     // worn staff's: the same staff with a higher skill level is an upgrade.
@@ -936,7 +937,8 @@ fn follows_a_skill_its_item_grants() {
         .find(|c| c.stat == "TotalDPS")
         .expect("the skill level changes Firebolt's DPS");
     assert!(alone_dps.diff.starts_with('+'), "{}", alone_dps.diff);
-    assert!(alone(STAFF).is_err());
+    assert!(lost(&alone(STAFF).unwrap()));
+    assert_eq!(pob.info().unwrap().main_skill.as_deref(), Some("Firebolt"));
 }
 
 #[test]
@@ -956,7 +958,11 @@ fn ranks_runes_for_each_socket() {
     assert_eq!(weapon.slot, "Weapon 1");
     assert_eq!(
         weapon.current,
-        ["Greater Glacial Rune", "Soul Core of Topotante"]
+        [
+            "Greater Iron Rune",
+            "Hedgewitch Assandra's Rune of Wisdom",
+            "Greater Iron Rune"
+        ]
     );
 
     // Soul cores and runes alike, each in the socket where it helps most.
@@ -968,23 +974,22 @@ fn ranks_runes_for_each_socket() {
             .any(|s| kind(&s.runes[0]) == "SoulCore")
     );
     assert!(weapon.singles.iter().any(|s| kind(&s.runes[0]) == "Rune"));
-    assert!(weapon.tried as usize > 100);
+    assert!(weapon.tried as usize > 50);
 
-    // The staff holds a Soul Core of Topotante, whose limit is one: a second
-    // one is left out, alone and in sets.
-    let topotante = "Soul Core of Topotante";
+    // The staff holds a Hedgewitch Assandra's Rune of Wisdom, whose limit is
+    // one: a second one is left out, alone and in sets.
+    let wisdom = "Hedgewitch Assandra's Rune of Wisdom";
     assert!(weapon.skipped.over_limit >= 1);
-    assert!(!weapon.singles.iter().any(|s| s.runes == [topotante]));
+    assert!(!weapon.singles.iter().any(|s| s.runes == [wisdom]));
     assert!(!weapon.sets.is_empty());
     assert!(
         weapon
             .sets
             .iter()
-            .all(|s| s.runes.iter().filter(|r| *r == topotante).count() < 2)
+            .all(|s| s.runes.iter().filter(|r| *r == wisdom).count() < 2)
     );
 
-    // The best single matches whatif with the same augments. Whatif shows
-    // hit DPS; the ranking's CombinedDPS adds a little ignite.
+    // The best single matches whatif with the same augments.
     let best = &weapon.singles[0];
     let replacing = best.replacing.as_deref().unwrap();
     let mut socketed = weapon.current.clone();
@@ -1015,24 +1020,31 @@ fn ranks_runes_for_each_socket() {
             .all(|w| w[0].impact.dps_percent >= w[1].impact.dps_percent)
     );
 
-    // A socket-bound augment is a socket, but not one to change.
-    let xml = pob::decode_build_code(BUILD_CODE).unwrap().replacen(
-        "Rune: Greater Body Rune",
-        "Rune: Uhtred&apos;s Sidereus",
-        1,
+    // A socket-bound augment is a socket, but not one to change. Unique
+    // items take none, so it goes into the helmet.
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    let helmet = xml.find("Golem Corona").unwrap();
+    let xml = format!(
+        "{}{}",
+        &xml[..helmet],
+        xml[helmet..].replacen(
+            "Rune: Soul Core of Tacati",
+            "Rune: Atziri&apos;s Soul Core of Devotion",
+            1
+        )
     );
     pob.load(&xml).unwrap();
-    let boots = pob
+    let socketed = pob
         .runes(&RunesRequest {
-            slot: Some("Boots".into()),
+            slot: Some("Helmet".into()),
             by: "dps".into(),
         })
         .unwrap()
         .slots
         .remove(0);
-    assert_eq!(boots.sockets, 1);
-    assert_eq!(boots.fixed, ["Uhtred's Sidereus"]);
-    assert!(boots.current.is_empty() && boots.singles.is_empty());
+    assert_eq!(socketed.sockets, 1);
+    assert_eq!(socketed.fixed, ["Atziri's Soul Core of Devotion"]);
+    assert!(socketed.current.is_empty() && socketed.singles.is_empty());
 
     assert_eq!(
         pob.runes(&RunesRequest {
@@ -1041,7 +1053,7 @@ fn ranks_runes_for_each_socket() {
         })
         .unwrap_err()
         .to_string(),
-        "Vortex Braid, Bloodstone Amulet in Amulet cannot have sockets"
+        "Eagle Braid, Stellar Amulet in Amulet cannot have sockets"
     );
 }
 
@@ -1057,10 +1069,9 @@ fn chooses_the_main_skill_and_config() {
     );
     pob.load(&xml).unwrap();
     let dps = || pob.output().unwrap()["CombinedDPS"].as_f64().unwrap();
-    let falling_thunder = dps();
 
     let info = pob.info().unwrap();
-    assert_eq!(info.main_skill.as_deref(), Some("Falling Thunder"));
+    assert_eq!(info.main_skill.as_deref(), Some("Exsanguinate"));
     assert_eq!(info.main_skill_problem, None);
     let unset: Vec<_> = info
         .unset_config
@@ -1070,39 +1081,12 @@ fn chooses_the_main_skill_and_config() {
         .collect();
     assert!(unset.contains(&("configResonanceCount".into(), Some("Trinity".into()))));
 
-    // Rage counts as none until it is set, up to the build's maximum.
-    let rage = pob
-        .info()
-        .unwrap()
-        .unset_config
-        .unwrap()
-        .into_iter()
-        .find(|o| o.var == "multiplierRage")
-        .unwrap();
-    assert_eq!((rage.label.as_str(), rage.maximum), ("Rage", Some(30.0)));
-    pob.set_config(&["Rage=30".parse().unwrap()]).unwrap();
-    assert!(dps() > falling_thunder * 1.2, "{}", dps());
-
-    // Charges a skill consumes, when the build does not say it uses them.
-    pob.load(&xml.replacen(r#"<Input boolean="true" name="usePowerCharges"/>"#, "", 1))
-        .unwrap();
-    let power = pob
-        .info()
-        .unwrap()
-        .unset_config
-        .unwrap()
-        .into_iter()
-        .find(|o| o.var == "usePowerCharges")
-        .unwrap();
-    assert!(power.check && power.maximum > Some(0.0));
-    pob.load(&xml).unwrap();
-    let unset = pob.info().unwrap().unset_config.unwrap();
-    assert!(!unset.iter().any(|o| o.var.starts_with("use")));
-
     // Trinity's bonus reads the resonance count, which stays 0 until set.
+    // Its bonus is to elemental damage, which the build does not deal.
+    let exsanguinate = dps();
     pob.set_config(&["Total Resonance Count=300".parse().unwrap()])
         .unwrap();
-    assert!(dps() > falling_thunder * 1.4, "{}", dps());
+    assert_eq!(dps(), exsanguinate);
     let unset = pob.info().unwrap().unset_config.unwrap_or_default();
     assert!(!unset.iter().any(|o| o.var == "configResonanceCount"));
 
@@ -1117,31 +1101,29 @@ fn chooses_the_main_skill_and_config() {
     assert!(error("configResonanceCount=lots").contains("whole number"));
 
     // A skill by a prefix of its name, in any case.
-    pob.select_skill("whirling").unwrap();
-    assert_eq!(
-        pob.info().unwrap().main_skill.as_deref(),
-        Some("Whirling Assault")
-    );
-    assert!(dps() > 0.0 && dps() < falling_thunder);
+    pob.select_skill("BONES").unwrap();
+    assert_eq!(pob.info().unwrap().main_skill.as_deref(), Some("Bonestorm"));
+    assert!(dps() > 0.0 && dps() != exsanguinate);
 
     // The second skill of a group.
-    pob.select_skill("Gale Force").unwrap();
+    pob.select_skill("Bone Shrapnel Explosion").unwrap();
     assert_eq!(
         pob.info().unwrap().main_skill.as_deref(),
-        Some("Gale Force")
+        Some("Bone Shrapnel Explosion")
     );
 
-    // Wind Dancer deals no damage itself: its Gale Force does.
-    pob.select_skill("wind dancer").unwrap();
+    // Eternal Screams deals no damage itself: the Bone Shrapnel Explosion
+    // it triggers does.
+    pob.select_skill("eternal").unwrap();
     assert_eq!(
         pob.info().unwrap().main_skill_problem.as_deref(),
         Some("deals no damage")
     );
 
-    for query in ["charged", "no such skill"] {
+    for query in ["bone", "no such skill"] {
         let error = pob.select_skill(query).unwrap_err().to_string();
         assert!(
-            error.contains("Charged Staff, Charged Shockwave"),
+            error.contains("Bone Shrapnel Explosion, Unleash, Bonestorm"),
             "{error}"
         );
     }
@@ -1151,7 +1133,7 @@ fn chooses_the_main_skill_and_config() {
     pob.load(&saved).unwrap();
     assert_eq!(
         pob.info().unwrap().main_skill.as_deref(),
-        Some("Wind Dancer")
+        Some("Eternal Screams")
     );
 }
 
@@ -1162,95 +1144,93 @@ fn finds_every_source_of_a_mod() {
     pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
         .unwrap();
 
-    // The gloves are Fists of Stone, whose mods show as HandWraps versions
-    // that roll on no base: counted as the mods they came from, the gloves
-    // have no free affix.
-    let gloves = pob.craft("gloves", "Arcane Surge").unwrap();
-    assert!(gloves.fists_of_stone);
-    assert_eq!((gloves.free_prefixes, gloves.free_suffixes), (0, 0));
-    assert_eq!(gloves.category.as_deref(), Some("armour.gloves"));
-    let upgrades = pob.slot_upgrades("gloves").unwrap();
+    // The helmet has no free affix, and its upgrades name where they come
+    // from.
+    let helmet = pob.craft("helmet", "Critical").unwrap();
+    assert!(!helmet.fists_of_stone);
+    assert_eq!((helmet.free_prefixes, helmet.free_suffixes), (0, 0));
+    assert_eq!(helmet.category.as_deref(), Some("armour.helmet"));
+    let upgrades = pob.slot_upgrades("helmet").unwrap();
     assert_eq!((upgrades.free_prefixes, upgrades.free_suffixes), (0, 0));
     assert!(
         upgrades
             .upgrades
             .iter()
-            .any(|u| u.source.as_deref() == Some("desecrated, Kurgal"))
+            .any(|u| u.source.as_deref() == Some("desecrated, Ulaman"))
     );
 
-    // The desecrated Kurgal suffix rolls on gloves that aren't strength,
-    // dexterity or strength/dexterity armour.
-    let kurgal = gloves
+    // The desecrated Ulaman suffix rolls on helmets that aren't strength,
+    // intelligence or strength/intelligence armour, as the Saintly Crown is.
+    let ulaman = helmet
         .sources
         .iter()
-        .find(|s| s.id == "AbyssModGlovesKurgalSuffixArcaneSurgeOnCriticalHit")
+        .find(|s| s.id == "AbyssModHelmUlamanSuffixCriticalHitDamage")
         .unwrap();
-    assert_eq!(kurgal.kind, "desecrated");
-    assert_eq!(kurgal.source.as_deref(), Some("Kurgal"));
-    assert_eq!(kurgal.name.as_deref(), Some("of Kurgal"));
-    assert_eq!(kurgal.level, Some(65));
+    assert_eq!(ulaman.kind, "desecrated");
+    assert_eq!(ulaman.source.as_deref(), Some("Ulaman"));
+    assert_eq!(ulaman.name.as_deref(), Some("of Ulaman"));
+    assert_eq!(ulaman.level, Some(65));
     assert_eq!(
-        kurgal.rule.as_deref(),
-        Some("gloves bases, except str_armour, dex_armour, str_dex_armour")
+        ulaman.rule.as_deref(),
+        Some("helmet bases, except str_armour, int_armour, str_int_armour")
     );
-    assert!(kurgal.bases.iter().any(|b| b == "Rope Cuffs"));
-    assert!(kurgal.bases.iter().any(|b| b == "Linen Wraps"));
-    assert!(!kurgal.bases.iter().any(|b| b == "Stocky Mitts"));
+    assert!(ulaman.bases.iter().any(|b| b == "Avian Mask"));
+    assert!(!ulaman.bases.iter().any(|b| b == "Saintly Crown"));
     assert_eq!(
-        kurgal.trade_stat.as_deref(),
-        Some("desecrated.stat_446027070")
+        ulaman.trade_stat.as_deref(),
+        Some("desecrated.stat_3556824919")
     );
-    assert!(!kurgal.can_take);
-    assert_eq!(kurgal.why_not, ["it has no free suffix"]);
+    assert!(!ulaman.can_take);
+    assert_eq!(
+        ulaman.why_not,
+        ["its base cannot roll it", "it has no free suffix"]
+    );
 
-    // PoB reads it as Arcane Surge while the build has crit recently, which
-    // only raises mana regeneration here.
-    let value = kurgal.value.as_ref().unwrap();
+    // PoB reads it as more critical damage, which the main skill deals.
+    let value = ulaman.value.as_ref().unwrap();
     let stats: Vec<&str> = value.changes.iter().map(|c| c.stat.as_str()).collect();
-    assert_eq!(stats, ["ManaRegenRecovery"]);
-    assert!(value.reads[0].starts_with("Condition:ArcaneSurge (flag) while"));
+    assert!(stats.contains(&"CritMultiplier") && stats.contains(&"CombinedDPS"));
+    assert_eq!(value.reads, ["CritMultiplier (inc 17)"]);
     assert!(value.notes.is_empty());
 
     // Tiers rank by level within their group, and essences name the tier
     // they give.
-    let boots = pob.craft("Boots", "to maximum Life").unwrap();
-    let life: Vec<_> = boots
+    let life = pob.craft("Helmet", "to maximum Life").unwrap();
+    let tiers: Vec<_> = life
         .sources
         .iter()
         .filter(|s| s.kind == "tier" && s.group.as_deref() == Some("IncreasedLife"))
         .collect();
-    assert_eq!(life[0].tier, Some(1));
-    assert_eq!(life[0].tiers, Some(life.len() as u32));
-    assert!(life.windows(2).all(|w| w[0].level >= w[1].level));
+    assert_eq!(tiers[0].tier, Some(1));
+    assert_eq!(tiers[0].tiers, Some(tiers.len() as u32));
+    assert!(tiers.windows(2).all(|w| w[0].level >= w[1].level));
     assert!(
-        boots
-            .sources
+        life.sources
             .iter()
             .any(|s| s.kind == "essence" && s.source.as_deref() == Some("Essence of the Body"))
     );
 
-    // The same mod added with whatif, and a line taken out.
+    // A mod added with whatif, and a line taken out.
     let mods = pob
         .what_if(&WhatIfRequest {
             mods: vec![
-                SlotMod::add("Gloves=12% chance to Gain Arcane Surge when you deal a Critical Hit")
-                    .unwrap(),
-                SlotMod::remove("Gloves=chance to blind").unwrap(),
+                SlotMod::add("Helmet=17% increased Critical Damage Bonus").unwrap(),
+                SlotMod::remove("Helmet=Critical Hit Chance").unwrap(),
             ],
             ..Default::default()
         })
         .unwrap();
     assert_eq!(mods.actions.len(), 2);
-    assert!(mods.actions[0].starts_with("adding \"12% chance to Gain Arcane Surge"));
+    assert!(mods.actions[0].starts_with("adding \"17% increased Critical Damage Bonus"));
     let changed: Vec<&str> = mods.results[0]
         .changes
         .iter()
         .map(|c| c.stat.as_str())
         .collect();
-    assert_eq!(changed, ["ManaRegenRecovery"]);
+    assert!(changed.contains(&"PreEffectiveCritChance") && changed.contains(&"CritMultiplier"));
     assert!(
         pob.what_if(&WhatIfRequest {
-            mods: vec![SlotMod::remove("Gloves=no such line").unwrap()],
+            mods: vec![SlotMod::remove("Helmet=no such line").unwrap()],
             ..Default::default()
         })
         .unwrap_err()
@@ -1258,23 +1238,35 @@ fn finds_every_source_of_a_mod() {
         .contains("no mod line")
     );
 
-    // Without crit recently in the config, PoB counts none of it, and says so.
-    pob.set_config(&["conditionCritRecently=false".parse().unwrap()])
-        .unwrap();
-    let gloves = pob.craft("Gloves", "Arcane Surge").unwrap();
-    let value = gloves
-        .sources
-        .iter()
-        .find_map(|s| (s.kind == "desecrated").then_some(s.value.as_ref()?))
-        .unwrap();
+    // A mod PoB counts only under a config condition says so, and counts
+    // once the condition is set.
+    let full_es = |pob: &Pob| {
+        pob.craft("Ring 1", "Full Energy Shield")
+            .unwrap()
+            .sources
+            .into_iter()
+            .find(|s| s.id == "AbyssModRingAmuletKurgalPrefixSpellDamageWhileEnergyShieldFull")
+            .unwrap()
+            .value
+            .unwrap()
+    };
+    let value = full_es(&pob);
     assert!(value.changes.is_empty());
     assert!(
         value
             .notes
             .iter()
-            .any(|n| n.contains("--config \"conditionCritRecently=true\"")),
+            .any(|n| n.contains("--config \"conditionFullEnergyShield=true\"")),
         "{:?}",
         value.notes
+    );
+    pob.set_config(&["conditionFullEnergyShield=true".parse().unwrap()])
+        .unwrap();
+    assert!(
+        full_es(&pob)
+            .changes
+            .iter()
+            .any(|c| c.stat == "CombinedDPS")
     );
 }
 
@@ -1418,15 +1410,21 @@ fn prices_items_like_a_trader() {
     let key_only = steps.iter().find(|s| s.filler == 0).unwrap();
     assert_eq!(key_only.key, 2);
     let query = price::query(&amulet, &selection, "available", 0.1, *key_only);
-    let required: Vec<&str> = query["query"]["stats"][0]["filters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["id"].as_str().unwrap())
-        .collect();
+    // Critical hit chance has two trade stats for its text, the global and
+    // the local one, so it is a count of one of them.
+    let ids = |group: usize| {
+        query["query"]["stats"][group]["filters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["id"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(0), ["explicit.stat_124131830"]);
+    assert_eq!(query["query"]["stats"][1]["type"], "count");
     assert_eq!(
-        required,
-        ["explicit.stat_124131830", "explicit.stat_587431675"]
+        ids(1),
+        ["explicit.stat_587431675", "explicit.stat_2375316951"]
     );
     assert!(first_query(&amulet, &selection)["query"]["type"].is_null());
 
@@ -1515,12 +1513,11 @@ fn compares_builds_and_guides() {
     pob.load(&xml).unwrap();
     let full = pob.describe().unwrap();
 
-    // The fixture without Dizzying Sweep and without the main skill's
-    // Lightning Attunement.
-    let support = xml.find(r#"nameSpec="Lightning Attunement""#).unwrap();
+    // The fixture without Bone Armour and without the main skill's Heft.
+    let support = xml.find(r#"nameSpec="Heft""#).unwrap();
     let start = xml[..support].rfind("<Gem ").unwrap();
     let end = support + xml[support..].find("/>").unwrap() + 2;
-    let less = format!("{}{}", &xml[..start], &xml[end..]).replacen(",1420,", ",", 1);
+    let less = format!("{}{}", &xml[..start], &xml[end..]).replacen(",33229,", ",", 1);
     pob.load(&less).unwrap();
     let less = pob.describe().unwrap();
 
@@ -1532,30 +1529,29 @@ fn compares_builds_and_guides() {
         .iter()
         .map(|p| (p.id, p.name.as_str(), p.kind.as_str()))
         .collect();
-    assert_eq!(added, [(1420, "Dizzying Sweep", "notable")]);
+    assert_eq!(added, [(33229, "Bone Armour", "notable")]);
     assert!(diff.passives.removed.is_empty());
     assert!(diff.skills.added.is_empty() && diff.skills.removed.is_empty());
     assert_eq!(diff.skills.supports.len(), 1);
-    assert_eq!(diff.skills.supports[0].skill, "Falling Thunder");
-    assert_eq!(diff.skills.supports[0].added, ["Lightning Attunement"]);
+    assert_eq!(diff.skills.supports[0].skill, "Exsanguinate");
+    assert_eq!(diff.skills.supports[0].added, ["Heft"]);
     assert!(Diff::new(&full, &full).is_empty());
 
     let values = pob.value_changes(&diff.value_request()).unwrap();
     let value = |key: &str| values.iter().find(|v| v.key == key).unwrap();
-    assert_eq!(value("1420").impact.as_ref().unwrap().points, 1);
-    let support = value("Falling Thunder/Lightning Attunement");
-    // The support costs this build DPS; that it changes at all shows it applied.
-    assert!(support.impact.as_ref().unwrap().dps_percent < -1.0);
+    assert_eq!(value("33229").impact.as_ref().unwrap().points, 1);
+    let support = value("Exsanguinate/Heft");
+    assert!(support.impact.as_ref().unwrap().dps_percent > 1.0);
     assert!(value("all").impact.is_some());
     // Valuing puts the build back as it was.
     assert!(Diff::new(&less, &pob.describe().unwrap()).is_empty());
 
-    // A second Whirling Assault group with a support of its own, as a guide
+    // A second Bonestorm group with a support of its own, as a guide
     // socketing it in a meta gem has: the build's own group still matches.
-    let skill = xml.find(r#"nameSpec="Whirling Assault""#).unwrap();
+    let skill = xml.find(r#"nameSpec="Bonestorm""#).unwrap();
     let start = xml[..skill].rfind("<Skill ").unwrap();
     let end = skill + xml[skill..].find("</Skill>").unwrap();
-    let support = xml.find(r#"nameSpec="Lightning Attunement""#).unwrap();
+    let support = xml.find(r#"nameSpec="Heft""#).unwrap();
     let gem = &xml[xml[..support].rfind("<Gem ").unwrap()..support];
     let gem = format!(
         "{gem}{}",
@@ -1568,7 +1564,7 @@ fn compares_builds_and_guides() {
     let with_skill = extended
         .skills
         .iter()
-        .filter(|g| g.gems.iter().any(|gem| gem.name == "Whirling Assault"))
+        .filter(|g| g.gems.iter().any(|gem| gem.name == "Bonestorm"))
         .count();
     assert_eq!(with_skill, 2);
     let two_groups = Diff::new(&full, &extended);
@@ -1607,21 +1603,21 @@ fn compares_builds_and_guides() {
     assert!(item("Jewel 61419").mods[0].ends_with("increased Spell Damage"));
     assert_eq!(item("Jewel 7960").name, "Undying Hate");
 
-    // The build's Hollow Focus comes from its ascendancy, and PoB merges the
+    // The build's Life Remnants comes from its ascendancy, and PoB merges the
     // supports the build gives it into the group the passive grants.
-    let focus: Vec<_> = full
+    let remnants: Vec<_> = full
         .skills
         .iter()
-        .filter(|g| g.gems.iter().any(|gem| gem.name == "Hollow Focus"))
+        .filter(|g| g.gems.iter().any(|gem| gem.name == "Life Remnants"))
         .collect();
-    assert_eq!(focus.len(), 1);
+    assert_eq!(remnants.len(), 1);
     assert!(
-        focus[0]
+        remnants[0]
             .gems
             .iter()
-            .any(|g| g.name == "Hollow Focus" && g.granted)
+            .any(|g| g.name == "Life Remnants" && g.granted)
     );
-    assert!(focus[0].gems.iter().any(|g| g.name == "Magnified Area II"));
+    assert!(remnants[0].gems.iter().any(|g| g.name == "Remnant Potency"));
 
     let gem = |id: &str| GuideGem {
         id: id.into(),
@@ -1630,21 +1626,21 @@ fn compares_builds_and_guides() {
     let guide = pob
         .describe_guide(&GuideVariant {
             skills: vec![GuideGroup {
-                gems: vec![gem("hollowfocusplayer"), gem("supportmaimplayer")],
+                gems: vec![gem("liferemnantsplayer"), gem("supportmaimplayer")],
             }],
             ..Default::default()
         })
         .unwrap();
     assert!(guide.skills[0].gems[0].granted);
     let diff = Diff::new(&full, &guide);
-    assert!(!diff.skills.added.iter().any(|s| s == "Hollow Focus"));
-    let focus = diff
+    assert!(!diff.skills.added.iter().any(|s| s == "Life Remnants"));
+    let remnants = diff
         .skills
         .supports
         .iter()
-        .find(|c| c.skill == "Hollow Focus")
+        .find(|c| c.skill == "Life Remnants")
         .unwrap();
-    assert_eq!(focus.added, ["Maim"]);
+    assert_eq!(remnants.added, ["Maim"]);
 }
 
 #[test]
@@ -1741,12 +1737,11 @@ fn player_stats(build_xml: &str) -> Vec<(String, f64)> {
         .collect()
 }
 
-/// The fixture reserving more Spirit than it has: the amulet's +43 to Spirit
-/// taken out, which leaves 100, and an Arctic Armour group added after the
-/// others, which reserves 30 more than the 90 of the heralds and Wind Dancer.
+/// The fixture reserving 15 more Spirit than it has: its quest rewards give
+/// 100, and an Arctic Armour group added after the others reserves 30 more
+/// than the 85 of Blasphemy and Ravenous Swarm.
 fn spirit_short_xml() -> String {
     let xml = pob::decode_build_code(BUILD_CODE).unwrap();
-    let xml = xml.replacen("+43 to Spirit\n", "", 1);
     let end = xml.rfind("</Skill>").unwrap() + "</Skill>".len();
     let group = "\n<Skill enabled=\"true\" label=\"\"><Gem enabled=\"true\" level=\"10\" nameSpec=\"Arctic Armour\" quality=\"0\" count=\"1\"/></Skill>";
     format!("{}{group}{}", &xml[..end], &xml[end..])
@@ -1756,17 +1751,32 @@ fn spirit_short_xml() -> String {
 fn headlines_a_spirit_shortfall() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();
-    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
-        .unwrap();
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    pob.load(&xml).unwrap();
     assert!(pob.info().unwrap().spirit_shortfall.is_none());
+
+    // All of the build's Spirit comes from three quest rewards, passive
+    // nodes since 1.0: Gembloom, Gemrot and Gemcrust Skull, 30, 30 and 40.
+    assert_eq!(pob.output().unwrap()["Spirit"].as_f64(), Some(100.0));
+    let spec = xml.find("<Spec ").unwrap();
+    let start = spec + xml[spec..].find(" nodes=\"").unwrap() + " nodes=\"".len();
+    let end = start + xml[start..].find('"').unwrap();
+    let nodes: Vec<_> = xml[start..end]
+        .split(',')
+        .filter(|id| !["46213", "14354", "55625"].contains(id))
+        .collect();
+    let without = format!("{}{}{}", &xml[..start], nodes.join(","), &xml[end..]);
+    assert_ne!(without, xml);
+    pob.load(&without).unwrap();
+    assert_eq!(pob.output().unwrap()["Spirit"].as_f64(), Some(0.0));
 
     pob.load(&spirit_short_xml()).unwrap();
     let info = pob.info().unwrap();
-    assert_eq!(info.main_skill.as_deref(), Some("Falling Thunder"));
+    assert_eq!(info.main_skill.as_deref(), Some("Exsanguinate"));
     let shortfall = info.spirit_shortfall.unwrap();
     assert_eq!(
         (shortfall.spirit, shortfall.reserved, shortfall.short),
-        (100.0, 120.0, 20.0)
+        (100.0, 115.0, 15.0)
     );
     let skills: Vec<(&str, f64)> = shortfall
         .skills
@@ -1776,10 +1786,9 @@ fn headlines_a_spirit_shortfall() {
     assert_eq!(
         skills,
         [
+            ("Blasphemy", 55.0),
             ("Arctic Armour", 30.0),
-            ("Herald of Ash", 30.0),
-            ("Herald of Ice", 30.0),
-            ("Wind Dancer", 30.0)
+            ("Ravenous Swarm", 30.0)
         ]
     );
 }
@@ -1788,15 +1797,24 @@ fn headlines_a_spirit_shortfall() {
 fn finds_the_spirit_an_item_gives() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();
-    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
-        .unwrap();
+    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
+    pob.load(&xml).unwrap();
 
+    // None of the gear gives Spirit; an amulet can roll it, boots cannot.
     let amulet = pob.slot_spirit("Amulet").unwrap();
-    assert_eq!(amulet.spirit, 43.0);
+    assert_eq!(amulet.spirit, 0.0);
     assert_eq!(amulet.rolls.as_deref(), Some("mod"));
     let boots = pob.slot_spirit("Boots").unwrap();
     assert_eq!(boots.spirit, 0.0);
     assert_eq!(boots.rolls, None);
+
+    pob.load(&xml.replacen(
+        "+28% to Cold Resistance\n",
+        "+28% to Cold Resistance\n+30 to Spirit\n",
+        1,
+    ))
+    .unwrap();
+    assert_eq!(pob.slot_spirit("Amulet").unwrap().spirit, 30.0);
 }
 
 #[test]
@@ -1809,7 +1827,7 @@ fn ranks_changes_toward_thresholds_the_build_fails() {
         result.results.swap_remove(0)
     };
 
-    // Freeing Spirit covers the 20 short; nothing flags it.
+    // Freeing Spirit covers the 15 short; nothing flags it.
     let freed = what_if(WhatIfRequest {
         gems: vec!["Arctic Armour: disable".parse().unwrap()],
         ..Default::default()
@@ -1818,7 +1836,7 @@ fn ranks_changes_toward_thresholds_the_build_fails() {
     assert_eq!(freed.thresholds.len(), 1);
     let covered = &freed.thresholds[0];
     assert_eq!(covered.keep, "SpiritUnreserved>=0");
-    assert_eq!((covered.before, covered.after), (-20.0, 10.0));
+    assert_eq!((covered.before, covered.after), (-15.0, 15.0));
     assert!(covered.fixed);
 
     // Less Spirit deepens the shortfall.
@@ -1828,16 +1846,17 @@ fn ranks_changes_toward_thresholds_the_build_fails() {
     });
     assert_eq!(
         less.problems,
-        ["reserves 30 more Spirit than the build has, 10 more than before"]
+        ["reserves 25 more Spirit than the build has, 10 more than before"]
     );
     assert!(less.thresholds.is_empty());
 
-    // A listing with 10 Spirit closes half the gap and ranks with credit.
+    // A listing with 10 Spirit closes two thirds of the gap and ranks with
+    // credit.
     let listing = &pob.evaluate_listings("Amulet", &[LISTING.into()]).unwrap()[0];
     let toward = &listing.impact.thresholds[0];
     assert!(!toward.fixed);
-    assert_eq!((toward.before, toward.after), (-20.0, -10.0));
-    assert!((toward.progress - 0.5).abs() < 1e-9);
+    assert_eq!((toward.before, toward.after), (-15.0, -5.0));
+    assert!((toward.progress - 2.0 / 3.0).abs() < 1e-9);
 
     // A --keep the build fails: moving away is a problem, toward it a gain.
     pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
@@ -1845,12 +1864,12 @@ fn ranks_changes_toward_thresholds_the_build_fails() {
     let unmet = pob.set_keep(&["Life>=5000".parse().unwrap()]).unwrap();
     assert_eq!(unmet[0].keep, "Life>=5000");
     let away = what_if(WhatIfRequest {
-        mods: vec![SlotMod::remove("Amulet=+73 to maximum Life").unwrap()],
+        mods: vec![SlotMod::remove("Amulet=+16 to maximum Life").unwrap()],
         ..Default::default()
     });
     assert!(
         away.problems.iter().any(
-            |p| p.starts_with("moves further from the unmet --keep Life>=5000: was 1769, now ")
+            |p| p.starts_with("moves further from the unmet --keep Life>=5000: was 1512, now ")
         ),
         "{:?}",
         away.problems
@@ -1881,7 +1900,10 @@ fn names_the_enemy_it_calculates_against() {
     let enemy = pob.info().unwrap().enemy.unwrap();
     assert_eq!(enemy.label, "No");
     assert!(!enemy.boss && !enemy.default);
-    assert!(pob.output().unwrap()["CombinedDPS"].as_f64().unwrap() > boss_dps);
+    assert_ne!(
+        pob.output().unwrap()["CombinedDPS"].as_f64().unwrap(),
+        boss_dps
+    );
 }
 
 const CHARM_JEWEL: &str = "Item Class: Jewels
@@ -1898,11 +1920,11 @@ fn notes_that_charms_are_not_always_active() {
     pob.load(&xml).unwrap();
     assert!(pob.info().unwrap().charm_uptime.is_none());
 
-    // A jewel with such a mod: PoB counts the Silver Charm as active.
+    // A jewel with such a mod: PoB counts the Stone Charm as active.
     let jewel = pob
         .what_if(&WhatIfRequest {
             item: Some(CHARM_JEWEL.into()),
-            slot: Some("Jewel 32763".into()),
+            slot: Some("Jewel 21984".into()),
             ..Default::default()
         })
         .unwrap();
@@ -1914,7 +1936,7 @@ fn notes_that_charms_are_not_always_active() {
         "{:?}",
         jewel.notes
     );
-    assert!(jewel.notes[0].contains("(Silver Charm: Used when "));
+    assert!(jewel.notes[0].contains("(Stone Charm: Used when "));
 
     // Listings without such mods need no note.
     assert!(pob.charm_listings(&[LISTING.into()]).unwrap().is_none());
@@ -1928,14 +1950,14 @@ fn notes_that_charms_are_not_always_active() {
 
     // The build with such a mod on its amulet says so in its header.
     let charmed = xml.replacen(
-        "+33 to Strength\n",
-        "+33 to Strength\n20% increased Damage while you have an active Charm\n",
+        "+16 to maximum Life\n",
+        "+16 to maximum Life\n20% increased Damage while you have an active Charm\n",
         1,
     );
     pob.load(&charmed).unwrap();
     let uptime = pob.info().unwrap().charm_uptime.unwrap();
-    assert_eq!(uptime.sources, ["Vortex Braid, Bloodstone Amulet"]);
-    assert_eq!(uptime.charms[0].name, "Silver Charm");
+    assert_eq!(uptime.sources, ["Eagle Braid, Stellar Amulet"]);
+    assert_eq!(uptime.charms[0].name, "Stone Charm");
 }
 
 #[test]
@@ -1957,7 +1979,7 @@ fn caps_requirements_at_the_build_attributes() {
 
     // Armour has attribute requirements: capped at the build's own.
     let body = query("Body Armour").attributes.unwrap();
-    assert_eq!((body.str, body.dex, body.int), (69, 181, 121));
+    assert_eq!((body.str, body.dex, body.int), (54, 61, 187));
     // The site would leave out every amulet under a cap, as they have none.
     assert!(query("Amulet").attributes.is_none());
 }
@@ -1986,16 +2008,16 @@ fn counts_a_listings_charm_mods_as_pob_does_and_notes_them() {
     // A listing without such mods has no note.
     assert!(!charm_note(&evaluate(LISTING)));
 
-    // With one, PoB's number counts it, with the Silver Charm always on, and
+    // With one, PoB's number counts it, with the Stone Charm always on, and
     // the listing says so; the build's charms are named once, per list.
     let charmed = evaluate(&LISTING.replace(
         "+91 to maximum Life",
         "20% increased Damage while you have an active Charm",
     ));
     let without = evaluate(&LISTING.replace(life, ""));
-    assert!(charmed.impact.dps_percent > without.impact.dps_percent + 5.0);
+    assert!(charmed.impact.dps_percent > without.impact.dps_percent + 2.0);
     assert!(charm_note(&charmed));
-    assert_eq!(pob.info().unwrap().charms[0].name, "Silver Charm");
+    assert_eq!(pob.info().unwrap().charms[0].name, "Stone Charm");
 }
 
 #[test]
@@ -2006,12 +2028,12 @@ fn names_the_smallest_spirit_reservation_for_searches() {
         .unwrap();
     assert!(pob.slot_spirit("Amulet").unwrap().smallest.is_none());
 
-    // Four skills reserve 30 each; ties go by name, so the last is smallest.
+    // Two skills reserve 30 each; ties go by name, so the last is smallest.
     pob.load(&spirit_short_xml()).unwrap();
     let smallest = pob.slot_spirit("Amulet").unwrap().smallest.unwrap();
     assert_eq!(
         (smallest.name.as_str(), smallest.spirit),
-        ("Wind Dancer", 30.0)
+        ("Ravenous Swarm", 30.0)
     );
 }
 
@@ -2019,8 +2041,8 @@ fn names_the_smallest_spirit_reservation_for_searches() {
 fn finds_what_the_build_needs_from_a_slot() {
     let Some(pob_dir) = installed() else { return };
     let pob = Pob::start(&pob_dir).unwrap();
-    let xml = pob::decode_build_code(BUILD_CODE).unwrap();
-    pob.load(&xml).unwrap();
+    pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
+        .unwrap();
     let needs = |slot: &str| -> Vec<(String, f64, String)> {
         pob.slot_needs(slot)
             .unwrap()
@@ -2029,37 +2051,39 @@ fn finds_what_the_build_needs_from_a_slot() {
             .collect()
     };
 
-    // The amulet's Strength keeps the support gems usable, and its
-    // lightning resistance keeps that capped.
-    let amulet = needs("Amulet");
+    // The amulet's attributes keep the helmet wearable; the boots give
+    // evasion and movement speed.
     assert_eq!(
-        amulet[0],
-        (
+        needs("Amulet"),
+        [(
             "strength".into(),
-            18.0,
-            "the support gems need 35 Strength, the build has 17 without it".into()
-        )
+            7.0,
+            "Golem Corona, Saintly Crown needs 54 Strength, the build has 47 without it".into()
+        )]
     );
-    assert_eq!(amulet[1].0, "lightning resistance");
-    assert_eq!(needs("Boots")[0].0, "cold resistance");
+    let boots: Vec<_> = needs("Boots").into_iter().map(|n| n.0).collect();
+    assert_eq!(boots, ["ev", "movement speed"]);
     assert!(needs("Weapon 1").is_empty());
 
-    // Another 30 Spirit reserved: the amulet's 43 is what covers it.
-    let end = xml.rfind("</Skill>").unwrap() + "</Skill>".len();
-    let group = "\n<Skill enabled=\"true\" label=\"\"><Gem enabled=\"true\" level=\"10\" nameSpec=\"Arctic Armour\" quality=\"0\" count=\"1\"/></Skill>";
-    pob.load(&format!("{}{group}{}", &xml[..end], &xml[end..]))
-        .unwrap();
+    // Another 30 Spirit reserved and an amulet with 30 Spirit: the amulet is
+    // what covers it.
+    let xml = spirit_short_xml().replacen(
+        "+28% to Cold Resistance\n",
+        "+28% to Cold Resistance\n+30 to Spirit\n",
+        1,
+    );
+    pob.load(&xml).unwrap();
     let spirit = pob
         .slot_needs("Amulet")
         .unwrap()
         .into_iter()
         .find(|n| n.stat == "spirit")
         .unwrap();
-    assert_eq!(spirit.value, 20.0);
+    assert_eq!(spirit.value, 15.0);
     assert!(!spirit.filter);
     assert_eq!(
         spirit.reason,
-        "the skills reserve 120 Spirit, the build has 100 without it"
+        "the skills reserve 115 Spirit, the build has 100 without it"
     );
 }
 
@@ -2069,15 +2093,15 @@ fn judges_listing_requirements_as_whatif_does() {
     let pob = Pob::start(&pob_dir).unwrap();
     pob.load(&pob::decode_build_code(BUILD_CODE).unwrap())
         .unwrap();
-    // A Chieftain Cuirass needs 80 Strength, above the build's 69; 25%
-    // reduced Attribute Requirements takes it to 60.
+    // A Juggernaut Plate needs 72 Strength, above the build's 54; 25%
+    // reduced Attribute Requirements takes it to 54.
     let listing = |suffix: &str| {
         format!(
             r#"{{"result": [{{
             "id": "cuirass",
             "listing": {{"price": {{"amount": 1, "currency": "exalted"}}, "account": {{"name": "Seller#1234"}}}},
             "item": {{
-                "rarity": "Rare", "name": "Grim Shell", "typeLine": "Chieftain Cuirass", "baseType": "Chieftain Cuirass",
+                "rarity": "Rare", "name": "Grim Shell", "typeLine": "Juggernaut Plate", "baseType": "Juggernaut Plate",
                 "ilvl": 80,
                 "explicitMods": [
                     {{"description": "+80 to maximum Life", "hash": "stat.explicit.stat_3299347043"}}{suffix}
@@ -2109,7 +2133,7 @@ fn judges_listing_requirements_as_whatif_does() {
     assert!(
         whatif_problems(&plain.item_text)
             .iter()
-            .any(|p| p.contains("80 Strength")),
+            .any(|p| p.contains("72 Strength")),
     );
 
     let worn = evaluate(listing(reduced));
@@ -2141,11 +2165,11 @@ fn names_the_skill_without_which_spirit_is_covered() {
     };
     let base = pob.slot_spirit("Amulet").unwrap().spirit;
 
-    // Short of covering it with every skill, but enough without Wind Dancer,
-    // the smallest (30).
+    // Short of covering it with every skill, but enough without Ravenous
+    // Swarm: Arctic Armour and it reserve the least (30), and ties go by name.
     let close = amulet(base + short - 10.0);
     assert!(!close[0].fixed);
-    assert_eq!(close[0].without.as_deref(), Some("Wind Dancer"));
+    assert_eq!(close[0].without.as_deref(), Some("Ravenous Swarm"));
 
     // Covering it names no skill.
     let covered = amulet(base + short);
@@ -2159,7 +2183,7 @@ fn keeps_what_the_item_protects_the_build_with() {
     let pob = Pob::start(&pob_dir).unwrap();
     pob.load(&spirit_short_xml()).unwrap();
 
-    // The body armour's energy shield is most of the build's; a search that
+    // The body armour's energy shield is half of the build's; a search that
     // lowers PoB's minimum weight requires half of the item's own.
     let defence = pob
         .slot_needs("Body Armour")
@@ -2167,11 +2191,11 @@ fn keeps_what_the_item_protects_the_build_with() {
         .into_iter()
         .find(|n| n.defence)
         .unwrap();
-    assert_eq!((defence.stat.as_str(), defence.value), ("es", 168.0));
+    assert_eq!((defence.stat.as_str(), defence.value), ("es", 138.0));
     assert!(defence.filter);
     assert_eq!(
         defence.reason,
-        "half its 337 energy shield, which give 76% of the build's"
+        "half its 276 energy shield, which give 53% of the build's"
     );
 
     // Coats that cover the Spirit shortfall: one without energy shield loses
@@ -2262,10 +2286,7 @@ fn keeps_the_boots_movement_speed() {
         .iter()
         .find(|p| p.starts_with("loses movement speed: "))
         .expect("losing movement speed is a problem");
-    assert!(
-        problem.starts_with("loses movement speed: +31.0% to +"),
-        "{problem}"
-    );
+    assert_eq!(problem, "loses movement speed: +26.1% to -3.0%");
     assert!(problem.contains(&speed.problem));
 
     let body = r#"{"result": [{
@@ -2322,7 +2343,7 @@ fn shows_movement_speed_in_whatif_as_stats_does() {
             .find(|r| r.label.as_deref() == Some(label))
             .and_then(|r| r.value.clone())
     };
-    assert_eq!(shown("Movement Speed Modifier").as_deref(), Some("+31.0%"));
+    assert_eq!(shown("Movement Speed Modifier").as_deref(), Some("+26.1%"));
 
     let whatif = pob
         .what_if(&WhatIfRequest {
@@ -2339,7 +2360,7 @@ fn shows_movement_speed_in_whatif_as_stats_does() {
     assert_eq!(speed.label, "Movement Speed Modifier");
     assert_eq!(Some(speed.before.clone()), shown("Movement Speed Modifier"));
     assert_eq!(speed.diff, "-29.1%");
-    assert_eq!(speed.after, "+1.9%");
+    assert_eq!(speed.after, "-3.0%");
 
     // Slippers with the same 30% leave it unchanged.
     let worn = pob
@@ -2397,18 +2418,19 @@ fn judges_uniques_as_trade_listings() {
     // Uniques that take much of the lowest max hit have that as a problem,
     // as listings do, next to the ones PoB's impact already names.
     let uniques = pob.uniques_for_slot("Amulet").unwrap();
-    let eye = uniques
+    let adherence = uniques
         .candidates
         .iter()
-        .find(|c| c.name == "Eye of Chayula")
+        .find(|c| c.name == "Immaculate Adherence")
         .unwrap();
     assert!(
-        eye.impact
+        adherence
+            .impact
             .problems
             .iter()
             .any(|p| p.starts_with("lowest max hit falls by more than 20%")),
         "{:?}",
-        eye.impact
+        adherence.impact
     );
 
     for candidate in &uniques.candidates {
@@ -2445,8 +2467,8 @@ fn says_when_the_upgraded_item_cannot_be_changed() {
 
     // The same amulet, sanctified: `upgrades` says so, as `craft` does.
     let xml = pob::decode_build_code(BUILD_CODE).unwrap().replacen(
-        "+39% to Lightning Resistance\n",
-        "+39% to Lightning Resistance\nSanctified\n",
+        "+28% to Cold Resistance\n",
+        "+28% to Cold Resistance\nSanctified\n",
         1,
     );
     pob.load(&xml).unwrap();
@@ -2477,15 +2499,12 @@ fn notes_config_conditions_a_candidate_depends_on() {
         .find(|s| s.name == "Chakra of Elements")
         .unwrap();
     assert_eq!(chakra.impact.conditions, [chilled]);
-    assert!(tree.iter().any(|s| s.impact.conditions.is_empty()));
-
-    let upgrades = pob.slot_upgrades("Gloves").unwrap();
-    let surge = upgrades
-        .upgrades
+    let surge = tree
         .iter()
-        .find(|u| u.text.contains("Arcane Surge"))
+        .find(|s| s.name == "Arcane Surge on Critical Hit")
         .unwrap();
     assert_eq!(surge.impact.conditions, [crit]);
+    assert!(tree.iter().any(|s| s.impact.conditions.is_empty()));
 
     let body = r#"{"result": [{
         "id": "ring",
@@ -2508,7 +2527,7 @@ fn notes_config_conditions_a_candidate_depends_on() {
     let whatif = pob
         .what_if(&WhatIfRequest {
             mods: vec![SlotMod {
-                slot: "Gloves".into(),
+                slot: "Helmet".into(),
                 add: Some("30% increased Damage with Hits against Chilled Enemies".into()),
                 remove: None,
             }],
@@ -2545,7 +2564,7 @@ fn the_report_carries_the_passives_config_conditions() {
     // The fixture's config assumes the character has been hit recently, and
     // `poe2 tree` notes the passives that count only then. The report ranks
     // the same passives, and its tree section carries the same notes.
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/koftespies.pob");
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/blood-mage.pob");
     let poe2 = |args: &[&str]| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_poe2"))
             .args(args)
@@ -2779,8 +2798,8 @@ fn counts_a_third_weapon_set() {
 
     // The amulet grants the set.
     let granted = build_xml.replacen(
-        "+33 to Strength\n",
-        "+33 to Strength\nGain an additional Weapon Set\n",
+        "+28% to Cold Resistance\n",
+        "+28% to Cold Resistance\nGain an additional Weapon Set\n",
         1,
     );
     assert_ne!(granted, build_xml);

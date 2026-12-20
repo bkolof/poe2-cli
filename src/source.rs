@@ -11,33 +11,25 @@ use std::{fs, io};
 
 use anyhow::{Context, Result, bail};
 
-use crate::ninja::{self, Character, CharacterRef};
+use crate::ninja;
 use crate::pob::{self, Pob};
-use crate::snapshot;
 
 #[derive(Debug, PartialEq)]
 pub enum Source {
     /// A build code or build XML.
     Text(String),
-    Profile(CharacterRef),
-    AccountCharacter {
-        account: String,
-        character: String,
-    },
     Link(String),
 }
 
 pub struct LoadedBuild {
     pub xml: String,
-    /// poe.ninja's view of the character, when the build came from there.
-    pub character: Option<Character>,
 }
 
 impl Source {
     /// Accepts a link to a build site, a file with a build code or XML, `-`
     /// for stdin, or a build code. A poe.ninja profile URL and
-    /// `account/character` are still told apart, so that fetching them can say
-    /// that poe.ninja no longer serves characters to other programs.
+    /// `account/character`, which poe2 read from poe.ninja before it closed
+    /// them to other programs, say so and what to pass instead.
     pub fn read(arg: &str) -> Result<Self> {
         let arg = arg.trim();
 
@@ -48,13 +40,7 @@ impl Source {
         }
 
         if arg.contains("poe.ninja/poe2/profile/") {
-            // A profile link in another form names a character there all the
-            // same, and correcting its form would not make it readable.
-            let Ok(reference) = ninja::parse_profile_url(arg) else {
-                bail!("cannot read {arg}: {}.\n{}", ninja::CLOSED, ninja::INSTEAD);
-            };
-
-            return Ok(Self::Profile(reference));
+            bail!("cannot read {arg}: {}.\n{}", ninja::CLOSED, ninja::INSTEAD);
         }
 
         if arg.starts_with("http://") || arg.starts_with("https://") {
@@ -75,10 +61,11 @@ impl Source {
             && !character.is_empty()
             && !character.contains('/')
         {
-            return Ok(Self::AccountCharacter {
-                account: account.to_string(),
-                character: character.to_string(),
-            });
+            bail!(
+                "cannot read the character {character} of {account}: {}.\n{}",
+                ninja::CLOSED,
+                ninja::INSTEAD
+            );
         }
 
         Ok(Self::Text(arg.to_string()))
@@ -88,16 +75,7 @@ impl Source {
         match self {
             Self::Text(text) => Ok(LoadedBuild {
                 xml: code_or_xml(&text)?,
-                character: None,
             }),
-            Self::Profile(reference) => from_ninja(&reference),
-            Self::AccountCharacter { account, character } => {
-                let summary = ninja::list_characters(&account)?
-                    .into_iter()
-                    .find(|c| c.name.eq_ignore_ascii_case(&character))
-                    .with_context(|| format!("{account} has no public character {character}"))?;
-                from_ninja(&ninja::parse_profile_url(&summary.profile_url(&account))?)
-            }
             Self::Link(link) => {
                 let Some(url) = pob.build_site_url(&link)? else {
                     bail!(
@@ -125,7 +103,6 @@ impl Source {
                     .read_to_string()?;
                 Ok(LoadedBuild {
                     xml: code_or_xml(&text)?,
-                    character: None,
                 })
             }
         }
@@ -140,17 +117,6 @@ fn looks_like_path(arg: &str) -> bool {
     });
 
     arg.starts_with(['.', '/', '~']) || arg.contains('\\') || has_extension
-}
-
-fn from_ninja(reference: &CharacterRef) -> Result<LoadedBuild> {
-    let character = ninja::fetch_character(reference)?;
-    // Saved for `poe2 diff`; a data directory that cannot be written to must
-    // not stop the command at hand.
-    let _ = snapshot::save(&character);
-    Ok(LoadedBuild {
-        xml: pob::decode_build_code(&character.path_of_building_export)?,
-        character: Some(character),
-    })
 }
 
 fn code_or_xml(text: &str) -> Result<String> {
@@ -169,16 +135,6 @@ mod tests {
 
     #[test]
     fn recognises_sources() {
-        let profile = "https://poe.ninja/poe2/profile/a-1/std/character/b";
-        assert!(matches!(Source::read(profile).unwrap(), Source::Profile(_)));
-
-        assert_eq!(
-            Source::read("Name#1234/Character").unwrap(),
-            Source::AccountCharacter {
-                account: "Name#1234".into(),
-                character: "Character".into(),
-            }
-        );
         assert_eq!(
             Source::read("https://pobb.in/abc").unwrap(),
             Source::Link("https://pobb.in/abc".into())
@@ -190,11 +146,15 @@ mod tests {
     }
 
     #[test]
-    fn refuses_profile_links_of_any_form() {
-        let error = Source::read("https://poe.ninja/poe2/profile/a-1/character/b")
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("economy data only"), "{error}");
+    fn refuses_characters_on_poe_ninja() {
+        for arg in [
+            "https://poe.ninja/poe2/profile/a-1/std/character/b",
+            "https://poe.ninja/poe2/profile/a-1/character/b",
+            "Name#1234/Character",
+        ] {
+            let error = Source::read(arg).unwrap_err().to_string();
+            assert!(error.contains("economy data only"), "{error}");
+        }
     }
 
     #[test]

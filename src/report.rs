@@ -1,8 +1,5 @@
 //! Text output for people. `--json` bypasses all of this.
 
-use std::time::SystemTime;
-
-use poe2::ninja::{Character, CharacterSummary};
 use poe2::pob::model::{
     BuildInfo, GemInfo, GemLevel, Impact, ModInfo, SidebarRow, SkillDps, SlotUpgrades,
     TreeSuggestion, UniqueInfo, WhatIf,
@@ -20,8 +17,8 @@ use poe2::pob::model::{
 use poe2::trade::price::{self, Offer, PriceCheck};
 use poe2::trade::query::{Group, Search};
 
-pub fn header(info: &BuildInfo, character: Option<&Character>) {
-    for line in header_lines(info, character) {
+pub fn header(info: &BuildInfo) {
+    for line in header_lines(info) {
         println!("{line}");
     }
 
@@ -30,13 +27,9 @@ pub fn header(info: &BuildInfo, character: Option<&Character>) {
 
 /// The build, its main skill and enemy, then after a blank line its warnings
 /// and notes, so the enemy line does not run into them.
-fn header_lines(info: &BuildInfo, character: Option<&Character>) -> Vec<String> {
+fn header_lines(info: &BuildInfo) -> Vec<String> {
     let class = info.ascendancy.as_deref().unwrap_or(&info.class);
-    let mut lines = vec![match character {
-        Some(c) => format!("{}, level {} {class} ({})", c.name, info.level, c.league),
-        None => format!("Level {} {class}", info.level),
-    }];
-    lines.extend(character.and_then(snapshot_line));
+    let mut lines = vec![format!("Level {} {class}", info.level)];
     let main_skill = info.main_skill.as_deref().unwrap_or("none");
     lines.push(format!("Main skill: {main_skill}"));
     lines.extend(info.enemy.as_ref().map(enemy_line));
@@ -199,30 +192,6 @@ fn unset_config_line(unset: &[UnsetConfig]) -> String {
         options.join(", "),
         examples.join(" or ")
     )
-}
-
-/// How old poe.ninja's copy of a character is, e.g. "poe.ninja snapshot:
-/// updated 2h 14m ago, checked 5m ago".
-pub fn snapshot_line(character: &Character) -> Option<String> {
-    let snapshot = character.snapshot(SystemTime::now());
-    let ages: Vec<String> = [
-        ("updated", snapshot.updated_minutes_ago),
-        ("checked", snapshot.checked_minutes_ago),
-    ]
-    .into_iter()
-    .filter_map(|(what, minutes)| Some(format!("{what} {}", ago(minutes?))))
-    .collect();
-
-    (!ages.is_empty()).then(|| format!("poe.ninja snapshot: {}", ages.join(", ")))
-}
-
-pub fn ago(minutes: u64) -> String {
-    match minutes {
-        0 => "just now".into(),
-        1..60 => format!("{minutes}m ago"),
-        60..1440 => format!("{}h {}m ago", minutes / 60, minutes % 60),
-        _ => format!("{}d {}h ago", minutes / 1440, minutes / 60 % 24),
-    }
 }
 
 /// What a build has, in a screen or two: gear, skills, passives, the config
@@ -778,20 +747,6 @@ fn locked_line(upgrades: &SlotUpgrades) -> Option<String> {
         "The {} is {locked}: its mods can't be changed; these show what a new base could have.",
         upgrades.slot
     ))
-}
-
-pub fn characters(account: &str, characters: &[CharacterSummary]) {
-    for c in characters {
-        let current = if c.is_current { " (current)" } else { "" };
-        println!(
-            "{:<24}{:>4}  {:<22}{:<20}{}",
-            format!("{}{current}", c.name),
-            c.level,
-            c.class_name.as_deref().unwrap_or("?"),
-            c.league,
-            c.profile_url(account)
-        );
-    }
 }
 
 pub fn mods(mut mods: Vec<ModInfo>) {
@@ -2072,14 +2027,6 @@ mod tests {
     }
 
     #[test]
-    fn says_how_long_ago() {
-        assert_eq!(ago(0), "just now");
-        assert_eq!(ago(5), "5m ago");
-        assert_eq!(ago(134), "2h 14m ago");
-        assert_eq!(ago(3 * 1440 + 4 * 60 + 59), "3d 4h ago");
-    }
-
-    #[test]
     fn reads_config_values_like_the_config_tab() {
         let value = |label: &str, value: serde_json::Value, choice: Option<&str>| {
             config_value(&ConfigValue {
@@ -2735,14 +2682,14 @@ mod tests {
             short: 20.0,
             skills: Vec::new(),
         };
-        let lines = header_lines(&info(Some(shortfall)), None);
+        let lines = header_lines(&info(Some(shortfall)));
         assert_eq!(lines.len(), 5);
         assert!(lines[2].starts_with("Enemy: "));
         assert_eq!(lines[3], "");
         assert!(lines[4].starts_with("Warning: the skills reserve 120 Spirit"));
 
         // Nothing to warn of: no blank line of its own.
-        assert_eq!(header_lines(&info(None), None).len(), 3);
+        assert_eq!(header_lines(&info(None)).len(), 3);
     }
 
     #[test]

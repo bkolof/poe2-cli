@@ -105,7 +105,8 @@ sharing it to a build site such as pobb.in. poe.ninja used to serve
 characters by account name, but lets other programs read its economy data
 only ([its API reference](https://poe.ninja/docs/api) names the builds,
 profiles and Path of Building endpoints as internal), so a poe.ninja link (a
-profile or a build paste) or `account/character` now only says so. Prices
+profile or a build paste) or `account/character` is refused with that
+reason. Prices
 still come from poe.ninja, and trade and price commands use the current
 challenge league unless given `--league`.
 
@@ -213,8 +214,8 @@ runs.
    tables for searches. `report.rs` formats the results for people.
 
 The PoB version is pinned in `pob/install.rs` as a commit (`COMMIT`) and a
-name for it (`VERSION`): PoB's `dev` branch as of 2026-12-12, which has the
-game data of patch 1.0.0 that no release or weekly beta has yet. To move to
+name for it (`VERSION`): PoB's release 0.27.0 of 2026-12-20, with the game
+data of patch 1.0.0. To move to
 another, change both and run the tests: `tests/pob.rs` checks that headless
 PoB reproduces the stats poe.ninja stored in a real build, apart from those
 it lists as calculated differently since. It skips itself when the pinned PoB

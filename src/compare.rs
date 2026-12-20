@@ -1,21 +1,19 @@
-//! `poe2 diff`: two builds, a build and a guide, or a character and its last
-//! snapshot, compared through PoB's descriptions of both.
+//! `poe2 diff`: two builds, or a build and a guide, compared through PoB's
+//! descriptions of both.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::time::SystemTime;
 
 use anyhow::{Result, bail};
 use poe2::diff::{Diff, ItemChange, ItemName};
 use poe2::mobalytics::Guide;
-use poe2::pob::model::{BuildInfo, DescribedPassive, Description, Valued};
+use poe2::pob::model::{DescribedPassive, Valued};
 use poe2::pob::{self, Pob};
-use poe2::snapshot;
 use poe2::source::Source;
 use serde::Serialize;
 
-use crate::{Calc, print_build_json, report};
+use crate::{Calc, print_json, report};
 
 /// What the build is compared with.
 #[derive(Serialize)]
@@ -31,41 +29,35 @@ enum Compared {
         /// The guide's one PoB code, shared by all its variants.
         pob_code: Option<String>,
     },
-    #[serde(rename_all = "camelCase")]
-    Snapshot { minutes_ago: u64 },
 }
 
 pub fn run(
     build: &str,
-    other: Option<&str>,
+    other: &str,
     variant: Option<&str>,
     value: bool,
     json: bool,
     calc: &Calc,
 ) -> Result<()> {
     // Local files are read before PoB starts, which changes the working directory.
-    let guide = match other {
-        Some(path) if Path::new(path).is_file() => {
-            Guide::recognise(&fs::read_to_string(path)?).transpose()?
-        }
-        _ => None,
+    let guide = if Path::new(other).is_file() {
+        Guide::recognise(&fs::read_to_string(other)?).transpose()?
+    } else {
+        None
     };
 
     if variant.is_some() && guide.is_none() {
         bail!("--variant chooses a variant of a saved Mobalytics guide, the second BUILD");
     }
 
-    let other_source = match (&guide, other) {
-        (None, Some(other)) => Some(Source::read(other)?),
-        _ => None,
-    };
+    let other_source = Source::read(other)?;
     let source = Source::read(build)?;
     let pob = Pob::start(&pob::ensure_installed()?)?;
     let loaded = source.fetch(&pob)?;
 
     // The build the diff goes from is loaded last, to value the other
     // build's pieces in it.
-    let (from, to, compared, info) = if let Some(guide) = &guide {
+    let (from, to, compared) = if let Some(guide) = &guide {
         let chosen = guide.variant(variant)?;
         pob.load(&loaded.xml)?;
         let to = pob.describe_guide(&chosen.build)?;
@@ -75,51 +67,20 @@ pub fn run(
             variant_id: chosen.id.clone(),
             pob_code: guide.pob_code.clone(),
         };
-        (pob.describe()?, to, compared, None)
-    } else if let Some(other_source) = other_source {
+        (pob.describe()?, to, compared)
+    } else {
         let other_build = other_source.fetch(&pob)?;
         pob.load(&other_build.xml)?;
         let to = pob.describe()?;
         pob.load(&loaded.xml)?;
         let compared = Compared::Build {
-            argument: other.unwrap_or_default().to_string(),
+            argument: other.to_string(),
         };
-        (pob.describe()?, to, compared, None)
-    } else {
-        let Some(character) = &loaded.character else {
-            bail!(
-                "one BUILD was compared with its last snapshot from poe.ninja, which \
-                 no longer serves characters to other programs; pass a second BUILD \
-                 to compare with"
-            );
-        };
-        let Some(previous) = snapshot::previous(character)? else {
-            bail!(
-                "no earlier build of {} differs from the current one yet. Every command \
-                 that loads the character saves its build, so run diff again once it has changed",
-                character.name
-            );
-        };
-        let (to, info) = current(&pob, &loaded.xml, calc)?;
-        pob.load(&pob::decode_build_code(&previous.code)?)?;
-        let minutes_ago = SystemTime::now()
-            .duration_since(previous.saved)
-            .unwrap_or_default()
-            .as_secs()
-            / 60;
-        (
-            pob.describe()?,
-            to,
-            Compared::Snapshot { minutes_ago },
-            Some(info),
-        )
+        (pob.describe()?, to, compared)
     };
 
     calc.apply(&pob)?;
-    let info = match info {
-        Some(info) => info,
-        None => pob.info()?,
-    };
+    let info = pob.info()?;
     let diff = Diff::new(&from, &to);
     let values = if value {
         pob.value_changes(&diff.value_request())?
@@ -128,25 +89,14 @@ pub fn run(
     };
 
     if json {
-        return print_build_json(
+        return print_json(
             &serde_json::json!({ "compared": compared, "diff": diff, "values": values }),
-            loaded.character.as_ref(),
         );
     }
 
-    report::header(&info, loaded.character.as_ref());
+    report::header(&info);
     print(&diff, &compared, value.then_some(values.as_slice()));
     Ok(())
-}
-
-/// A character's current build, described, and its header info. The header
-/// shows the current build as the chosen skill and config make it; the saved
-/// build, loaded after it, gets them too.
-fn current(pob: &Pob, xml: &str, calc: &Calc) -> Result<(Description, BuildInfo)> {
-    pob.load(xml)?;
-    let described = pob.describe()?;
-    calc.apply_skill_and_config(pob)?;
-    Ok((described, pob.info()?))
 }
 
 fn print(diff: &Diff, compared: &Compared, values: Option<&[Valued]>) {
@@ -170,12 +120,6 @@ fn print(diff: &Diff, compared: &Compared, values: Option<&[Valued]>) {
                     "The guide's PoB build, one for all its variants: {code} (a second BUILD for diff)"
                 );
             }
-        }
-        Compared::Snapshot { minutes_ago } => {
-            println!(
-                "Compared with the build saved {}: + is new since, - is gone.",
-                report::ago(*minutes_ago)
-            );
         }
     }
 
@@ -236,13 +180,8 @@ fn print(diff: &Diff, compared: &Compared, values: Option<&[Valued]>) {
     }
 
     if !values.is_empty() {
-        let base = if matches!(compared, Compared::Snapshot { .. }) {
-            "the saved build"
-        } else {
-            "this build"
-        };
         println!(
-            "\nValues are PoB's, each piece added on its own to {base} (DPS of its main \
+            "\nValues are PoB's, each piece added on its own to this build (DPS of its main \
              skill; passives with their paths). Not valued: small passives and jewel sockets one by one \
              (they count in \"all + passives\"), weapon-set passives, new skills and gem levels."
         );
@@ -433,30 +372,5 @@ fn print_item(change: &ItemChange, value: &str) {
 
     for line in &change.changed_mods {
         println!("      ~ {} (was {})", line.to, line.from);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shows_the_current_build_with_the_skill_and_config() {
-        let Some(dir) = pob::installed_dir() else {
-            return;
-        };
-        let xml = pob::decode_build_code(include_str!("../tests/fixtures/koftespies.pob")).unwrap();
-        let pob = Pob::start(&dir).unwrap();
-        let calc = Calc {
-            skill: Some("Whirling Assault".into()),
-            config: vec!["Rage=30".parse().unwrap()],
-            ..Default::default()
-        };
-
-        let (_, own) = current(&pob, &xml, &Calc::default()).unwrap();
-        assert_ne!(own.main_skill.as_deref(), Some("Whirling Assault"));
-        let (described, info) = current(&pob, &xml, &calc).unwrap();
-        assert!(!described.skills.is_empty());
-        assert_eq!(info.main_skill.as_deref(), Some("Whirling Assault"));
     }
 }
