@@ -118,15 +118,16 @@ runes, craft, trade search and scan, report, export, ...).
   build has a resource PoB counts as none until it is set: Rage (with the
   build's maximum), and charges a mod in the build scales with. PoB counts
   them as 0. The main skill a build was saved with can differ from the one
-  the user plays: check the header.
+  the user plays: check the header. With `--json` there is no header: the
+  build's part of it is `build` in `poe2 stats BUILD --json`.
 - When the skills reserve more Spirit than the build has, every header (and
-  `report`'s page) says so first, skill by skill (`build.spiritShortfall` in
-  `--json`). PoB still calculates every reserving skill as running, so its
-  DPS and EHP include a skill the game would not run. Tell the user, ask
+  `report`'s page) says so first, skill by skill (`build.spiritShortfall`).
+  PoB still calculates every reserving skill as running, so its DPS and EHP
+  include a skill the game would not run. Tell the user, ask
   which skill they keep off, and look for Spirit before other upgrades.
-- Every header also names the enemy PoB calculates against (`build.enemy`
-  in `--json`), by default a Guardian/Pinnacle Boss: DPS, max hits and every
-  ranking are then against a boss. Penetration, for one, gains far more
+- Every header also names the enemy PoB calculates against (`build.enemy`),
+  by default a Guardian/Pinnacle Boss: DPS, max hits and every ranking are
+  then against a boss. Penetration, for one, gains far more
   there: jewels that rank +10% can lose DPS against normal monsters. Ask
   whether the user wants mapping or bossing improved; for mapping pass
   `--config "Is the enemy a Boss=No"`, and when both matter run each.
@@ -134,10 +135,10 @@ runes, craft, trade search and scan, report, export, ...).
   the time, so "while you have an active Charm" mods count as always on,
   while the game uses a charm only on its condition ("Used when you become
   Frozen") and for its duration. A header note names the build's such mods
-  and its charms (`build.charmUptime` in `--json`). Every ranked candidate
-  and listing with such mods notes "counts active-Charm mods as always on"
+  and its charms (`build.charmUptime`). Every ranked candidate and listing
+  with such mods notes "counts active-Charm mods as always on"
   (in `conditions` in `--json`), and the list names the build's charms and
-  when each is used once, under its header (`build.charms` in `--json`);
+  when each is used once, under its header (`build.charms`);
   `whatif` gives the whole note. Rankings keep PoB's number. Judge the uptime
   from each charm's condition and call PoB's number an upper bound.
 - `--skill NAME` makes a skill the main one (case does not matter, a unique
@@ -567,7 +568,8 @@ another.
   the quoted string `jq` prints without `-r`. In shell loops, use `read -r`:
   plain `read` drops the backslashes of the JSON and mangles the text.
 - Searches count against the trade site's rate limits; `poe2` waits when
-  needed. Do not loop over many searches: use `trade scan` for several slots.
+  needed, and runs at the same time share them, so running two only makes
+  each wait. Do not loop over many searches: use `trade scan` for several slots.
   It takes minutes and prints its progress on stderr.
 
 ### Currency Exchange
