@@ -36,7 +36,8 @@ local checkout links it into the agent's skills directory.
   characters and build pastes there are refused. `src/market.rs` is
   poe.ninja prices, the one thing read from it, cached on disk for an hour.
 - `src/trade/` is the pathofexile.com trade API: session storage, and rate
-  limits saved to disk across runs.
+  limits saved to disk across runs, under a file lock that runs at the same
+  time share.
 - `src/main.rs` holds the clap commands, `src/report.rs` the text output and
   `src/shop.rs` the price-aware ranking.
 

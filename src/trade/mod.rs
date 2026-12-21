@@ -161,13 +161,15 @@ impl Client {
 
     pub fn search(&self, league: &str, query: &serde_json::Value) -> Result<SearchResult> {
         let url = format!("{SITE}/api/trade2/search/poe2/{}", encode(league));
-        let mut request = self.agent.post(&url);
+        let response = self.limited(Policy::Search, || {
+            let mut request = self.agent.post(&url);
 
-        if let Some(session) = &self.session {
-            request = request.header("Cookie", format!("POESESSID={session}"));
-        }
+            if let Some(session) = &self.session {
+                request = request.header("Cookie", format!("POESESSID={session}"));
+            }
 
-        let response = self.limited(Policy::Search, || Ok(request.send_json(query)?))?;
+            Ok(request.send_json(query)?)
+        })?;
         read_json(response)
     }
 
@@ -180,13 +182,15 @@ impl Client {
                 "{SITE}/api/trade2/fetch/{}?query={search_id}",
                 batch.join(",")
             );
-            let mut request = self.agent.get(&url);
+            let response = self.limited(Policy::Fetch, || {
+                let mut request = self.agent.get(&url);
 
-            if let Some(session) = &self.session {
-                request = request.header("Cookie", format!("POESESSID={session}"));
-            }
+                if let Some(session) = &self.session {
+                    request = request.header("Cookie", format!("POESESSID={session}"));
+                }
 
-            let response = self.limited(Policy::Fetch, || Ok(request.call()?))?;
+                Ok(request.call()?)
+            })?;
             bodies.push(read_body(response)?);
         }
 
@@ -194,13 +198,37 @@ impl Client {
     }
 
     /// Run a request inside the rate limit and learn the limits it reports.
+    /// poe2's processes share the limit, but anything else on the IP (the
+    /// trade site in a browser) can still use it up, so a 429 is sent once
+    /// more after the lockout it reports, which the limiter waits out (or
+    /// refuses, when it is too long to wait).
     fn limited(
         &self,
         policy: Policy,
-        send: impl FnOnce() -> Result<Response<ureq::Body>>,
+        send: impl Fn() -> Result<Response<ureq::Body>>,
     ) -> Result<Response<ureq::Body>> {
-        let mut limits = Limits::load()?;
-        limits.acquire(policy)?;
+        let response = self.limited_once(policy, &send)?;
+
+        if response.status() != 429 {
+            return Ok(response);
+        }
+
+        eprintln!("The trade site rate-limited this IP; sending again after its lockout");
+        let response = self.limited_once(policy, &send)?;
+
+        if response.status() == 429 {
+            bail!("the trade site rate-limited this IP; poe2 will wait it out on the next run");
+        }
+
+        Ok(response)
+    }
+
+    fn limited_once(
+        &self,
+        policy: Policy,
+        send: &impl Fn() -> Result<Response<ureq::Body>>,
+    ) -> Result<Response<ureq::Body>> {
+        Limits::acquire(policy)?;
         let response = send()?;
 
         let header = |name: &str| {
@@ -219,18 +247,12 @@ impl Client {
                 .collect();
             (!values.is_empty()).then(|| values.join(","))
         };
-        limits.update(
+        Limits::record(
             policy,
             joined("").as_deref(),
             joined("-State").as_deref(),
             header("Retry-After").as_deref(),
-        );
-        limits.save()?;
-
-        if response.status() == 429 {
-            bail!("the trade site rate-limited this IP; poe2 will wait it out on the next run");
-        }
-
+        )?;
         Ok(response)
     }
 }

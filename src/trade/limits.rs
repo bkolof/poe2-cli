@@ -8,7 +8,7 @@
 //! never gambles on one.
 
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -46,47 +46,69 @@ pub struct Limits {
 }
 
 impl Limits {
-    pub fn load() -> Result<Self> {
-        let path = path()?;
+    /// Wait until a request fits every rule, then count it. Other poe2
+    /// processes share the limit, so the file is read, changed and written
+    /// under a lock, which is released while waiting.
+    pub fn acquire(policy: Policy) -> Result<()> {
+        loop {
+            let wait = Self::locked(|limits| {
+                let wait = limits.wait_for(policy, now());
 
-        if !path.exists() {
-            return Ok(Self::default());
-        }
+                if wait.is_zero() {
+                    limits.state(policy).hits.push(now());
+                }
 
-        // A corrupt file only loses the history; the site's headers restore the rules.
-        Ok(serde_json::from_str(&fs::read_to_string(path)?).unwrap_or_default())
-    }
+                wait
+            })?;
 
-    pub fn save(&self) -> Result<()> {
-        fs::write(path()?, serde_json::to_string(self)?)?;
-        Ok(())
-    }
+            if wait.is_zero() {
+                return Ok(());
+            }
 
-    /// Wait until a request fits every rule, then count it.
-    pub fn acquire(&mut self, policy: Policy) -> Result<()> {
-        let wait = self.wait_for(policy, now());
+            if wait > MAX_WAIT {
+                bail!(
+                    "the trade site's rate limit needs a {}s break; try again later",
+                    wait.as_secs()
+                );
+            }
 
-        if wait > MAX_WAIT {
-            bail!(
-                "the trade site's rate limit needs a {}s break; try again later",
-                wait.as_secs()
-            );
-        }
-
-        if !wait.is_zero() {
             eprintln!(
                 "Waiting {:.0}s for the trade site's rate limit...",
                 wait.as_secs_f64().ceil()
             );
             thread::sleep(wait);
         }
+    }
 
-        self.state(policy).hits.push(now());
-        self.save()
+    /// Learn the rules and any lockout from a response's headers, as
+    /// `update` does, in the shared file.
+    pub fn record(
+        policy: Policy,
+        rules: Option<&str>,
+        state: Option<&str>,
+        retry_after: Option<&str>,
+    ) -> Result<()> {
+        Self::locked(|limits| limits.update(policy, rules, state, retry_after))
+    }
+
+    /// Run `change` on the limits on disk, holding a lock on them.
+    fn locked<T>(change: impl FnOnce(&mut Self) -> T) -> Result<T> {
+        let path = path()?;
+        let lock = File::create(path.with_extension("lock"))?;
+        lock.lock()?;
+
+        // A corrupt file only loses the history; the site's headers restore the rules.
+        let mut limits: Self = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        let result = change(&mut limits);
+        fs::write(&path, serde_json::to_string(&limits)?)?;
+        Ok(result)
     }
 
     /// Learn the rules and any lockout from a response's headers.
-    pub fn update(
+    fn update(
         &mut self,
         policy: Policy,
         rules: Option<&str>,

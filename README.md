@@ -200,7 +200,7 @@ needs no login.
 Weighted searches need a logged-in session; the
 POESESSID is stored in the config directory, readable only by you. Requests
 stay within the trade site's rate limits, which are tracked on disk across
-runs.
+runs and shared by runs at the same time.
 
 ## How it works
 
