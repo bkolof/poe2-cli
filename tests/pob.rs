@@ -369,6 +369,8 @@ fn analyses_a_build() {
     let suggestions = pob.tree_suggestions(2).unwrap();
     assert!(suggestions.iter().any(|s| s.impact.dps_percent > 0.0));
     assert!(suggestions.iter().all(|s| s.impact.points <= 2));
+    // The fixture lacks Vorana's Boon, a quest reward no point can buy.
+    assert!(suggestions.iter().all(|s| s.id != 44745));
 
     let uniques = pob.uniques_for_slot("Boots").unwrap();
     let step = uniques

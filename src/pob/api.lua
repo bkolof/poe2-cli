@@ -1909,7 +1909,8 @@ function poe2.whatIf(request)
 end
 
 -- The impact of every unallocated passive within reach, including the path
--- to it. Ascendancy nodes are left out; they come from a separate budget.
+-- to it. Ascendancy nodes are left out, as they come from a separate budget,
+-- and so are quest rewards, which no point can buy.
 function poe2.treeSuggestions(maxDistance)
 	local calcFunc, baseOutput = build.calcsTab:GetMiscCalculator()
 	local granted = build.calcsTab.mainEnv.grantedPassives
@@ -1917,7 +1918,7 @@ function poe2.treeSuggestions(maxDistance)
 	local suggestions = {}
 
 	for nodeId, node in pairs(build.spec.nodes) do
-		local reachable = node.path and node.pathDist and node.pathDist <= maxDistance
+		local reachable = node.path and node.pathDist and node.pathDist <= maxDistance and not node.isFreeAllocate
 
 		if not node.alloc and reachable and node.modKey ~= "" and not granted[nodeId] and not node.ascendancyName then
 			local path = {}
