@@ -11,7 +11,8 @@ local checkout links it into the agent's skills directory.
 
 - Build and test through mise, which pins Rust in `mise.toml`: `mise x -- cargo build`,
   `mise x -- cargo test`, `mise x -- cargo clippy --all-targets`, `mise x -- cargo fmt`.
-- Install the binary the user runs: `mise x -- cargo install --path . --root ~/.local`.
+- Install the binary the user runs: `mise x -- cargo install --locked --path . --root ~/.local`
+  (without `--locked`, newer dependencies break loading PoB).
   Reinstall after every change that should reach `poe2` on PATH.
 - `tests/pob.rs` runs against the real pinned PoB and skips itself when PoB is
   not installed yet. Its fixture, `tests/fixtures/blood-mage.pob`, is a

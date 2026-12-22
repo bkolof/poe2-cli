@@ -235,7 +235,7 @@ cargo test        # the PoB tests run once `poe2` has downloaded PoB
 To use a local build and edit the skill in place:
 
 ```sh
-cargo install --path . --root ~/.local                  # ~/.local/bin/poe2
+cargo install --locked --path . --root ~/.local         # ~/.local/bin/poe2
 ln -sfn "$PWD/skills/poe2" ~/.claude/skills/poe2
 ```
 
